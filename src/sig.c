@@ -1,16 +1,47 @@
-/* sig.c -- 构造子签名与索引实例化（实现
+/* sig.c -- constructor signatures and index instantiation.
  *
- * 设计与判据：`design/kernel/CIC-B1-INDEXED-DESIGN.md` §1.2 / §3.2（B1-R2）/ §6.1 B1-2；
- * 头文件的契约见 `sig.h`。
+ * WHAT THIS MODULE DOES
  *
- * ## 本文件的两条纪律
+ *   Given an inductive declaration and a constructor index, produces the constructor's
+ *   signature, and instantiates that signature's indices for a particular scrutinee.
  *
- *   ① **零新算法**：代入走 `lz2_subst_var`（`subst.c`，全内核唯一代入实现），
- *      应用串走 `lz2_get_app_args`（`term.h` 的 D-2），表走 `lz2_table_*`。
- *      ⇒ 本文件里只有"取签名 / 倒序 / 切位 / 建表"四件琐事。
- *   ② **不判合法性以外的东西**：`infer` 的规则不在这里（那是 B1-3/B1-4）。
- *      本文件只回答"索引是哪些项"，不回答"这些项合不合法"。
+ *   The two operations look like bookkeeping and are not. An indexed inductive family has
+ *   constructors whose types mention indices that the constructor itself does not bind;
+ *   those are supplied at elimination time. Getting the substitution wrong does not
+ *   produce an ill-formed type -- it produces a well-formed type about the wrong index,
+ *   which then makes an elimination look justified when it is not.
+ *
+ * ZERO NEW ALGORITHMS
+ *
+ *   This file introduces no algorithms of its own. Substitution goes through the kernel's
+ *   single substitution implementation; application spines are walked by the same accessor
+ *   the rest of the kernel uses; tables are built by the same table primitives. What
+ *   remains here is four administrative steps: fetch the signature, reverse the order,
+ *   split at a position, build a table.
+ *
+ *   The rule behind that: a second implementation of an operation is not cheaper than a
+ *   call to the first one, and it is guaranteed to differ somewhere. Nothing here is
+ *   exempt from that.
+ *
+ * ORDER IS PART OF THE CONTRACT
+ *
+ *   Signatures come back in one fixed order, and the caller that instantiates must respect
+ *   it. Reversing an application spine is done once, in one place, so that the reversal
+ *   cannot be applied twice or skipped -- both of which produce a type that is well formed
+ *   and wrong.
+ *
+ * WHAT THIS MODULE DOES NOT DECIDE
+ *
+ *   It does not decide whether a declaration is admissible. Strict positivity is decided
+ *   elsewhere, and level constraints are decided elsewhere. This module assumes both have
+ *   been settled and concerns itself only with what the signature is, not with whether it
+ *   should have been allowed.
+ *
+ *   Keeping that separation is what lets the positivity check read only the declaration:
+ *   if this module also enforced admissibility, the two rules would each rely on the other
+ *   having been applied first.
  */
+
 #include "rewrite.h"
 #include "sig.h"
 
