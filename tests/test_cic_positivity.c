@@ -1,106 +1,29 @@
-/* LevelZero 内核 v2 · **CIC-A2**：声明级严格正性（`lz2_check_positivity`）的验收测试
+/* test_cic_positivity.c -- acceptance criteria for declaration-level strict positivity.
  *
- * 对照物：design/kernel/KERNEL.md §5.6 的
- *           K-5.10（统一参数 vs 自变量）  K-5.10A（本阶段的降级）
- *           K-5.11（构造子声明与 Fix）    K-5.12（四态与 P-59）
- *           K-5.13（合并、不短路）        K-5.14（R-INV）
- * 实现：src/kernel2/posjudge.c 的 `lz2_check_positivity`
- * Lean：design/kernel/lean-spec/PositivityInd.lean（positivity_sound）
+ * THE ONE PROPERTY THIS FILE PINS
  *
- * ============================================================================
- * 本测试要钉住的**唯一一件事**
- * ============================================================================
+ *   If the check returns LZ2_POS_OK, then the declared type parameter does not occur in
+ *   a negative position in that constructor argument's type.
  *
- *     检查通过（`LZ2_POS_OK`）⇒ 该参数类型里 T **不在负位置**。
+ *   What it does NOT establish is that this makes the calculus consistent -- that is,
+ *   that the declaration cannot be used as a `Type : Type` source. Consistency is a
+ *   metatheoretic property, not something a test over one kernel can demonstrate, and
+ *   it is recorded as an open obligation rather than claimed here.
  *
- * 而"⇒ 不是 `Type : Type` 的来源"**不在**本测试的能力范围内
- * （那是一致性证明，KERNEL.md K-5.15 已登记为待证）。
+ *   Stating the limit is part of the criterion: a test that appears to establish more
+ *   than it does is worse than a narrower test that says what it is.
  *
- * ============================================================================
- * 组的划分（每组对应一条条文，失败时能直接指到条文）
- * ============================================================================
+ * GROUPING
  *
- *   组 A  正例（K-5.10：统一参数里 T 仍是严格正）      —— Nat / List / 嵌套 / 高阶
- *   组 B  反例（K-5.10 / K-5.12：负位置 ⇒ NEGATIVE）    —— Bad / Bad2 / Bad3
- *   组 C  边界（K-5.12：UNKNOWN ⇒ 拒绝）                 —— 零构造子 / 坏句柄 / 非 Ind
- *   组 D  P-59：**UNKNOWN 必须被拒绝**（`lz2_pos_to_err` 的唯一转换点）
- *   组 E  K-5.10A 的**代价**：未知归纳的参数角色不可判 ⇒ 更窄（假阴性）
- *   组 F  K-5.13：合并是 join（顺序无关）+ 不短路
+ *   Each group corresponds to one rule of the positivity specification, so that a
+ *   failure points directly at the rule that was violated rather than at a numbered
+ *   assertion.
  *
- * ============================================================================
- *  **CIC-A3**：本文件的期望值 = **Coq 8.19.2 的结论**（不是本实现的结论）
- * ============================================================================
- *
- * ## 为什么这一定是测试改、而不是内核改
- *
- *   本测试的契约是「内核与 CIC 一致」。Coq 是 CIC 的**参照实现**。
- *   ⇒ 当两者不一致时，**先判谁错**：
- *      · Coq 拒绝 / 我们接受 ⇒ **soundness 缺陷**，报内核（不改期望，登记）
- *      · Coq 接受 / 我们拒绝 ⇒ **已知代价**，期望 = 我们的（更窄）结论 + 注释
- *   ⇒ 后者是本仓有意的"解不了就拒绝"（P-59 / K-5.10A / K-5.12），
- *     **不是**为了让测试变绿而改期望 —— 每一条都写了"Coq 接受，我们拒绝"。
- *
- * ## 依据（Coq 8.19.2 参考手册 · Well-formed inductive definitions）
- *
- *   https://rocq-prover.org/doc/V8.19.2/refman/language/core/inductive.html
- *
- *   **Positivity Condition**（条文原文）：
- *     ```
- *     The type of constructor T satisfies the positivity condition for
- *     X1 … Xk in the following cases:
- *       · T = (Xj t1 … tq)  and no X1 … Xk occur free in any ti
- *       · T = ∀ x:U, V      and X1 … Xk occur **only strictly positively in U**
- *                            and the type V satisfies the positivity condition
- *     ```
- *
- *   **Strict positivity**（条文原文，第三条是关键）：
- *     ```
- *     X1 … Xk occur strictly positively in T in the following cases:
- *       · no X1 … Xk occur in T
- *       · T converts to (Xj t1 … tq) and no X1 … Xk occur in any ti
- *       · T converts to ∀ x:U, V and X1 … Xk occur strictly positively in V
- *                                          **but none of them occur in U**
- *       · T converts to (I a1 … ar t1 … ts) where I is an inductive …
- *                                          (nested positivity, 见下)
- *     ```
- *
- *   **Nested Positivity**：
- *     ```
- *       · T = (I b1 … br u1 … us)  and no X1 … Xk occur in any ui nor in bj (j > m)
- *       · T = ∀ x:U, V             and X1 … Xk occur only strictly positively in U
- *                                       and V satisfies nested positivity
- *     ```
- *
- *    **`X` 在 Pi 的域 `U` 里 ≠ 「域里出现 ⇒ 负位置」**。
- *     Coq 的判据是"域里**严格正**"，而严格正的**第三条**要求
- *     "`X` 在 `U` 里**完全不出现**"。
- *     ⇒ 所以 `mk : (T -> X)` 的拒因是 **非严格正**（NOT_POSITIVE），
- *       **不是** `lz2_sp` 的 SP-3（"箭头左侧 ⇒ NEG"）。
- *     这是本组 B / F 期望值改动的**根本理由**。
- *
- * ## `T` 在本测试里的表示（**两条判据不同的通路**）
- *
- *   `lz2_occ_pol` 认的 `X` 只有一个（`posjudge.h:127`："`Var(self)` 即 `T`"）：
- *
- *     `Var(7)`   ⇒ 命中（`case LZ2_T_VAR`：`nd->a == X`）
- *     `Const(o)` ⇒ **不命中**（`case LZ2_T_CONST` 恒 ABSENT，理由见
- *                  `posjudge.c` 那一节的注释：声明级判定里 `Ind` 不是对象层条目）
- *
- *   ⇒ 本文件里凡是写 `Const(...)` 当 `T` 的地方，**测的不是 `T`**，
- *     而是"一个与 `T` 无关的外部符号"（A-2 / E-1 / E-2 / 组 A 的说明）。
- *      期望值按"实际被判的东西"写，不按变量名写 —— 否则测的是注释。
- *
- *  **表示层约定（测试必须遵守，否则测的不是内核）**
- *
- *   构造子参数的两种形态（K-5.11）都测：
- *     形态 A（`term.h:323` 原文）：`ctors` 表元**就是**参数类型的项
- *     形态 B：`ctors` 表元是 `Lam`/`Pi` 链（域 = 参数类型）
- *
- *   而"T 出现在参数里"用两种写法：
- *     · `Var(k)`  —— 自由变量 id（与 `lz2_sp` 的 `X` 同一约定）
- *     · `Const(obj)` —— 对象层引用同一归纳（`name_eval.c:175` 的约定）
- *   ⇒ 组 B 的每个反例**两种写法都测**：只测一种会留下绕过通道。
+ *   The four-way result the check can return is preserved throughout: a declaration
+ *   that the check cannot decide is reported as undecided, never as satisfied and
+ *   never as rejected.
  */
+
 #include <stdio.h>
 #include <string.h>
 

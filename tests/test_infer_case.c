@@ -1,35 +1,38 @@
-/* LevelZero 内核 v2 · `infer(LetIn)` / `infer(Case)` 测试（CIC-B8）
+/* test_infer_case.c -- inference for let-bindings and case expressions.
  *
- * ============================================================================
- * 本文件钉住的东西（阶段 B 块 4）
- * ============================================================================
+ * WHAT THIS FILE PINS
  *
- *   L  `LetIn`：类型 = `bod` 的类型，**出 binder 时 lower 1 层**（Q1 的判据）
- *   L' `LetIn` 的视角：`ty` / `val` **不**多占一层（Q2）；`Θ` 一定回到原深度
- *   C  `Case` 的**正路**：AUTO 档（`Nat`）与 indexed 档（`Vec`，**不可达分支**）
- *   D  `Case` 的**拒绝**：分支数 ≠ 构造子数 / `scrut` 不是归纳实例 /
- *      motive 不是 `Π` 链 / motive 的域与 scrut 的类型不符
- *   U  `Case` 的**三态**：`Const` 归纳 ⇒ INC（**不是**拒绝）
- *   N  `Case` 的结果类型 = `App(motive, scrut)`（Q3：**不** lower）
+ *   L    LetIn. The type of `let x := v in b` is the type of `b`, lowered by one level
+ *        on leaving the binder.
+ *   L'   LetIn, scoping. The type and the value of the binding do not occupy a level of
+ *        their own, and the local context returns to its original depth afterwards.
+ *   C    Case, the accepting paths: the automatic form over a simple inductive, and the
+ *        indexed form where some branches are unreachable.
+ *   D    Case, the rejecting paths: branch count differing from constructor count; a
+ *        scrutinee that is not an inductive instance; a motive that is not a Pi chain;
+ *        a motive domain that does not match the scrutinee's type.
+ *   U    Case, the undecided path: an inductive whose type cannot be resolved answers
+ *        INC. This is not a rejection, and the distinction is load-bearing -- a rejection
+ *        would make the caller discard a term that may well be well typed.
+ *   N    Case, the result type: `App(motive, scrutinee)`, with no level lowered.
  *
- * ============================================================================
- * 为什么本文件的世界是"类型层 + 元素层"两层
- * ============================================================================
+ * WHY THE FIXTURES USE A TWO-LEVEL WORLD
  *
- * `infer(Case)` 要同时问三件事：
+ *   Inferring a Case asks three questions at once: the scrutinee's type, the motive's
+ *   chain, and the branches' types. All three are "a type related to a type", so the
+ *   local context must hold both a type and an element of it.
  *
- *   ① `scrut` 的类型（`Vec A n` —— 一个**类型**）
- *   ② `motive` 的链（`λ(y:Nat). λ(w:Vec A y). P` —— `P` 是**类型**）
- *   ③ 分支的类型（`Π(x:A). Π(xs:Vec A y). P`）
+ *   The fixtures therefore use one construction throughout: `Sort k` stands in for both
+ *   a universe and an element. This is not a claim that the fixtures form a real
+ *   calculus -- in a real calculus `Sort` cannot appear where an element is expected.
+ *   The fixtures exist to reach the rules under test and to pin each of them, and the
+ *   same discipline is used by the argument-checking criteria.
  *
- * 三件事都是"类型对类型"，所以需要 `Θ` 里同时有"类型"与"它的元素"。
- * 本文件用**同一种**构造（`Sort k` 当占位元素）—— `argcheck.c` 的组 A 也这么做
- * （`test_theta_args.c` 的文件头 §"大量用例落在元素层对宇宙层上"）。
- *
- *  这套夹具**不**声称"这就是一个真的 CIC 世界"（`Sort` 既当宇宙又当元素
- *   在真世界里是不合法的）。它只用来**触发**本块的规则，并把**规则本身**
- *   的每一格钉住 —— 与 `test_theta_args.c` 的既有做法**同一条**纪律。
+ *   A fixture that pretends to be a model of the calculus would invite conclusions about
+ *   the calculus; a fixture that only reaches the rule invites conclusions about the rule.
+ *   The latter is what is wanted here.
  */
+
 #include "infer.h"
 #include "sig.h"
 #include "conv.h"
