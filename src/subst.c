@@ -1,15 +1,51 @@
-/* subst.c -- 批量代入实现
+/* subst.c -- capture-avoiding substitution and de Bruijn shifting.
  *
- * 对照 Lean 4：instantiate.cpp:15-38
+ * WHAT THIS MODULE DOES
  *
- * 语义（逐字对照 Lean）：
- *   s1 = start + offset          （start 恒为 0 ⇒ s1 = offset）
- *   Var(vidx), vidx >= s1:
- *     若 vidx < s1 + n  ⇒  subst[vidx - s1] 再 lift(offset)
- *     否则              ⇒  Var(vidx - n)
+ *   Replaces a contiguous block of de Bruijn indices with a block of terms, and shifts
+ *   the remaining indices by the difference in block size. Everything that has to move a
+ *   term under a binder -- beta reduction, zeta, pushing a type onto the local context --
+ *   goes through here.
  *
- * **全内核唯一的代入实现**（D-3）。
+ * WHY THE INDICES MUST BE ADJUSTED, NOT JUST THE REPLACED ONES
+ *
+ *   Removing k binders and inserting n terms changes the depth by (n - k). Every free
+ *   index outside the replaced block is therefore off by that amount, and must be shifted
+ *   even though its term was not replaced. A substitution that only rewrites the block
+ *   produces terms that are individually well formed and jointly wrong -- the error
+ *   appears later, as a variable referring to a binder that no longer exists.
+ *
+ *   This is why the operation is a shift-plus-replace, not a replace: the two are one
+ *   operation and cannot be separated without introducing the bug above.
+ *
+ * ONE IMPLEMENTATION OF SUBSTITUTION
+ *
+ *   There is exactly one. The kernel contains no hand-written substitution anywhere else,
+ *   including in the reducer. Substitution is the operation whose corner cases --
+ *   shadowing, capture, shifting across a binder -- are the ones hardest to test and
+ *   easiest to write twice; a second copy would eventually differ, and the difference
+ *   would surface far from its cause.
+ *
+ * CLOSED TERMS ARE RETURNED UNCHANGED
+ *
+ *   Shifting a term with no free variables is the identity, so it returns the same handle
+ *   without allocating. This is not only an optimisation: it also removes the depth bound
+ *   from the operation, because the identity needs no traversal. A caller may therefore
+ *   shift a closed term of any depth, where a traversal-based implementation would hit the
+ *   depth limit and report a spurious error.
+ *
+ *   The test is budgeted. When closedness cannot be established within the budget, the
+ *   term is treated as open and shifted normally: the worst outcome is the work that
+ *   would have been done anyway, never a wrong answer.
+ *
+ * FAILURES ARE REPORTED, NOT SWALLOWED
+ *
+ *   A substitution callback can fail (arena exhausted, depth exceeded). That failure is
+ *   propagated to the caller rather than being absorbed into a partially substituted term.
+ *   A half-substituted term is well formed enough to be used, which is precisely why it
+ *   must not be returned.
  */
+
 #include "subst.h"
 
 #ifndef LZ2_FREE_NONE
