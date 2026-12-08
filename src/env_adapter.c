@@ -1,0 +1,148 @@
+/* LevelZero 内核 v2 · `env_adapter` 实现（见 env_adapter.h 的长注释） */
+#include "env_adapter.h"
+
+/* 四个回调的 `ctx` 都是 `lz2_obj_pool *`（由 `lz2_env_from_obj` 设置）。
+ *
+ * ⚠ `lz2_obj_pool` 是**不透明**类型，所以这里只能 `(const lz2_obj_pool *)`
+ *   造型后交给 `obj.h` 的读函数 —— 本模块**不**知道池的布局。
+ *   这正是 K-7.7 想要的方向：适配器只知道"问什么"，不知道"怎么存"。 */
+
+/* R194：从 ctx 取出 pool 与世代号，并校验该声明属于同一世代。
+ * 不符 ⇒ MISSING（仅"**这个世代未知道这个常量**"）。 */
+static int ea_epoch_ok(const lz2_env_obj_ctx *c, uint32_t obj)
+{
+    const lz2_arena *da = NULL;
+    uint32_t dg = 0u;
+
+    if (c == NULL) return 0;
+    if (c->magic != LZ2_ENV_OBJ_CTX_MAGIC) return 0;   /* freed / forged ctx */
+    if (c->pool == NULL) return 0;
+    if (c->arena == NULL || c->gen == 0u) return 0;    /* unknown generation */
+    /* ★ **R274（审核 #21 的 D4）**：旧版只比"两边都记录过的" (arena, gen)，从不问 arena
+     * **当前** gen ⇒ 同一个 arena 重新 init 之后，陈旧 ctx 仍会作答，而 `infer` 会拿到
+     * 上一代的类型（假 YES）。当前 gen 与 ctx 记录的不符 ⇒ 这个 ctx 已过期。 */
+    if (lz2_arena_gen(c->arena) != c->gen) return 0;
+    /* ⚠ **审核 #22 的 D7（诚实边界）**：本守卫能抓住"对同一个活 arena 重新 init"（gen 递增），
+     * 但抓不住"先把 arena 的内存 memset（magic 丢失）再 init" —— 那时 gen 从 1 重新开始，
+     * 而陈旧 ctx 记录的也恰好是 1，于是 (arena, gen) 双双命中。要抓住它需要一个**不随 arena
+     * 内存复位而归零**的序列号，而那种东西不属于对象层。
+     * ⇒ 契约：**ctx 不得比它所记录的 arena 活得久**；拆掉一个 arena 之前先丢弃所有 ctx。 */
+    if (lz2_obj_decl_origin(c->pool, obj, &da, &dg) != LZ_OK) return 0;
+    /* BOTH must match: a different arena, or the SAME arena re-initialised. */
+    if (da != c->arena) return 0;
+    return (dg == c->gen) ? 1 : 0;
+}
+
+static lz2_lookup ea_get_type(void *ctx, uint32_t obj, lz2_term *out)
+{
+    const lz2_env_obj_ctx *c = (const lz2_env_obj_ctx *)ctx;
+    lz2_term t = LZ2_TERM_NONE;
+
+    if (out == NULL) return LZ2_LOOKUP_MISSING;
+    if (!ea_epoch_ok(c, obj)) return LZ2_LOOKUP_MISSING;
+    ctx = (void *)c->pool;
+    *out = LZ2_TERM_NONE;
+    /* `p == NULL`（对象层为空）也走这条：所有查询 MISSING。 */
+    if (lz2_obj_decl_type((const lz2_obj_pool *)ctx, obj, &t) != LZ_OK) {
+        return LZ2_LOOKUP_MISSING;
+    }
+    *out = t;
+    return LZ2_LOOKUP_OK;
+}
+
+static lz2_lookup ea_get_body(void *ctx, uint32_t obj, lz2_term *out)
+{
+    const lz2_env_obj_ctx *c = (const lz2_env_obj_ctx *)ctx;
+    lz2_term t = LZ2_TERM_NONE;
+    int has = 0;
+
+    if (out == NULL) return LZ2_LOOKUP_MISSING;
+    if (!ea_epoch_ok(c, obj)) return LZ2_LOOKUP_MISSING;
+    ctx = (void *)c->pool;
+    *out = LZ2_TERM_NONE;
+    if (lz2_obj_decl_body((const lz2_obj_pool *)ctx, obj, &t, &has) != LZ_OK) {
+        return LZ2_LOOKUP_MISSING;
+    }
+    if (has == 0) return LZ2_LOOKUP_NO_BODY;
+    *out = t;
+    return LZ2_LOOKUP_OK;
+}
+
+static int ea_is_transparent(void *ctx, uint32_t obj)
+{
+    const lz2_env_obj_ctx *c = (const lz2_env_obj_ctx *)ctx;
+
+    if (!ea_epoch_ok(c, obj)) return 0;
+    return lz2_obj_decl_transparent(c->pool, obj);
+}
+
+static uint32_t ea_get_height(void *ctx, uint32_t obj)
+{
+    const lz2_env_obj_ctx *c = (const lz2_env_obj_ctx *)ctx;
+
+    if (!ea_epoch_ok(c, obj)) return 0u;
+    return lz2_obj_decl_height(c->pool, obj);
+}
+
+void lz2_env_obj_ctx_init(lz2_env_obj_ctx *c, const lz2_obj_pool *p,
+                          const lz2_arena *a)
+{
+    if (c == NULL) return;
+    c->magic = LZ2_ENV_OBJ_CTX_MAGIC;
+    c->pool = p;
+    c->arena = a;
+    c->gen = lz2_arena_gen(a);
+}
+
+void lz2_env_from_obj(lz2_env_obj_ctx *c, lz2_env *out_env)
+{
+    if (out_env == NULL) return;
+
+    out_env->get_type = ea_get_type;
+    out_env->get_body = ea_get_body;
+    out_env->is_transparent = ea_is_transparent;
+    out_env->get_height = ea_get_height;
+    out_env->ctx = (void *)c;
+}
+
+/* \u2605 **R269**\uff1a\u9002\u914d\u5668\u56de\u7b54"\u8fd9\u6761\u58f0\u660e\u7684 kind \u4e0e mod"\u3002\u4e0e\u5176\u4f59\u56db\u4e2a\u56de\u8c03\u540c\u4e00\u6761\u7eaa\u5f8b\uff1a
+ * \u8de8\u4ee3\u7684\u58f0\u660e\uff08`ea_epoch_ok` \u4e0d\u6210\u7acb\uff09\u5bf9\u524d\u7aef\u662f MISSING\u3002
+ * \u8fd9\u4e24\u4e2a\u51fd\u6570\u662f `lz2_obj_decl_kind` / `lz2_obj_decl_mod` \u7684**\u771f\u5b9e\u6d88\u8d39\u8005**\uff08\u5b83\u4eec\u52a0\u4e86\u4e16\u4ee3\u5b88\u536b\uff09\u3002 */
+lz2_err lz2_env_obj_kind(const lz2_env_obj_ctx *c, uint32_t obj, lz2_kind *out)
+{
+    if (c == NULL || out == NULL) return LZ_E_INTERNAL;
+    if (!ea_epoch_ok(c, obj)) return LZ_E_OBJ_NOT_FOUND;
+    return lz2_obj_decl_kind(c->pool, obj, out);
+}
+
+lz2_err lz2_env_obj_mod(const lz2_env_obj_ctx *c, uint32_t obj, lz2_kind_mod *out)
+{
+    if (c == NULL || out == NULL) return LZ_E_INTERNAL;
+    if (!ea_epoch_ok(c, obj)) return LZ_E_OBJ_NOT_FOUND;
+    return lz2_obj_decl_mod(c->pool, obj, out);
+}
+
+/* OM-18 \u7684\u4e09\u4e2a\u6295\u5f71\u5728**\u58f0\u660e\u4e0a**\u7684\u53d6\u503c\uff1b\u540c\u6837\u5148\u8fc7\u4e16\u4ee3\u5b88\u536b\u3002 */
+lz2_err lz2_env_obj_view_341(const lz2_env_obj_ctx *c, uint32_t obj,
+                             lz2_kind_row_341 *out)
+{
+    if (c == NULL || out == NULL) return LZ_E_INTERNAL;
+    if (!ea_epoch_ok(c, obj)) return LZ_E_OBJ_NOT_FOUND;
+    return lz2_obj_decl_view_341(c->pool, obj, out);
+}
+
+lz2_err lz2_env_obj_view_sig(const lz2_env_obj_ctx *c, uint32_t obj,
+                             lz2_kind_row_sig *out)
+{
+    if (c == NULL || out == NULL) return LZ_E_INTERNAL;
+    if (!ea_epoch_ok(c, obj)) return LZ_E_OBJ_NOT_FOUND;
+    return lz2_obj_decl_view_sig(c->pool, obj, out);
+}
+
+lz2_err lz2_env_obj_view_trust(const lz2_env_obj_ctx *c, uint32_t obj,
+                               lz2_kind_row_trust *out)
+{
+    if (c == NULL || out == NULL) return LZ_E_INTERNAL;
+    if (!ea_epoch_ok(c, obj)) return LZ_E_OBJ_NOT_FOUND;
+    return lz2_obj_decl_view_trust(c->pool, obj, out);
+}

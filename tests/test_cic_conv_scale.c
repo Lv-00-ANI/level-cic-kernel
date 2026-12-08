@@ -1,0 +1,252 @@
+/* test_cic_conv_scale.c - conv on a deep spine must stay CHEAP and stay right (R315)
+ *
+ * Stage A+B of P1 removed the two per-level costs (a redundant whnf and the per-level structural
+ * shortcut), and the measured curve became linear: n = 200/400/800 -> 0.005/0.011/0.025 ms, growth
+ * ~2.2x per doubling (before: 0.180/0.689/2.924, growth ~4x).
+ *
+ * A growth-ratio assertion is pointless at these magnitudes (the Windows clock ticks at 1 ms), so
+ * the criterion is the ABSOLUTE bound with a huge margin, plus the verdicts that must not change:
+ *
+ *     an equal 800-deep spine pair   -> YES at fuel = depth + 4, and under 2 ms
+ *     the same with a differing leaf -> NO  (conv must still SEE the difference)
+ *
+ * Before stage A+B the same call took 2.9 ms, so the time bound fails on the old code (145x margin).
+ */
+#include "conv.h"
+#include "term.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+static lz2_arena g_a;
+static _Alignas(16) unsigned char g_abuf[LZ2_ARENA_MIN(40000u)];
+static int g_pass = 0, g_fail = 0;
+
+static void ck(int c, const char *w)
+{
+    if (c) {
+        g_pass += 1;
+    } else {
+        printf("  FAIL  %s\n", w);
+        g_fail += 1;
+    }
+}
+
+static lz2_term srt(lz2_level l) { lz2_term t = 0; (void)lz2_sort(&g_a, l, &t); return t; }
+static lz2_term cst(uint32_t o) { lz2_term t = 0; (void)lz2_const(&g_a, o, &t); return t; }
+static lz2_term app_(lz2_term f, lz2_term x) { lz2_term t = 0; (void)lz2_app(&g_a, f, x, &t); return t; }
+static lz2_term lam_(lz2_term d, lz2_term b) { lz2_term t = 0; (void)lz2_lam(&g_a, d, b, 0u, &t); return t; }
+static lz2_term var_(uint32_t i) { lz2_term t = 0; (void)lz2_var(&g_a, i, &t); return t; }
+static lz2_table tbl(const lz2_term *v, uint32_t n)
+{
+    lz2_table t;
+    uint32_t i;
+
+    t.mark = (size_t)-1;
+    t.head = 0u;
+    (void)lz2_table_new(&g_a, &t);
+    for (i = 0u; i < n; i += 1u) (void)lz2_fill(&g_a, &t, (uint32_t)v[i]);
+    return t;
+}
+
+static lz2_term let_(lz2_term ty, lz2_term val, lz2_term bod)
+{ lz2_term t = 0; (void)lz2_letin(&g_a, ty, val, bod, &t); return t; }
+
+static lz2_verdict conv_fuel(lz2_term t, lz2_term u, uint32_t red)
+{
+    lz2_fuel f;
+    lz2_conv_hooks h;
+    lz2_delta d;
+
+    memset(&d, 0, sizeof d);
+    memset(&h, 0, sizeof h);
+    f.red = red;
+    f.depth = LZ2_MAX_STRUCT_DEPTH;
+    h.fuel = &f;
+    return lz2_conv(&g_a, NULL, &d, &h, t, u);
+}
+
+int main(void)
+{
+    const uint32_t N = 800u;
+    lz2_term c, a, t1, t2, t3;
+    uint32_t i;
+    clock_t t0;
+    double ms;
+    lz2_verdict v;
+
+    printf("LevelZero kernel v2 - conv on a deep spine stays cheap\n");
+    printf("====================================================\n\n");
+
+    ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 40000u) == LZ_OK, "setup: arena");
+    c = cst(7u);
+    a = srt(0u);
+
+    t1 = c;
+    for (i = 0u; i < N; i += 1u) t1 = app_(t1, a);
+    t2 = c;
+    for (i = 0u; i < N; i += 1u) t2 = app_(t2, a);          /* equal, different handles */
+    t3 = app_(c, srt(1u));                                   /* the DEEPEST argument differs */
+    for (i = 1u; i < N; i += 1u) t3 = app_(t3, a);
+
+    t0 = clock();
+    for (i = 0u; i < 200u; i += 1u) v = conv_fuel(t1, t2, N + 4u);
+    ms = 1000.0 * (double)(clock() - t0) / (double)CLOCKS_PER_SEC / 200.0;
+
+    ck(lz2_v_is_yes(v), "**an equal 800-deep pair is YES** (the top-level shortcut still works)");
+    printf("  measured: %.3f ms for depth %u\n", ms, (unsigned)N);
+    ck(ms < 2.0, "**and it costs under 2 ms** (per call, 200 repetitions)");
+
+    ck(conv_fuel(t1, t3, N + 4u).kind == LZ2_V_NO,
+       "**the differing leaf is still NO** (conv must not lose the difference)");
+
+    /* the criterion that actually discriminates: this is the pair whose comparison descends the
+     * spine, i.e. exactly what stage A+B changed. Before them it cost 3.0 ms per call. */
+    t0 = clock();
+    for (i = 0u; i < 200u; i += 1u) v = conv_fuel(t1, t3, N + 4u);
+    ms = 1000.0 * (double)(clock() - t0) / (double)CLOCKS_PER_SEC / 200.0;
+    printf("  measured (differing leaf): %.3f ms per call\n", ms);
+    ck(ms < 1.0, "**the DIFFERING deep pair costs under 1 ms** (it took 3.0 ms before stage A+B)");
+    ck(!lz2_v_is_yes(conv_fuel(t1, t3, 1u)),
+       "and at fuel = 1 it is not YES (it cannot decide so deep so cheaply)");
+
+    /* audit #27's D1: whnf normalises only the HEAD, so an application's ARGUMENT still needs
+     * its own whnf. Treating it as already normal produced a FALSE NO here; the two terms are
+     * beta-convertible (`c ((lam x.x) y)` ~ `c y`). */
+    {
+        lz2_term id = lam_(srt(0u), var_(0u));
+        lz2_term y1 = var_(1u);
+        lz2_term aa = app_(c, app_(id, y1));
+        lz2_term bb = app_(c, y1);
+
+        ck(lz2_v_is_yes(conv_fuel(aa, bb, 16u)),
+           "**an application argument is still normalised** (beta-convertible pair is YES)");
+        ck(lz2_v_is_yes(conv_fuel(bb, aa, 16u)),
+           "and the other direction agrees (conv is symmetric)");
+    }
+
+    /* audit #28's shape. NOTE (R322): `whnf` now reduces a LetIn head, but **these two assertions do
+     * NOT prove that** -- measured: deleting the head zeta block leaves both of them passing (the
+     * equality here comes from conv's own bare-LetIn zeta in the fn position, and (b) only asserts
+     * "not NO", which INC also satisfies). The witness for the head rule is the two-argument
+     * ORDER block below. */
+    {
+        lz2_term g = lam_(srt(0u), var_(0u));
+        lz2_term let0 = let_(srt(0u), srt(0u), g);
+        lz2_term let1 = let_(srt(0u), srt(1u), g);
+        lz2_term fn0 = app_(let0, var_(0u));
+        lz2_term fn1 = app_(let1, var_(0u));
+
+        ck(lz2_v_is_yes(conv_fuel(fn0, fn1, 32u)),
+           "**a LetIn-headed application is normalised on BOTH sides** (zeta-equal => YES)");
+
+        ck(conv_fuel(fn0, app_(g, var_(0u)), 32u).kind != LZ2_V_NO,
+           "**a LetIn-headed app vs its zeta-reduct is not NO** (a mismatch there is not a proof)");
+    }
+
+    /* audit #29: `u` in {Ind, Construct} had an EARLY exit that pre-empted the App-head guard, so
+     * `conv(App(LetIn(..),V0), Ind)` was NO one way and INC the other. Both directions must agree,
+     * and neither may be NO: zeta+beta can reach the Ind. */
+    {
+        lz2_term sort0 = srt(0u);
+        lz2_term e0[1];
+        lz2_term ind = 0;
+        lz2_term body;
+        lz2_term li;
+        lz2_verdict fwd, rev;
+
+        e0[0] = sort0;
+        (void)lz2_ind(&g_a, tbl(e0, 0u), tbl(e0, 0u), tbl(e0, 1u), &ind);
+        ck(ind != LZ2_TERM_NONE, "setup: an Ind term");
+
+        /* the lambda's BODY must be the Ind, so zeta+beta actually reaches it (my first version
+         * put Sort0 there, and the assertion failed for a reason unrelated to conv) */
+        body = lam_(sort0, ind);
+        li = app_(let_(sort0, sort0, body), var_(0u));
+
+        fwd = conv_fuel(li, ind, 32u);
+        rev = conv_fuel(ind, li, 32u);
+        printf("  App(LetIn) vs Ind: fwd=%d rev=%d\n", (int)fwd.kind, (int)rev.kind);
+        ck(fwd.kind != LZ2_V_NO,
+           "**an App(LetIn..) vs Ind is not NO** (zeta+beta can reach the Ind)");
+        ck(fwd.kind == rev.kind,
+           "**the two directions AGREE** (the early exit used to give NO vs INC)");
+    }
+
+    /* audit #40's D1: zeta RE-APPLIED the arguments in reverse, which is invisible with ONE argument.
+     * These two cases use two, compare against the hand-built zeta reduct, and use CLOSED well-typed
+     * terms, so the check does not rely on any open-term argument. */
+    {
+        lz2_term a1 = srt(1u);
+        lz2_term a2 = cst(7u);
+        lz2_term letid = let_(srt(0u), srt(0u), var_(0u));   /* let x := S0 in x */
+        lz2_term two = app_(app_(letid, a1), a2);           /* ((let x := S0 in x) a1) a2 */
+        lz2_term manual = app_(app_(srt(0u), a1), a2);      /* zeta, then a1 then a2 IN ORDER */
+        lz2_term w = LZ2_TERM_NONE;
+        lz2_fuel f;
+        lz2_delta d;
+
+        memset(&d, 0, sizeof d);
+        f.red = 64u;
+        f.depth = LZ2_MAX_STRUCT_DEPTH;
+        ck(lz2_v_is_yes(lz2_whnf_conv(&g_a, NULL, &d, f, two, &w, &f)),
+           "setup: the two-argument zeta term normalises");
+        ck(lz2_struct_eq(&g_a, w, manual),
+           "**zeta re-applies the arguments in ORDER** (two-argument reduct matches the manual one)");
+        ck(lz2_v_is_yes(conv_fuel(two, manual, 64u)),
+           "**and conv sees them as equal** (it used to answer NO in both directions)");
+
+        /* the closed, well-typed shape: ((let f := lam x. lam y. x in f) a1) a2  =>  a1 */
+        {
+            lz2_term fbody = lam_(srt(0u), lam_(srt(0u), var_(1u)));   /* lam x. lam y. x */
+            lz2_term cl = app_(app_(let_(srt(0u), fbody, var_(0u)), a1), a2);
+            lz2_term wc = LZ2_TERM_NONE;
+            lz2_fuel f2;
+
+            f2.red = 64u;
+            f2.depth = LZ2_MAX_STRUCT_DEPTH;
+            ck(lz2_v_is_yes(lz2_whnf_conv(&g_a, NULL, &d, f2, cl, &wc, &f2)),
+               "setup: the closed zeta+beta term normalises");
+            ck(wc == a1, "**((let f := lam x. lam y. x in f) a1) a2 reduces to a1**");
+        }
+    }
+
+    /* audit #29's ~20 provable cells, narrowed in R325: a CASE whose scrutinee has a VAR head can
+     * never fire iota (no delta can turn a Var into a constructor), so its application is STUCK and
+     * comparing it against a canonical head is a genuine NO -- not an INC. The constructor-headed
+     * variant must stay "not NO" (iota can still fire). */
+    {
+        lz2_term sort0 = srt(0u);
+        lz2_term e0[1];
+        lz2_term ind = 0, ctor = 0, branches[1];
+        lz2_term stuck, ctorcase;
+
+        e0[0] = sort0;
+        (void)lz2_ind(&g_a, tbl(e0, 0u), tbl(e0, 0u), tbl(e0, 1u), &ind);
+        (void)lz2_construct(&g_a, ind, 0u, tbl(e0, 0u), &ctor);
+        branches[0] = sort0;
+
+        ck(lz2_case(&g_a, sort0, var_(5u), tbl(branches, 1u), &stuck) == LZ_OK,
+           "setup: a Case with a VAR scrutinee");
+        ck(lz2_case(&g_a, sort0, ctor, tbl(branches, 1u), &ctorcase) == LZ_OK,
+           "setup: a Case with a CONSTRUCTOR scrutinee");
+
+        {
+            lz2_term app_stuck = app_(stuck, sort0);
+            lz2_term app_ctor = app_(ctorcase, sort0);
+
+            printf("  stuck-Case app vs Sort0 => %d ; ctor-Case app vs Sort0 => %d\n",
+                   (int)conv_fuel(app_stuck, sort0, 32u).kind,
+                   (int)conv_fuel(app_ctor, sort0, 32u).kind);
+            ck(conv_fuel(app_stuck, sort0, 32u).kind == LZ2_V_NO,
+               "**a STUCK Case application vs a canonical head is NO** (iota can never fire)");
+            ck(conv_fuel(app_ctor, sort0, 32u).kind != LZ2_V_NO,
+               "**a constructor-headed Case app is NOT NO** (iota may still fire)");
+        }
+    }
+
+    printf("\n====================================================\n");
+    printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
+    return g_fail == 0 ? 0 : 1;
+}
