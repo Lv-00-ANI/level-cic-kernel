@@ -1,4 +1,4 @@
-/* test_obj_churn_exhaustion.c - 池的周转上限是**每槽 4096 次**，用尽后 `room==0` 且**同身份不可恢复**
+/* test_obj_churn_exhaustion.c - 池的周转上限是**每槽 `PER_SLOT` 次**，用尽后 `room==0` 且**同身份不可恢复**
  *
  * ## 这测的是哪条契约（M-2，对抗审核点名"未写成契约的悬崖"）
  *
@@ -14,8 +14,8 @@
  *
  * ## 判据（把"悬崖"变成必须被看见的事实）
  *
- *   1  cap=1：恰好 4096 次 churn 成功；第 4097 次 ⇒ `LZ_E_ARENA_FULL`
- *   2  上限与 cap **成正比**：cap=4 时恰为 4 × 4096
+ *   1  cap=1：恰好 `PER_SLOT` 次 churn 成功；下一次 ⇒ `LZ_E_ARENA_FULL`
+ *   2  上限与 cap **成正比**：cap=4 时恰为 4 × `PER_SLOT`
  *   3  **耗尽后 `room()==0` 且 `count()==0`**（无存活对象却无容量）
  *   4  **同身份不可恢复**：耗尽后再 `unref` / 再 `create` 一律失败，`room` 恒 0
  *   5  **换身份可恢复**：对新 `placement_new` 的池，`room()==cap` 且 create 成功
