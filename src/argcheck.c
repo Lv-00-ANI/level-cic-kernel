@@ -1,157 +1,46 @@
-/* argcheck.c -- 构造子实参的**逐位**检查
+/* argcheck.c -- positional checking of constructor arguments.
  *
- * 对照：Coq `type_of_constructor` 前的实参检查 / Lean 4 `inductive.cpp` 的
- *       `check_ctor_type`（逐个显式参数做 `is_def_eq`）。
+ * THE ONE QUESTION THIS MODULE ANSWERS
  *
- * ============================================================================
- * ## 本模块回答的唯一问题
- * ============================================================================
+ *   Given a constructor application and the constructor's signature, does every explicit
+ *   argument match the corresponding parameter type?
  *
- * ```text
- *     Construct(I, idx, args) 的 args[0..n-1] 是否落在签名前 n 层的域上？
- * ```
+ *   The word doing the work is "positional". Arguments are matched to parameters by
+ *   position, one at a time, in order. There is no search, no unification, and no
+ *   reordering: an argument that does not match its position is an error, and the checker
+ *   reports which position failed rather than attempting to find another arrangement.
  *
- * `CIC-B3` 的 H-B3-4 登记了这条缺口，理由写得很准：`args[j] : T_j` 这个比较是
- * **类别错**的 —— 签名第 j 层的域 `T_j` 是**在已推入前 j 个参数**的视角下写的，
- * 而 `args[j]` 的 infer 是在**外部**做的。
+ * WHY POSITIONAL AND NOT UNIFYING
  *
- * ## 缺的设施不是"新设施"，是已有四件工具的组合
+ *   A unifying checker would accept more programs, and the extra programs it accepted
+ *   would be exactly the ones whose types depend on how the arguments were ordered --
+ *   which is not a property the calculus gives. Accepting them would make the kernel
+ *   answer "well typed" for terms that no rule justifies.
  *
- * ```text
- * 换视角   lz2_theta_push_ex / lz2_lookup_ex   （P0-8 ↔ P0-11 那一对）
- * 提升     lz2_lift                             （全内核唯一换视角原语）
- * 代换     lz2_subst_var                        （全内核唯一代入实现）
- * 判等     lz2_conv_core                        （conv.c 的结构比较）
- * ```
+ *   Refusing to reorder also makes the error report useful: "argument 3 expects Nat but
+ *   was Vec" identifies the mistake, whereas "no solution" leaves the author to guess.
  *
- * 缺的只是**把它们按顺序串起来的那个循环**，而它的正确形状由一条恒等式固定：
+ * COMPARISON GOES THROUGH CONVERSION
  *
- *     T0          在外部视角  ⇔  infer(args[0])                （同一视角，直接比）
- *     Tj (j ≥ 1)  引用 x0..x(j-1)：把前 j 个实参推进 Θ ⇒ 视角变成"x̄ 都在"，
- *                 `lift(Tj, j)` 与 `lift(infer(args[j]), j)` 里那些 x̄ 的**编号相同**
- *                 ⇒ 两边各自 `subst_var(·, j, rev(args[0..j-1]))` 把 x̄ 同时消掉
- *                 ⇒ 剩下的两个项同一视角、都不含 x̄ ⇒ **可以比**
+ *   Matching an argument against a parameter type is definitional equality, so it is
+ *   decided by the conversion checker and not by this file. That matters for the failure
+ *   direction: conversion can answer "undecided", and an undecided comparison must
+ *   propagate as undecided rather than being reported as a mismatch. A checker that
+ *   treated "could not decide" as "does not match" would reject well-typed programs
+ *   whenever a comparison happened to be expensive.
  *
- * ⇒ 这就是 Q1 的答案 **(c)**：把前 j 个实参**代进**第 j 层域。
- *   (a) "lower 域到外部视角"降下来之后必然**出现引用 x̄ 的自由 Var**，而 x̄ 在
- *       外部**没有名字** ⇒ 还得代换 ⇒ (a) 不是另一条路，是 (c) 的别名。
- *   (b) "lift 实参"会让 args[j] 的 Var 指向错层 ⇒ **错**。
- *   (c') "在扩展后的 Θ 下直接 infer 实参" ⇒ 同样**错**（见下面 §H-B6-ROOT）。
+ * WHAT THIS MODULE DOES NOT DO
  *
- * ============================================================================
- *  H-B6-ROOT：`args[j]` 的 `Var` 编号相对于**什么**（本文件唯一的一套解释）
- * ============================================================================
+ *   It does not check the constructor's own type, and it does not check that the number
+ *   of arguments matches the number of parameters. Both are decided before this code is
+ *   reached, and duplicating them here would give two places to change and one place to
+ *   forget.
  *
- * ```text
- * Q1  args[j] 的 Var 编号相对于 **调用时刻的 Θ**（外部环境），
- *     不相对签名链。
- *
- *     依据（三条，不靠直觉）：
- *       · `infer.h:384-389` 的**调用者义务**：`sig` 与 `args` 全部由调用者在
- *         **调用时刻的 Θ** 下解释。`inf_construct` 甚至先把两者一起 lift 到
- *         外部视角（`infer.c:1597/1603`）再调本函数 ⇒ 实参本来就是外部的。
- *       · `Construct(Vec, 1, [A, n, x, xs])` 里的 `A` / `x` 是**用户项**，
- *         引用的是**用户上下文**的绑定 —— 它们与 `cons` 的签名里那个
- *         同名 binder **没有编号关系**。签名链是本函数自己**走进**的。
- *       · ③ 的 `lz2_theta_push_ex` 推入的是 **`infer(args[j])` 的结果**，
- *         那不是实参本身 ⇒ 推入**不改变**任何实参项的编号。
- *
- * Q2  既然实参是外部项 ⇒ ② `infer(args[j])` 必须在**调用时刻的 Θ** 下做
- *     （= `saved = lz2_theta_depth(th)` 那个深度），**不是**扩展后的 Θ。
- *
- *     现状（② 用扩展后 Θ）的后果在 实测 里已经钉死：
- *
- *          Θ = [Q : Type 0, P : Prop]        Var0 = P, Var1 = Q
- *          sig = Pi(_:Prop). Pi(_:Prop). Prop
- *          args = [Var 0, Var 1]             ← 外部视角：P ✓、Q ✗（Q 的类型是 Sort 1）
- *
- *         · ② 用**扩展** Θ：j=1 时 `infer(Var1)` 在 Θ'=[Q,P,Sort0] 下 = **P**
- *           ⇒ `Sort 0` ⇒ 与域 `Prop` 相等 ⇒ **YES used==2**（假 YES）
- *         · ② 用**调用时刻** Θ：j=1 时 `infer(Var1)` = **Q** ⇒ `Sort 1`
- *           ⇒ 与域 `Prop` 不等 ⇒ **STUCK used==1**（正确）
- *
- * Q3  ③ 的 push **必须**保留：`Tj` 是**签名侧**的项，它引用的 x0..x(j-1)
- *     由 Θ 提供，而 ④ 的 `lift(Tj, j)` + ⑤ 的代换正是建立在这个"x̄ 都在"的
- *     视角上。⇒ 顺序应当是
- *
- *          ① 取 Tj     ② 在 saved 深度上 infer   ②' 推回前 j 层   ③ push arg_ty   ④⑤⑥⑦
- *
- *     "推回前 j 层"为什么不能省：Tj 可以**合法地**引用 x_{j-1}
- *     （`cons : ∀A n x, Vec A n → Vec A (n+1)` 里 `x : A` 的 `A` 就是 θ 的
- *     第 (j-1) 层）。若 infer 完就停在那儿，③ 会把 arg_ty 写到**错误的格子**
- *     （深度对不上，`lz2_theta_depth` 的那行断言会红），而 ④ 的 `lift(Tj, j)`
- *     与代换 `subst_var(·, j, rev(args[0..j-1]))` 也会在越界的 Var 上做 ——
- *     `lift`/`subst` **不报错**，那是静默错位。⇒ 必须显式回推（见
- *     一个"重推前缀"助手）。â‚  R529 已删除那个助手（它没有读者）。
- *
- *  **上面 Q3 的论证**已过期** —— 它的前提是 ④ 里那个
- * **`lift(Tj, j)`**，而 已把 ④ 改成**直接代、不 lift**（见下方 ④ 的长注释）。
- * ④ 不再 lift ⇒ `Tj` 不需要"@x̄ 都在"的视囒 ⇒ **②' 重推与 ③ push 已经没有任何读者**。
- *
- * 实测（审核）：
- *     · 循环里每轮只用 `dom`（做 `subst(args, j)`）与 **saved 视囒** 的 `infer(args[j])`；
- *       ②' 重推的 `tys` 与 ③ 推入的 `arg_ty` 只被"下一次 pop"消费。
- *     · 删掉它们的**镜像变异体**与真模块在 7 个夹具上**逐格同判**，且 94 条断言全过。
- *     · 唯一差异：Θ **恰好满**时，现在会把"能判的"报成 `INC/CUT_DEPTH`
- *       （实测：cap=0 配 1 实参 → `INC/CUT_DEPTH`，而答案是 YES）。
- *
- * ⇒ **不产生错判，只产生多余的资源拒绝**（低优先级）。删除它们是**判据计账的行为变更**，
- * 已登记为工单而非本轮应用。**不要**再拿 Q3 的旧论证当作"必须保留"的理由。
- *
- * ⇒ 两个**错误**方向（本文件曾各写过一段，现已删除，只留这一套解释）：
- *     · "lift 实参 + 用扩展 Θ"：`lift` 让实参的 Var **+j**，而实参的编号
- *       **本来就**是外部的 ⇒ 双重 +j ⇒ 指向外部环境里**不存在**的层
- *       （实测 ：扩展夹具 `[Var0, Var2]` 在 SAV 下给 `BAD_DEBRUIJN`）。
- *     · "不 lift + 用扩展 Θ"：实参的编号对，但**读的 Θ 错** ⇒ 取到 Θ' 的
- *       `Var (i)`，而它现在是**刚 push 的上一层实参类型** ⇒ 假 YES。
- *   ⇒ 正确答案是**第三种**：编号不动、Θ 回到 `saved`。两者都错，缺一不可地错。
- *
- * ## 为什么 push 的是**实参的类型**而不是"签名层"
- *
- * Θ 的每一格存**该绑定的类型**。第 j 个位置绑定的变量是 `args[j]`，
- * 所以它的类型就是 `infer(args[j])` —— 但**在哪个视角下推出来的**？
- *
- * ```text
- * 在**调用时刻的 Θ** 下推出来（= 本节的结论）。那为什么不"推到扩展后再推"？
- * 因为实参是外部项：`infer(args[j])` 在 saved 深度上是"args[j] 的类型的
- * **外部含义**"；推入 Θ 时 `push_ex` 自己会把它 lift 1（P0-8），落到新视角。
- * ⇒ **infer 与 push 各管一次位移**，不重复。
- * ```
- *
- * 这与 `inf_lam`（λ 的 binder）用的是**同一个**视角协议：
- * `inf_lam` 也是"在**扩展前**的 Θ 下 infer 域，push 后再 walk 体"。
- *
- * ## 失败方向（硬约束 ④）
- *
- * ```text
- * 相等                 ⇒ YES（且 *out_used == 检查过的层数）
- * 确定不等（类型错）    ⇒ LZ_E_STUCK          ← 与 `inf_app` 同一条约定
- * 判不了 / 类别错       ⇒ INC + 具名 Cut      ← **不**说成"你错了"
- * 签名链短于实参        ⇒ YES + *out_used < nargs（停，不崩）
- * nargs 超缓冲上限      ⇒ LZ_E_ARENA_FULL     ← 与 sig.h 的 H-B2-1 同一条边界
- * ```
- *
- * ## Q2：pop 与「只增不减」（Θ-1）怎么共存
- *
- *   Θ-1 禁的是**看不见的回退**（递归返回后假装绑定还在、又让外层写进同一格）。
- *   本函数用的是与 `inf_pi` / `inf_lam` / `inf_walk_sig` **同一个**协议：
- *
- *       saved = depth   →  若干次 push_ex  →  **一个出口**上 pop_to(saved)
- *
- *   `lz2_theta_depth` 在返回后**必然**回到 `saved`，且 push 不覆盖 `saved` 以下
- *   （只写 `types[sp]`）⇒ 这是栈帧，不是"回退到被改过的上下文"。
- *
- * ## Q3：为什么放在 `argcheck.c` 而不是 `infer.c` 里当 static
- *
- *   `infer.c` 的 `inf_ctx` 是文件私有的；把它交给一个公开入口要**伪造**上下文
- *   （fuel 会与 `inf_construct` 共享的那把断成两把 —— 正是 `inf_conv_is_prop`
- *   注释里警告过的"切断预算"）。而本函数的判断是**外部视角**的：编译器/上层
- *   手里已经有 `sig` + `args`，它只需要公开的 `lz2_infer` / `lz2_conv_core`。
- *   ⇒ 签名的七个参数**全部被用到**（P-56：签名里不出现不用的东西）。
- *
- *    代价（诚实）：`infer.c` 调用它时 fuel 是**另起的一把** ⇒ 只会**更多** INC，
- *     不会放宽判定。
+ *   It does not descend into the arguments' own structure. Each argument is checked as a
+ *   whole against its parameter type; anything inside is the conversion checker's
+ *   business.
  */
+
 #include "infer.h"
 #include "conv.h"
 #include "sig.h"     /* LZ2_SIG_STACK_ARGS（与 sig.c / H-B2-1 **同一条**缓冲上限） */
