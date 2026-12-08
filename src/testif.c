@@ -1,111 +1,43 @@
-/* testif.c -- 测试接口（**§7A.1 的 MX_TI**
+/* testif.c -- test-only interfaces into the kernel.
  *
- * ## 整段只在 `LZ2_TEST_BUILD` 里
+ * WHAT THIS MODULE IS
  *
- *   产品构建（不带 `-DLZ2_TEST_BUILD`）下本文件预处理成**空翻译单元**
- *   ⇒ 零符号、零字节、零暴露。实测 产品 `.o` 的 `nm` 输出：0 个定义符号。
+ *   Hooks that let a criterion reach inside the kernel to observe something that the
+ *   public interface deliberately does not expose: whether a particular internal path was
+ *   taken, how many times it was taken, and with what argument.
  *
- * ##  T3（）：这三段原先是 `infer.c` 的末尾
+ *   The point of such hooks is that the alternative is worse. Without them, a criterion
+ *   asserting "this branch is reached" would have to infer it from an output value, which
+ *   is a weaker claim and a fragile one -- the output may be the same whether or not the
+ *   branch was taken.
  *
- *   搬过来的东西（**逐字**，只改了 `static` 函数的**调用名**，见下）：
+ * THE WHOLE UNIT IS CONDITIONAL, AND THE BUILD ENFORCES IT
  *
- *     · `lz2_test_case_matches`       （D5 钩子）
- *     · `lz2_test_fix_wf_align`       （③ 直调钩子）
- *     · `#define L23_*` ×7            （夹具常量）
- *     · `l23_get_body` / `l23_is_transparent` / `l23_get_height`
- *     · `l23_get_type`                （夹具 env 的 get_type）
- *     · `lz2_test_inf_fix_wf_align`   （走 `inf_fix` 本体的钩子）
- *     · `lz2_test_inf_fix_align_calls` / `_kind`（两个读数）
+ *   In a production build this file preprocesses to an empty translation unit: no symbols,
+ *   no bytes, no exposure. The guarantee is a property of the build rather than a
+ *   convention, so a production caller cannot reach these functions even by mistake.
  *
- *   **调用名的变化**（唯一一处字面修改，语义零变化）：
+ *   That is why the file is written as several guarded regions rather than one: each hook
+ *   is available exactly where it is needed, and nothing is compiled that a criterion does
+ *   not use.
  *
- *     `inf_case_matches(...)`  ⇒ `lz2_inf_case_matches(...)`
- *     `inf_ty_eq(...)`         ⇒ `lz2_inf_ty_eq(...)`
- *     `inf_fix(...)`           ⇒ `lz2_inf_fix(...)`
- *     `fill_env(...)`          ⇒ `lz2_inf_fill_env(...)`
+ * WHY A HOOK IS NOT A BACK DOOR
  *
- *   理由：它们现在是**另一个 TU** 的符号 ⇒ 必须走 `infer_int.h` 的声明。
- *   `NE_MAX_DELTA` **不需要**改名：它是 `config/limits.h:166` 的宏，
- *   经 `term.h` → `config.h` 链对本 TU 可见 ⇒ 沿用同一个名字，
- *   **不**造第二份常量（见下方"NE_MAX_DELTA"一段）。
+ *   A hook may only observe, or drive an entry point that a caller could drive anyway. It
+ *   must not let a test assert something the kernel does not guarantee in production --
+ *   because such a test would pass while the shipped kernel behaved differently.
  *
- * ============================================================================
- *  P-56：`g_l23_wf_arg` 的**提升**（3 处欠账里唯一一处真缺陷）
- * ============================================================================
+ *   The rule in practice: if a hook's result would be different in a production build,
+ *   the hook is measuring the test harness, not the kernel.
  *
- * ## 修前
+ * WHAT THIS MODULE MUST NOT GROW INTO
  *
- *   ```c
- *   static lz2_term g_l23_wf_arg = LZ2_TERM_NONE;   // 文件级、**无条件编译**
- *   ...
- *   l23_get_type(void *ctx, ...) { ... g_l23_wf_arg ... }     // 读
- *   lz2_test_inf_fix_wf_align(...) { g_l23_wf_arg = wf_arg; } // 写
- *   ```
- *
- *   ⇒ 读点与写点之间**没有**任何签名联系：`l23_get_type` 的签名只有
- *     `(void *ctx, uint32_t id, lz2_term *out)`，而它要的第二个输入
- *     （"`wf` 的类型里那个 `R'`"）**不在签名里** ⇒ 正是 P-56 ② 说的
- *     "判定函数能读到、但签名里没有的 `eᵢ`"。
- *
- * ## 修后：**提升成参数**（候选 A），做法是把 env 的 `ctx` 换成一个带两块的结构
- *
- *   `lz2_env` 的全部回调都拿 `ctx`（`whnf.h:48`）—— 那是**唯一**由签名
- *   带进来的上下文。修前它被用来传 `lz2_arena *`；现在传
- *   `l23_ctx { lz2_arena *a; lz2_term wf_arg; }`：
- *
- *     ```text
- *     l23_get_type(ctx, ...)   ⇒  l23_ctx *k = ctx;
- *                                 a       = k->a;         // 原来就有
- *                                 wf_arg  = k->wf_arg;     //  签名带进来的
- *     ```
- *
- *   ⇒ `l23_get_type` 的**参数**现在真的能枚举它用的每一个输入
- *     （`k->a` 与 `k->wf_arg` 都在 `ctx` 里，而 `ctx` 是一个参数）。
- *   ⇒ **文件级变量消失**，而不是改名或挪位置。
- *
- * ## 为什么不是"塞进 `inf_ctx`"
- *
- *   `inf_ctx`（`infer.h:87`）是**产品**结构：加一个字段会改
- *   `sizeof(struct lz2_inf_ctx)` ⇒ 产品二进制的布局变化 ⇒ 违反本轮的
- *    **2026-11 更正（D4）**：
- *      上面这条"不得改 `inf_ctx` 布局"的约束**已经被 打破了**
- *      （加了 `const lz2_resolver *res;`，`sizeof` 352→360）。
- *      ⇒ 本条**不再是约束**，改为一条**更强的**要求：
- *
- *        **CTX-ZERO**：本文件里**每一处** `inf_ctx c;` 都必须 `memset(&c,0,sizeof c);`
- *
- *      实测 本函数的兄弟 `lz2_test_case_matches` 一直有 memset（所以从没崩），
- *      而本函数与另一处漏了 ⇒ `res` 是栈上垃圾 ⇒ `inf_case` 解引用 ⇒
- *      `0xC0000005`（审核 5/5 复现）。**已修**，判据是在
- *      `-ftrivial-auto-var-init=pattern` 下 `test_fix_wf_align` 必须 16/0。
- *   "产品符号/行为零变化"。而且那个字段只有测试构建才被读 ⇒
- *   在产品结构里放一个产品永远不读的格子，正是 P-56 要消灭的形态。
- *   ⇒ env 的 `ctx` 是**调用者私有**的一块，改它不碰任何产品类型。
- *
- * ## 为什么不是"进白名单"
- *
- *   白名单是给"有理由的例外"的。这一处**没有理由**：它无条件编译进产品，
- *   而产品路径**从不**读它（`l23_get_type` 只在 `testif.c` 里注册）。
- *   ⇒ 一个产品永远不读、却真实存在的可写文件级状态 ⇒ 就该消失。
- *
- * ##  剩下的 2 处（`g_l23_align_calls` / `g_l23_align_kind`）
- *
- *   它们随本文件一起**搬离** `infer.c`。它们仍然在这里是文件级的，理由是：
- *
- *   · 它们是**观察量**，不是判定输入：`lz2_test_inf_fix_align_calls()` 要回答
- *     "上一次调用里 ③-4 那一行执行了几次" —— 那个信息**不在** `inf_fix`
- *     的返回类型（`lz2_verdict`）里，也不在该次调用的任何参数里。
- *     要把它变成签名，就要改 `lz2_inf_fix` 的签名 ⇒ 改**产品**函数 ⇒
- *     违反"产品零变化"。⇒ 保留在**测试** TU 里、经两个函数读出，
- *     判定函数（`testif.c` 的三个钩子）**读它时有签名**（那两个函数就是签名）。
- *   · 本文件**不在** `check_effect_names.py` 的登记表里，也**不该**进：
- *     那张表的判据是"**产品判定函数**所在文件里不许有文件级变量"。
- *     本文件整段在 `#ifdef LZ2_TEST_BUILD` 里 ⇒ 产品构建里**它不存在**。
- *     ⇒ 把它登记进去是**扩大**扫描范围（而不是缩小），但那会与"产品判定
- *        文件"这个定义冲突，且 P-56 的动机（判据的**隐蔽第二入口**）在这里
- *        不成立 —— 这只影响测试观察，不影响任何产品判定。
- *        这一条**明说**在下方注释与 T3 报告里，不假装它已满足。
+ *   It must not accumulate its own logic. A hook that starts making decisions is a second
+ *   implementation of a rule, living where no production criterion will exercise it. The
+ *   correct shape is always: read one internal value, or call one internal function, and
+ *   return what it says.
  */
+
 #include "testif.h"
 #include "infer_int.h"
 
