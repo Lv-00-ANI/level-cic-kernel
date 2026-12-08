@@ -1,32 +1,61 @@
-/* LevelZero 内核 v2 · 对象系统（L0–L2 的业务切片）
+/* obj.h -- the object layer: object headers, the pool, naming, and serialisation.
  *
- * ============================================================================
- * 这一版实现什么、不实现什么
- * ============================================================================
+ * THE ONE INVARIANT THAT MATTERS
  *
- * 实现（业务逻辑 + 它的封装，同一文件 —— K-7A.8）：
- *   L0 对象头的**位布局**：K-7.1 统一头（type_id / refcount / info_mask）
- *                        + K-7.2 的八个可选头（封闭集合）
- *   L1 对象池：调用者给缓冲区，**无 malloc**（与 `term.c` 的 arena 同一种纪律）
- *   L2 对象操作：create / type / refcount / has_info / ref / unref
- *                + K-7.5 的层检查（CIC 的 11 个构造子不是对象）
+ *   The object layer reaches the decision layer through exactly one channel, and the
+ *   direction is fixed: the object layer SUPPLIES CONSTANTS; it never observes or
+ *   influences how those constants are judged.
  *
- * **尚未实现**（按 §7B 的分层，它们属于流程文件，本轮不做）：
- *   · `obj_pool_flow` / `obj_ops_flow` / `obj_type_flow` / `obj_flow`
- *   · K-7.4 的 `locate` / RenameConflict（v1 也没有实现）
- *   · 八个可选头的**值**读写（本轮只做 K-7B.4 要求的"存在性"这一半）
- *   · `env_adapter`（§7B.3 的单向阀）—— 它依赖 `kernel_flow` 先落地
+ *   This is enforced structurally rather than by convention, which is the difference
+ *   that matters: this header includes no decision-layer header (conv.h, infer.h and
+ *   whnf.h are all absent), and exports no symbol that a judge could call. Decision
+ *   code therefore cannot reach into the object layer even if someone tries. A rule of
+ *   the form "do not do this" is worth far less than a structure in which it cannot be
+ *   done.
  *
- * ============================================================================
- * 与 CIC 内核的关系：**一条通道，且必须单向**（K-7.6 / K-7.7 / ISO-1）
- * ============================================================================
+ * WHAT THIS MODULE GUARANTEES
  *
- * 对象层对内核判定的**唯一**影响途径是"提供常量"（`Const(c)`）。
- * 本文件**不** include 任何判定头（`conv.h` / `infer.h` / `whnf.h` 都不），
- * 也不暴露任何给判定用的接口 ⇒ "对象层出错不改判定"（K-7.7）在**结构上**成立：
- * 判定代码拿不到本文件的任何符号。
+ *   L0  Object header layout. A unified header carrying type, reference count and an
+ *       information mask, plus a closed set of optional header fields.
  *
- * ⚠ 这是"结构上做不到"，不是"约定不要做" —— 两者的强度差一个数量级。
+ *   L1  An object pool over a caller-supplied buffer. No allocation: pool_init either
+ *       accepts the buffer or reports LZ_E_ARENA_FULL. This is the same discipline as
+ *       the term arena, for the same reason -- a kernel that allocates cannot bound its
+ *       own resources.
+ *
+ *   L2  Object operations: create, destroy, reference counting, the information mask,
+ *       declaration and its kind constraints, name binding and lookup, and
+ *       serialisation with a version field.
+ *
+ *   L3  Handles. An object handle encodes a generation and a slot index, so that a
+ *       handle to a destroyed object is detected rather than silently aliasing a new
+ *       object that reused the slot. The bit split between generation and index is
+ *       defined in obj_limits.h and nowhere else.
+ *
+ * WHAT IT DOES NOT GUARANTEE
+ *
+ *   That a pool never becomes full. A pool has a fixed number of slots chosen at
+ *   initialisation; once every slot has been used and retired, further creation
+ *   reports LZ_E_ARENA_FULL permanently. Growth requires a larger buffer.
+ *
+ *   That a name is unique unless the caller asks. Name binding reports a conflict
+ *   through the locate operation; it does not silently resolve one.
+ *
+ *   Any property of a payload beyond its presence. The optional headers record that a
+ *   property exists; their values live in payload unions, and interpreting a payload is
+ *   the caller's responsibility.
+ *
+ * LAYOUT OF THIS HEADER
+ *
+ *   Header constants and limits       obj_limits.h (the sole authority for bit widths)
+ *   Error codes                       term.h (one closed enumeration for the kernel)
+ *   Pool lifetime                     pool_init, placement_new, reset
+ *   Object creation and destruction   create, destroy, ref, unref, close
+ *   Reference counting                ref, unref, count
+ *   Information mask                  has_info, set_info_*, get_info_*
+ *   Declarations and kinds            declare, kind_*, bind_const
+ *   Names                             set_name, locate, name lookup
+ *   Serialisation                     save, load
  */
 #ifndef LZ2_OBJ_H
 #define LZ2_OBJ_H
@@ -35,9 +64,9 @@
 #include <stdint.h>
 
 #include "term.h"
-#include "obj_limits.h"   /* R739：位宽与容量的唯一权威 */
+#include "obj_limits.h"
 
-/* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ *//* ------------------------------------------------------------------ */
 /* K-7.2：八个可选头（**封闭集合，不多不少**）                          */
 /* ------------------------------------------------------------------ */
 /* 为什么是位掩码而不是枚举编号：
