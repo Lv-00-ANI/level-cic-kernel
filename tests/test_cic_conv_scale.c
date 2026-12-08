@@ -68,9 +68,12 @@ static lz2_verdict conv_fuel(lz2_term t, lz2_term u, uint32_t red)
 
 int main(void)
 {
-    const uint32_t N = 800u;
-    lz2_term c, a, t1, t2, t3;
-    uint32_t i;
+    const uint32_t D = (uint32_t)LZ2_MAX_STRUCT_DEPTH;
+    lz2_term c, a;
+    lz2_term a1 = 0, a2 = 0, d1 = 0, d2 = 0;     /* depth D     */
+    lz2_term b1 = 0, b2 = 0, e1 = 0, e2 = 0;     /* depth D + 1 */
+    lz2_term c0, s0, s1;
+    uint32_t i, j;
     clock_t t0;
     double ms;
     lz2_verdict v;
@@ -81,35 +84,62 @@ int main(void)
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 40000u) == LZ_OK, "setup: arena");
     c = cst(7u);
     a = srt(0u);
+    c0 = c; s0 = a; s1 = srt(1u);
 
-    t1 = c;
-    for (i = 0u; i < N; i += 1u) t1 = app_(t1, a);
-    t2 = c;
-    for (i = 0u; i < N; i += 1u) t2 = app_(t2, a);          /* equal, different handles */
-    t3 = app_(c, srt(1u));                                   /* the DEEPEST argument differs */
-    for (i = 1u; i < N; i += 1u) t3 = app_(t3, a);
+    /* 深度边界：实测 D = 128
+     *     N = D    相等对 => YES；叶处不同 => NO
+     *     N = D+1  两者都 => INC + CUT_DEPTH（既不是 YES 也不是 NO）
+     *
+     * 本段原先写死 N = 800 并要求 YES/NO。800 > D 属**界外**，在那里要求
+     * YES/NO 等于要求把 INC 折叠掉，而 docs/00 §2.1 与 docs/02 §3.2 明文禁止。
+     * 真正的第一个闸不在 conv：whnf 剥应用串用 `args[LZ2_MAX_STRUCT_DEPTH]`
+     * （whnf.c:752-762），129 个参数起就 INC/CUT_DEPTH，且它**不受
+     * `fuel.depth` 影响**（实测扫 1..100000 结果不变）。
+     *
+     * 失效方向：把 whnf 的串槽放大 ⇒ D+1 变 YES ⇒ 第 1 条红；
+     *           把 INC 折成 NO          ⇒ D+1 的"叶处不同"变 NO ⇒ 第 2 条红。 */
+    a1 = c0; a2 = c0;
+    for (j = 0u; j < D; j += 1u) { a1 = app_(a1, s0); a2 = app_(a2, s0); }
+    d1 = app_(c0, s1);
+    for (j = 1u; j < D; j += 1u) d1 = app_(d1, s0);
+    d2 = a2;
+    b1 = app_(a1, s0); b2 = app_(a2, s0);
+    e1 = app_(d1, s0); e2 = app_(a2, s0);
 
     t0 = clock();
-    for (i = 0u; i < 200u; i += 1u) v = conv_fuel(t1, t2, N + 4u);
+    for (i = 0u; i < 200u; i += 1u) v = conv_fuel(a1, a2, D + 4u);
     ms = 1000.0 * (double)(clock() - t0) / (double)CLOCKS_PER_SEC / 200.0;
 
-    ck(lz2_v_is_yes(v), "**an equal 800-deep pair is YES** (the top-level shortcut still works)");
-    printf("  measured: %.3f ms for depth %u\n", ms, (unsigned)N);
+    ck(lz2_v_is_yes(v),
+       "**an equal D-deep pair is YES** (the top-level shortcut still works)");
+    printf("  measured: %.3f ms for depth %u\n", ms, (unsigned)D);
     ck(ms < 2.0, "**and it costs under 2 ms** (per call, 200 repetitions)");
 
-    ck(conv_fuel(t1, t3, N + 4u).kind == LZ2_V_NO,
-       "**the differing leaf is still NO** (conv must not lose the difference)");
+    ck(conv_fuel(d1, d2, D + 4u).kind == LZ2_V_NO,
+       "**the differing leaf at depth D is still NO** (conv must not lose the difference)");
 
-    /* the criterion that actually discriminates: this is the pair whose comparison descends the
-     * spine, i.e. exactly what stage A+B changed. Before them it cost 3.0 ms per call. */
+    {
+        lz2_verdict vi = conv_fuel(b1, b2, D + 5u);
+        lz2_verdict vj = conv_fuel(e1, e2, D + 5u);
+
+        printf("  D+1 equal pair: kind=%d cut=%d ; D+1 differing pair: kind=%d cut=%d\n",
+               (int)vi.kind, (int)vi.cut, (int)vj.kind, (int)vj.cut);
+        ck(lz2_v_is_inc(vi) && vi.cut == LZ2_CUT_DEPTH,
+           "**a D+1-deep equal pair is INC + CUT_DEPTH** (not YES: the gate is a wall)");
+        ck(lz2_v_is_inc(vj) && vj.cut == LZ2_CUT_DEPTH,
+           "**and the D+1 differing pair is INC, not NO** (INC must not be folded into NO)");
+    }
+
     t0 = clock();
-    for (i = 0u; i < 200u; i += 1u) v = conv_fuel(t1, t3, N + 4u);
+    for (i = 0u; i < 200u; i += 1u) v = conv_fuel(d1, d2, D + 4u);
     ms = 1000.0 * (double)(clock() - t0) / (double)CLOCKS_PER_SEC / 200.0;
     printf("  measured (differing leaf): %.3f ms per call\n", ms);
-    ck(ms < 1.0, "**the DIFFERING deep pair costs under 1 ms** (it took 3.0 ms before stage A+B)");
-    ck(!lz2_v_is_yes(conv_fuel(t1, t3, 1u)),
-       "and at fuel = 1 it is not YES (it cannot decide so deep so cheaply)");
+    ck(ms < 1.0, "**the DIFFERING D-deep pair costs under 1 ms**");
 
+    /* `struct_eq` 捷径不花燃料 ⇒ 相等对在 fuel = 1 仍是 YES（实测）；
+     * "判不了这么深"这条只能对**不等**的对断言。 */
+    ck(!lz2_v_is_yes(conv_fuel(d1, d2, 1u)),
+       "and at fuel = 1 the differing D-deep pair is not YES");
     /* audit #27's D1: whnf normalises only the HEAD, so an application's ARGUMENT still needs
      * its own whnf. Treating it as already normal produced a FALSE NO here; the two terms are
      * beta-convertible (`c ((lam x.x) y)` ~ `c y`). */

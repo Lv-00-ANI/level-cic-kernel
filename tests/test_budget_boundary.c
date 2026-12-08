@@ -154,33 +154,43 @@ int main(void)
 
     /* ---------------- 结构深度边界 ----------------
      *
-     * `` 边界在**绑定层数**上是 1023 / 1024（不是 511/512）：
+     * 边界在**绑定层数**上是 `LZ2_MAX_STRUCT_DEPTH - 1` / `LZ2_MAX_STRUCT_DEPTH`
+     * （实测 127 => YES，128 => INC/CUT_DEPTH），**不是** 1023 / 1024。
      *
-     *     Pi^1023  => YES   (cut=0, err=0)
-     *     Pi^1024  => INC   (cut=2 = CUT_DEPTH, err=0)
+     * D 必须写成 `LZ2_MAX_STRUCT_DEPTH`，**不得写成字面量**：本段曾按 1024 写死，
+     * 常数变成 128 之后 `Pi^1023` 落在界外，"界内应 YES"于是成了
+     * "要求界外给 YES" —— 一条**与内核限制直接矛盾**的断言。
      *
-     * 与 `test_limits` 的口径一致：合法最大深度 = `LZ2_MAX_STRUCT_DEPTH`（含）。
-     * ⇒ 删掉深度闸的变异体会在 1024 上给 YES，本段就能抓到它。 */
+     * 口径（实测）：`infer` 在**进入**节点时判 `c->depth >= D`，顶层 depth = 0
+     * ⇒ 可判的最大 Pi 层数 = D - 1；`Pi^D` 的最内层 `Sort0` 在 depth = D 被拒。
+     *
+     * 失效方向：删掉 `infer.c` 的深度闸 ⇒ `Pi^D` 变 YES ⇒ 第 9 / 10 / 12 条红。 */
     {
-        lz2_term d1023 = pi_chain(1023u);
-        lz2_term d1024 = pi_chain(1024u);
+        const uint32_t D = (uint32_t)LZ2_MAX_STRUCT_DEPTH;
+        lz2_term din   = pi_chain(D - 1u);
+        lz2_term dout  = pi_chain(D);
+        lz2_term dplus = pi_chain(D + 1u);
 
-        ck(d1023 != LZ2_TERM_NONE, "6: setup: a 1023-binder Pi chain exists");
-        ck(d1024 != LZ2_TERM_NONE,
-           "7: setup: a 1024-binder Pi chain exists (one past the documented maximum)");
-
-        fio = lz2_fuel_default();
-        v = inf(d1023, fio.red, &ty, &fio);
-        ck(lz2_v_is_yes(v), "8: **infer(Pi^1023) => YES** (inside the bound)");
+        ck(din  != LZ2_TERM_NONE, "6: setup: a (D-1)-binder Pi chain exists");
+        ck(dout != LZ2_TERM_NONE, "7: setup: a D-binder Pi chain exists");
 
         fio = lz2_fuel_default();
-        v = inf(d1024, fio.red, &ty, &fio);
+        v = inf(din, fio.red, &ty, &fio);
+        ck(lz2_v_is_yes(v),
+           "8: **infer(Pi^(D-1)) => YES** (the last depth inside the bound)");
+
+        fio = lz2_fuel_default();
+        v = inf(dout, fio.red, &ty, &fio);
         ck(lz2_v_is_inc(v) && v.cut == LZ2_CUT_DEPTH,
-           "9: **infer(Pi^1024) => INC + CUT_DEPTH** (a deleted depth gate gives YES)");
-        ck(lz2_v_is_yes(v) == 0, "10: and never YES");
+           "9: **infer(Pi^D) => INC + CUT_DEPTH** (a deleted depth gate gives YES)");
+        ck(!lz2_v_is_yes(v), "10: and never YES");
         ck(v.err == LZ_OK, "11: and no error code is invented (cut says it all)");
-    }
 
+        fio = lz2_fuel_default();
+        v = inf(dplus, fio.red, &ty, &fio);
+        ck(lz2_v_is_inc(v) && v.cut == LZ2_CUT_DEPTH,
+           "12: infer(Pi^(D+1)) => INC + CUT_DEPTH too (a wall, not a cliff)");
+    }
     printf("\n===============================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     return g_fail == 0 ? 0 : 1;

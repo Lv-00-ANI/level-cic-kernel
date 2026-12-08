@@ -533,19 +533,71 @@ static void test_apply_binds(void)
                          lz2_err_name(e));
                 ck(e == LZ_E_DEPTH_EXCEEDED,
                    "组B a 边界外侧返回明确的 LZ_E_DEPTH_EXCEEDED", d);
-                if (e == LZ_E_DEPTH_EXCEEDED) g_hit_apply_binds += 1u;
+                /* **只在构造真的进了 `ne_whnf_ex` 时**才记命中：
+                 * 本档构造是 `lam + k` 个节点，必须 <= 转换闸 `LZ2_MAX_STRUCT_DEPTH`。
+                 * 否则 `DEPTH_EXCEEDED` 来自 `ne_of_term`，与 APPLY_BINDS **同码**
+                 * ⇒ 记了就是假命中（实测 cap=63：129 节点，本分支的 hit 不该加）。
+                 * cap <= 62 时 `lam + k = 2*(cap+1)+1 <= 127`，那时 hit 才是真的。 */
+                if (e == LZ_E_DEPTH_EXCEEDED &&
+                    (uint32_t)(lam + k) <= (uint32_t)LZ2_MAX_STRUCT_DEPTH) {
+                    g_hit_apply_binds += 1u;
+                }
                 printf("  本次触发 NE_MAX_APPLY_BINDS（上限 = %u，越界层数 = %u，命中 %u 次）\n",
                        (unsigned)cap, (unsigned)(cap + 1u), g_hit_apply_binds);
             } else {
-                /* **盲区**：cap >= APP_ARGS ⇒ m 永远到不了 cap ⇒ 断言不成立。
-                 * 这里**不假装通过**，而是明确打印"本档无判别力"。 */
+                /* **盲区**：cap >= APP_ARGS ⇒ nargs <= APP_ARGS <= cap
+                 *          ⇒ β 循环里 `m >= nargs` 的 break 总在 `m >= cap` 的守卫**之前**
+                 *          ⇒ APPLY_BINDS 的外侧分支**在构造上不可达**（冗余保险）。
+                 *
+                 * 本条**不能**断言 `e == LZ_OK`：本档的构造是
+                 *     lam = cap + 1 = 65 层 λ + args = cap = 64 个参数 = **129 个节点**
+                 * 而名字路径的转换闸是 `ne_of_term` 里的
+                 *     `if (depth > LZ2_MAX_STRUCT_DEPTH) return LZ_E_DEPTH_EXCEEDED;`
+                 * ⇒ 实测：`ne_of_term` 就已经返回 DEPTH_EXCEEDED，`ne_whnf_ex`
+                 *   根本没被进入；错误码相同，但**不是** APPLY_BINDS 给的。 */
                 printf("  盲区：NE_MAX_APPLY_BINDS(%u) >= NE_MAX_APP_ARGS(%u)\n"
-                       "        ⇒ m <= nargs <= %u <= cap ⇒ 本档**不可触达**（冗余保险）\n"
-                       "        实测返回 %s —— 这是**预期**，不是失败\n",
+                       "        ⇒ nargs <= %u <= cap ⇒ 守卫在构造上不可达（冗余保险）\n"
+                       "        实测返回 %s —— 来自 ne_of_term 的结构深度闸"
+                       "（lam+args=%u > LZ2_MAX_STRUCT_DEPTH=%u），**不是** APPLY_BINDS\n",
                        (unsigned)cap, (unsigned)NE_MAX_APP_ARGS,
-                       (unsigned)NE_MAX_APP_ARGS, lz2_err_name(e));
-                ck(e == LZ_OK,
-                   "组B a 盲区（cap >= APP_ARGS）时边界外侧按设计不触发", "--");
+                       (unsigned)NE_MAX_APP_ARGS, lz2_err_name(e),
+                       (unsigned)(cap + 1u + args), (unsigned)LZ2_MAX_STRUCT_DEPTH);
+                ck(cap >= (uint32_t)NE_MAX_APP_ARGS,
+                   "组B a 盲区前置条件成立（APPLY_BINDS >= APP_ARGS）", "--");
+
+                {
+                    /* 可达的最大构造：nargs == cap，且节点深度落在转换闸内 */
+                    uint32_t k2 = (cap < (uint32_t)NE_MAX_APP_ARGS)
+                                      ? cap : (uint32_t)NE_MAX_APP_ARGS;
+                    uint32_t lam2 = k2;
+                    uint32_t hits_before = g_hit_apply_binds;
+                    lz2_err e2;
+                    lz2_term t2;
+                    ne_term nt2 = 0, nw2 = 0;
+
+                    if (lam2 + k2 > (uint32_t)LZ2_MAX_STRUCT_DEPTH) {
+                        lam2 = (k2 <= (uint32_t)LZ2_MAX_STRUCT_DEPTH)
+                                   ? (uint32_t)LZ2_MAX_STRUCT_DEPTH - k2 : 0u;
+                    }
+                    if (!lz2_fresh(&a) || !ne_fresh(&na)) {
+                        bad("组B a 盲区见证 arena", "失败");
+                    } else {
+                        t2 = build_n_lam_app(&a, lam2, k2);
+                        e2 = ne_of_term(&na, &a, t2, &nt2);
+                        if (e2 == LZ_OK) e2 = ne_whnf(&a, &na, NULL, nt2, &nw2, 10000000u);
+                        {
+                            char d2[224];
+                            snprintf(d2, sizeof d2,
+                                     "上限 %u，构造 %u 层 λ + %u 个参数（深度 %u），实际 %s",
+                                     (unsigned)cap, (unsigned)lam2, (unsigned)k2,
+                                     (unsigned)(lam2 + k2), lz2_err_name(e2));
+                            ck(e2 == LZ_OK,
+                               "组B a 在 m 恰好走到 cap 之前 break 的构造上 β 正常完成", d2);
+                        }
+                        ck(g_hit_apply_binds == hits_before,
+                           "组B a 盲区内 APPLY_BINDS 的命中计数不变（没有假命中）", "--");
+                    }
+                }
             }
         }
     }
@@ -1014,7 +1066,14 @@ int main(void)
          *            默认 64/64 → 不存在这样的组合 ⇒ 盲区） */
         int binds_reachable =
             ((uint32_t)NE_MAX_APPLY_BINDS + 1u <= (uint32_t)NE_MAX_APP_ARGS) &&
-            ((uint32_t)NE_MAX_APPLY_BINDS + 2u <= (uint32_t)NE_MAX_BINDINGS);
+            ((uint32_t)NE_MAX_APPLY_BINDS + 2u <= (uint32_t)NE_MAX_BINDINGS) &&
+            /* 新增：外侧构造是 lam + args = 2*(cap+1) + 1 个节点，必须 <= 深度闸。
+             * 缺这一项时 cap = 63 会被判成"可触达"：它的 129 节点构造被
+             * `ne_of_term` 拒掉，而 DEPTH_EXCEEDED 与 APPLY_BINDS **同码**
+             * ⇒ 命中计数被**假记**一次（实测：-DNE_MAX_APPLY_BINDS=63 =>
+             * "本次触发…命中 1 次"，可那次 hit 不是 APPLY_BINDS 给的）。 */
+            (2u * ((uint32_t)NE_MAX_APPLY_BINDS + 1u) + 1u
+                 <= (uint32_t)LZ2_MAX_STRUCT_DEPTH);
         int tracked_reachable =
             ((uint32_t)NE_MAX_TRACKED_CONSTS < (uint32_t)NE_MAX_DELTA);
         char d[384];
@@ -1064,6 +1123,8 @@ int main(void)
            "R204: a 4000-deep term => LZ_E_DEPTH_EXCEEDED (was 0xC00000FD)", "");
     }
 
+    printf("\n===============================================================\n");
+    printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     printf("\n结果：通过 %d / 失败 %d\n", g_pass, g_fail);
     if (g_fail != 0) {
         printf("**有失败**\n");
