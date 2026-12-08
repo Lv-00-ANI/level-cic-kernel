@@ -459,28 +459,27 @@ static int conv_any_gated(uint8_t tag_t, uint8_t tag_u)
            conv_class(tag_u) == LZ2_CONV_GATED;
 }
 
-/*  2026-11 抽取（**纯抽取，零语义变化**）：唯一的 NO/INC 兜底出口。
+/*  唯一的 NO/INC 兜底出口。
  *
  * ## 语义（本函数的**全部**内容）
  *
  *     两侧都不 gated ⇒ 结构不等推出确定不等 ⇒ **NO**
  *     任一 gated     ⇒ 可能归约 / 可能停住 ⇒ 判不了 ⇒ **INC**
  *
- * ## 为什么抽
+ * ## 为什么抽成一个函数
  *
- * 这个判断修前以**字面三元 idom** 的形式散在 5 处（`return conv_any_gated(…)
- * ? lz2_v_inc(LZ2_CUT_UNKNOWN, X) : lz2_v_no();`）⇒ 改一处漏四处。
- * 现在它只有一个实现，每个调用点都只是"传哪一侧的 witness 进来"。
+ * 这段判断曾以两种写法散在九处：三元式
+ * `return conv_any_gated(...) ? lz2_v_inc(LZ2_CUT_UNKNOWN, X) : lz2_v_no();`
+ * 与 if 块式（同一判断、同一 cut、各自保留 witness）。
+ * 两种形态**语义逐字相同**，只是写法不同，于是改一处会漏其余八处。
  *
- *  **"5 处"这个界定曾经少算了 4 处**（第二轮）：同一语义还有
- *   **if 块形态** ——
- *       `if (conv_any_gated(nt->tag, nu->tag)) { return lz2_v_inc(LZ2_CUT_UNKNOWN, X); }
- *        return lz2_v_no();`
- *   ⇒ 实际是 **9 处**（5 三元 + 4 if 块）。**形态不同，语义逐字相同**
- *     （`cut` 同为 `LZ2_CUT_UNKNOWN`，witness 各自保留），只是 `? :` 与
- *     `if/return/return` 两种写法。⇒ 现在 9 处全部收敛到这里，
- *     **两种形态的残留都是 0**（判据见下方 `conv_default` 的调用点清单）。
- *   ⇒ 教训：按"形态"搜索会漏 —— **判据必须按"语义"（cut + witness）**。
+ * 现在它只有一个实现，每个调用点只负责"传哪一侧的 witness 进来"。
+ *
+ * ## 教训（比这一处更重要）
+ *
+ * 当初统计时按**形态**搜索，先数出 5 处、后来才发现另有 4 处 if 块形态。
+ * ⇒ **按形态搜索必然漏**。要判断"同一语义还有没有残留"，判据必须按**语义**写，
+ *   即按 (cut 的取值 + witness 的来源) 来匹配，而不是按 `? :` 或 `if` 的字面形状。
  *
  * ## `at` 是 INC 的 witness（**逐处不同，不可统一**）
  *
