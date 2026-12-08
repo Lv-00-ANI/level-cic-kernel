@@ -1,4 +1,42 @@
-/* env_adapter.c -- `env_adapter` 实现（见 env_adapter.h 的长注释） */
+/* env_adapter.c -- presenting the object layer to the kernel as an environment.
+ *
+ * WHAT THIS MODULE DOES
+ *
+ *   Implements the four environment callbacks the reducer and the inference engine ask
+ *   for, by reading them out of an object pool. It is the one place where the kernel's
+ *   view of "a constant" is connected to how constants are actually stored.
+ *
+ * WHY IT IS A SEPARATE FILE
+ *
+ *   The object layer must not know what the kernel does with its constants, and the
+ *   kernel must not know how constants are stored. Putting the connection in a third
+ *   place keeps both statements true: neither side includes the other, and this file is
+ *   the only thing that includes both.
+ *
+ *   That also makes the direction checkable. If a future change makes the object layer
+ *   need something from the judgement layer, it will have to include a judgement header
+ *   from obj.c -- which the include graph forbids -- rather than quietly reaching through
+ *   this adapter.
+ *
+ * THE POOL IS OPAQUE HERE
+ *
+ *   This file casts the callback context to an opaque pool pointer and calls the read
+ *   functions declared in obj.h. It does not know the pool's layout and does not depend
+ *   on it: it knows what to ask for, not how the answer is stored.
+ *
+ * EVERY READ IS VALIDATED AGAINST THE GENERATION
+ *
+ *   A handle carries a generation, and a declaration read through a stale handle must be
+ *   refused rather than served. The check is performed here, on the way out, so that a
+ *   caller cannot obtain a body belonging to an object that has since been destroyed.
+ *
+ * WHAT THIS MODULE DOES NOT DO
+ *
+ *   It does not judge anything. It answers questions about constants; whether a constant
+ *   may be unfolded in a given context is the reducer's decision, expressed by the
+ *   transparency flag this file reports and the caller interprets.
+ */
+
 #include "env_adapter.h"
 
 /* 四个回调的 `ctx` 都是 `lz2_obj_pool *`（由 `lz2_env_from_obj` 设置）。
