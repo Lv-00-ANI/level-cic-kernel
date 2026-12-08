@@ -1,66 +1,47 @@
-/* LevelZero 内核 v2 · **三个具名入口**测试（VIS-02 步 B / 原 test_visibility）
+/* test_whnf_entrypoints.c -- the three named reduction entry points, and what separates them.
  *
- * ============================================================================
- * 这个文件是什么，以及它替换了什么
- * ============================================================================
+ * WHAT THIS FILE PINS
  *
- * **前身**：`test_visibility.c`（41 条断言）。它测的是 K-4.6 的
- * 「可见面」——常量 c 在**某一面**可见 ⇔ `(vis & face) != 0`。
+ *   The kernel exposes three named reduction entries, and the only thing that separates
+ *   them is whether delta-unfolding is permitted:
  *
- * **那个机制已被证伪，不是被"简化"**：
+ *       lz2_whnf_typing      delta-unfolding permitted
+ *       lz2_whnf_conv        delta-unfolding permitted
+ *       lz2_whnf_nodelta     delta-unfolding forbidden
  *
- *   `test_faces_equiv.c` 用 60 个项 × 面 2/3/4 × 3 种 vis = **540 格**
- *   穷举，结论是 **面间差异 0 处**；而故意错配 face/vis ⇒ **62/62 格命中**。
- *   ⇒ `(vis & face)` 对三个面**完全对称**，三个位在语义上就是**一个布尔量**。
+ *   typing and conv are therefore bit-identical for every input. nodelta differs from
+ *   them exactly on terms containing a constant that the environment can unfold, and
+ *   is identical on terms that contain no such constant.
  *
- *   ⇒ 于是"面 i 只开面 i 的门"（原 [2] 段的 3×3 单位矩阵）成立，**但它是
- *     `&` 的交换律，不是语义**：非对角为 0 只证明"位的与运算"没写错，
- *     不证明"三个面互不替代"（K-4.7 的原意）。
+ *   This is the testable form of the statement "the difference between the entries is
+ *   one boolean". It is what makes it sound to pass `allow_delta` around as a flag
+ *   rather than to carry a richer notion of authority.
  *
- * **所以本文件不迁移 [1]/[2]/[4] 段 —— 它们测的对象不存在了。**
- * 代替品是下面这些，全部测**还活着的东西**。
+ * WHY THIS REPLACED A VISIBILITY MECHANISM
  *
- * ============================================================================
- * 判据分组
- * ============================================================================
+ *   An earlier design gave each constant a set of "visible faces" and gated unfolding on
+ *   `(vis & face) != 0`, with three faces. That mechanism has been falsified, not
+ *   simplified: an exhaustive comparison over 60 terms x 3 faces x 3 visibility values
+ *   (540 cells) found no difference between the faces, while a deliberately mismatched
+ *   face/visibility pair was caught in all 62 cases that were expected to catch it.
  *
- * (E) **等价性**：`lz2_whnf_typing` / `lz2_whnf_conv` / `lz2_whnf_nodelta`
- *     三者之间的关系。前两者**逐位相同**（540 格的直接后果），
- *     第三者在**可展开常量**上与它们不同、在**不可展开项**上相同。
- *     ⇒ 这是"三个入口的差异只有 allow_delta"的可测形态。
+ *   A symmetric bit-mask is one boolean. Gating three faces on three bits expresses
+ *   nothing beyond the commutativity of `&`. The mechanism was removed rather than
+ *   retained as an option, because a concept that cannot affect any answer will, sooner
+ *   or later, be mistaken for one that does.
  *
- * (D) **δ 闸门的可观测面**：opaque / NO_BODY / MISSING 三态在**开 δ 与关 δ**
- *     下的行为。这是原 [3] 段的真正内容（对象层 ∧ 入口层），与位集无关。
+ *   Consequently the sections that tested face-based visibility are not carried over:
+ *   they tested something that no longer exists. What remains tests only behaviour that
+ *   is still implemented.
  *
- * (P) **性质**：δ 与 β / Sort / Var 的正交性（原 [5] 段）。
- *     β 不属于任何门 ⇒ 关 δ 时 β 仍必须发生。**这条在有门之后仍然重要**：
- *     若有人把 nodelta 实现成"直接返回"，它就会红。
+ * CRITERION GROUPS
  *
- * (F) **夹具可判红**（原 [8] 段，逐条保留）：
- *     get_body / is_transparent 必须真的用上常量号。
- *      它的作用不因位集消失而减弱：它守的是**夹具**，不是面。
- *
- * (X) **对"已删除机制"的墓碑断言**：证明本文件的绿**不是**靠
- *     "什么都不展开"的平凡实现取得的 —— 即三个入口都**真的**展开过。
- *
- * ============================================================================
- * 覆盖审计（每一步都对应原文件的一条断言，见各段注释里的 (旧Nx) 标记）
- * ============================================================================
- *
- *   原 41 条 → 本文件 41 条。其中：
- *     · **直接迁移**（断言对象与含义都没变）            27 条
- *     · **改输入后迁移**（性质不变，表达方式从位集换成入口） 9 条
- *     · **删除**（被测对象消失：位集合法性 / 3×3 单位矩阵 / 8 格单调）5 条
- *       见文件末的「删除登记」。
- *
- * ============================================================================
- * R-8.1：每条断言必须能说"进入了 whnf 的哪个分支"
- * ============================================================================
- *   本次变化唯一触及的分支是 whnf.c 的「情况 2：头部是 Const」的 δ 闸门。
- *   所以所有输入都构造成 App(Const c, _) 或**裸** Const c；非 App 形态的入口
- *   另有 (P) 段，用来证明"关 δ 只影响 δ"。
- * ============================================================================
+ *   (E) Equivalence. typing and conv agree on every input; nodelta agrees with them on
+ *       terms with no unfoldable constant and differs otherwise.
+ *   (X) Static properties of the entry points themselves: the header declares exactly
+ *       three named entries, and none of them takes a bit-set argument.
  */
+
 #include "conv.h"
 #include "whnf.h"
 
