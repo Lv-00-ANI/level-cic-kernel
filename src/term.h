@@ -1,22 +1,52 @@
-/* LevelZero 内核 v2 · 项表示
+/* term.h -- terms, the arena that holds them, and the errors every module returns.
  *
- * 对照 Lean 4：src/kernel/expr.h
+ * WHAT THIS MODULE GUARANTEES
  *
- * 照做：
- *   · 六个构造子（HARD-6）—— 比 Lean 少（Lean 有 12 个）
- *   · tagged 表示，kind 与字段分离（Lean: expr_kind + cnstr_get_ref）
- *   · 提供 accessor 一族（app_fn / app_arg / binding_domain / …）
+ *   A term is an index into an arena. Handles are 32-bit integers, not pointers, which
+ *   gives three properties the rest of the kernel relies on:
  *
- * 改造（因为禁递归 / 无引用计数 / 无 C++ 模板）：
- *   · 句柄是 uint32_t 索引，不是 object*（可序列化、可 memcmp）
- *   · arena 静态分配，无引用计数
- *   · 不提供 mdata / proj / lit / fvar / mvar（HARD-6 只有六个）
+ *     - a term can be compared for identity in one instruction;
+ *     - an arena can be serialised, rewritten or copied byte for byte;
+ *     - no destructor exists, so there is nothing to get wrong about ownership.
  *
- * 不照做：
- *   · N-3 双份 Expr 定义（Lean 有 C++ 与 Lean 两份，我们只有一份）
- *   · N-6 fvar（会违反 HARD-6）
+ *   The arena is supplied by the caller and never grows. Allocation either succeeds or
+ *   returns LZ_E_ARENA_FULL; nothing in this module ever calls malloc.
  *
- * 规范：KERNEL.md §2（项与层级）、§7A（模块划分）
+ * WHAT IT DOES NOT GUARANTEE
+ *
+ *   That a handle is valid. Every accessor takes a handle and reports LZ_E_BAD_REF for
+ *   one that is out of range or refers to a freed slot. Validity is a precondition of
+ *   the cheap accessors and an explicit check in the "try" variants; see NOTATION below.
+ *
+ *   Structural equality for terms whose comparison does not finish within the budget.
+ *   lz2_struct_eq returns 0 in that case too -- use lz2_struct_eq_decided when the
+ *   difference between "different" and "could not compare" matters.
+ *
+ * THE ONE INVARIANT THAT MATTERS
+ *
+ *   Term constructors are the only writers. Every node's fields are set exactly once,
+ *   when it is allocated, and never mutated afterwards. This is what makes it sound to
+ *   share a handle between two owners and to keep a term in the table of an enclosing
+ *   node: no aliasing question arises because nothing is ever written twice.
+ *
+ * NOTATION
+ *
+ *   Two families of accessors exist, and the difference is load-bearing:
+ *
+ *     lz2_app_fn / lz2_bvar_idx / ...      assume the handle is valid; return 0 or
+ *                                          LZ2_TERM_NONE on a tag mismatch, which is
+ *                                          indistinguishable from a legitimate field
+ *                                          whose value happens to be 0.
+ *     lz2_try_app_fn / lz2_try_bvar_idx    check the handle and the tag first, and
+ *                                          return LZ_E_BAD_REF rather than a value that
+ *                                          merely looks plausible.
+ *
+ *   New code should prefer the try family wherever "0" is a legal field value.
+ *
+ * RELATIONSHIP TO NEIGHBOURS
+ *
+ *   This module depends on nothing. It is depended on by every other module.
+ *   It knows about shapes; it does not know what any shape means.
  */
 #ifndef LZ2_TERM_H
 #define LZ2_TERM_H
@@ -26,16 +56,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* ------------------------------------------------------------------ 
- *
- * ★ **R707（审核 #699 的 C-1）：无效句柄不相等**。`NONE`、越界句柄、以及 `a == NULL` 一律 ⇒ **0**；
- * identity（`x == y`）**只对合法句柄成立**。旧写把 identity 放在最前，于是 `struct_eq(a,NONE,NONE)`
- * 返 1 —— 那是**假相等**，与本仓「宁可漏判不误判」的取向相反。
- * 调用方若要「两边都没有 ⇒ 视为相同」这个语义，必须**自己写出来**（如 `test_faces_equiv` 的
- * `obs_same`）。快版与慢版现在**逐字同一个前置序列**：NULL → 越界/零 → identity。
-  */
-/* 错误码（封闭枚举，K-8.1）                                            */
 /* ------------------------------------------------------------------ */
+/* Errors                                                             */
+/* ------------------------------------------------------------------ */
+/* A closed enumeration: an error code that no module can produce is a code the caller
+ * cannot branch on, so codes are added only together with their emitting site. */
 typedef enum {
     LZ_OK = 0,
 

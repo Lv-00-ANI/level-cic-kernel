@@ -1,52 +1,67 @@
-/* LevelZero 内核 v2 · 弱头归约（whnf）
+/* whnf.h -- weak head normal form, and the environment the reducer consults.
  *
- * 对照 Lean 4：src/kernel/type_checker.cpp:455-540（whnf_core）
+ * WHAT THIS MODULE GUARANTEES
  *
- * ## 照做什么
+ *   lz2_whnf reduces a term until its HEAD is in normal form, and stops there. "Head"
+ *   means the outermost node only: the arguments of an application are left alone, and
+ *   the body of a lambda is left alone. That is exactly as much reduction as the
+ *   conversion checker needs, and no more.
  *
- *   Lean 的 whnf_core 的结构：
- *     1. 快路径：BVar / Sort / Pi / Const / Lambda ⇒ 直接返回（已是 whnf）
- *     2. App：
- *          f0 = get_app_rev_args(e, args)     ← **应用串**（D-2）
- *          f  = whnf_core(f0)
- *          若 f 是 Lambda：
- *             剥到最内层 lambda（m 层）
- *             r = whnf_core(mk_rev_app(instantiate(体, m, args), 剩余 args))
- *          否则若 f == f0：没有变化 ⇒ 已 whnf
- *          否则：r = whnf_core(mk_rev_app(f, args))
- *     3. 缓存（m_whnf_core）
+ *   Reduction rules applied here are the four that can fire on a head:
  *
- *   **关键：Lean 一次剥多层 lambda 再批量代入**（type_checker.cpp:504-513）。
- *   旧实现只处理一层的 App(Lam, _)，遇到 App(App(Lam, _), _) 就返回 0
- *   —— 那是 S-01(b) 的根。
+ *       beta    (\x. b) a          -> b[x := a]         one or more arguments at once
+ *       delta   Const c            -> its body         only if the environment has one
+ *       zeta    let x := v in b    -> b[x := v]
+ *       iota    Case (Ctor i ...)  -> the matching branch
  *
- * ## 改造
+ *   Anything else is already a head normal form: sorts, variables, parameters, lambdas
+ *   whose head is a lambda, applications whose head is a variable, and constants the
+ *   environment declines to unfold.
  *
- *   · 缓存：我们按调用作用域（D-7 的简化版），不跨调用
- *   · 显式栈：whnf 本身是**头部循环**，不需要栈；但 instantiate 需要（走 rewrite）
- *   · env 回调：四回调（GAP-1），且 get_body 三态（GAP-2）
+ * WHAT IT DOES NOT GUARANTEE
+ *
+ *   Full normalisation. This function does not descend into arguments or bodies; a
+ *   caller that needs a normal form must traverse the structure itself.
+ *
+ *   Termination by itself. The number of steps is bounded by the budget passed in
+ *   lz2_fuel, and running out yields INC rather than a wrong answer. The kernel's
+ *   soundness does not rest on this function terminating; it rests on callers treating
+ *   INC as "undecided".
+ *
+ * THE ONE INVARIANT THAT MATTERS
+ *
+ *   No existing node is ever modified. Substitution allocates new nodes; the input term
+ *   keeps its handle and its contents. Consequently:
+ *
+ *     - "the result has the same handle as the input" means no rule fired;
+ *     - two callers may hold the same term without coordinating, because neither can
+ *       observe a change made by the other.
+ *
+ * RELATIONSHIP TO NEIGHBOURS
+ *
+ *   Depends on term.h. Called by conv.h and infer.h. The environment is a set of
+ *   callbacks, so this module never reaches into the object layer directly: the only
+ *   way a constant acquires a body is through the caller's get_body hook.
+ *
+ *   A get_body hook that answers "missing" is NOT silently ignored. A constant that the
+ *   environment cannot resolve is reported as LZ_E_BAD_REF, because treating it as
+ *   opaque would make a reference to a non-existent constant look like a legitimate
+ *   opaque constant.
  */
 #ifndef LZ2_WHNF_H
-
-
 #define LZ2_WHNF_H
 
 #include "term.h"
 
-/* ★★ **R747（与 R720 修 `conv.h` 是**同一类缺陷**）**：这个"可证小"的门槛
- * **必须从 `struct_eq` 的真实槽容量派生**。
+/* A node-count bound kept for callers that still want one.
  *
- * 旧写硬编码 **1024**，理由写"`struct_eq` 花至多 `cap * 8` 步（cap = 2048）、
- * 至多 `cap` 个槽栈项，所以 ≤1024 节点的项有 2 倍余量"。
- * **那个 `cap = 2048` 是错的**：真实值是 `LZ2_MAX_TERM_STR_CAP` = `LZ2_MAX_STRUCT_DEPTH * 2`
- * = **256**（`config/limits.h`）。
+ * Not used by this module's decision path. It is derived from the slot capacity of
+ * lz2_struct_eq rather than written as a literal: an earlier version hardcoded a
+ * literal together with a stated budget, the budget later changed, and the bound
+ * silently went stale -- with the failure direction pointing the wrong way (terms that
+ * could not be compared were treated as definitely different).
  *
- * ⇒ **257..1024 节点**的项：门槛说"可证小 ⇒ `struct_eq` 的 0 可信"，
- *   而 `struct_eq` 实际是**因槽栈耗尽**返 0 ⇒ 守卫把它当成"确实不同"，
- *   于是 Fix 的展开守卫走错分支 —— **方向是假 YES**（比假 NO 更危险）。
- *
- * 用法（`whnf.c` 的 Fix 守卫）：0 只在两个方向都可证小的时候才当作"不同"，
- * 否则答 INC(RESOURCE)。 */
+ * See lz2_struct_eq_decided in term.h for the mechanism that replaced it. */
 #define LZ2_WHNF_EQ_NODES ((uint32_t)((LZ2_MAX_TERM_STR_CAP) - 1u))
 _Static_assert((LZ2_MAX_TERM_STR_CAP) >= 2u,
                "LZ2_WHNF_EQ_NODES must leave at least one slot of headroom for struct_eq");
