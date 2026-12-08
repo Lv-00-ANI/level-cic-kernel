@@ -273,8 +273,34 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
     lz2_term cur = t;
     lz2_fuel fuel = fuel_io;
     uint32_t steps = 0u;
+    /*  Δ 的**入口**长度。它既是查表的键，也是插入条目的键。本函数内唯一会改它
+     *  的是 δ 展开；"入口长度 ≠ 出口长度"意味着这次结果只对另一套 Δ 有效
+     *  ⇒ 那时不插入（见 `lz2_whnf_cache_should_insert`）。 */
+    uint32_t dn_before = (delta != NULL) ? delta->n : 0u;
 
     if (a == NULL || out == NULL) return lz2_v_err(LZ_E_INTERNAL, t);
+
+    /* ====================================================================
+     * 记忆化：**查表**。`cache == NULL` 时整段跳过，行为与无缓存逐字相同。
+     * ====================================================================
+     *  键 = (输入句柄, allow_delta, Δ 长度)，三者都承重，理由见 `whnf_cache.h`。
+     *
+     *  命中 ⇒ 返回此前**插入过**的 whnf，绝无"猜"。`*fuel_out` 取入口预算：
+     *  本次一次归约都没做，`steps` 仍为 0，而 `red` 在本模块里只被读、不被减
+     *  （见下面 `steps >= fuel.red` 那句），所以"没花预算"与入口预算等价。
+     *
+     *  为什么查表放在**函数入口**而不是"快路径之后"：whnf_impl 会被自己递归
+     *  调用（Case 的 scrut、Fix 的实参），每个这样的子调用都带同一个 `cache`；
+     *  放在入口才能覆盖整棵调用树。 */
+    if (cache != NULL) {
+        lz2_term memo = LZ2_TERM_NONE;
+
+        if (lz2_whnf_cache_get(cache, t, allow_delta, dn_before, &memo)) {
+            *out = memo;
+            if (fuel_out) *fuel_out = fuel;
+            return lz2_v_yes();
+        }
+    }
 
     for (;;) {
         const struct lz2_tnode *n = lz2_get(a, cur);
@@ -1150,6 +1176,19 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
         }
     }
 
+    /*  记忆化：**插入**。只在这一个成功出口插入 —— 上面所有失败 / INC 出口一个
+     *  都不插：缓存只允许返回此前插入过的**成功**结果。
+     *
+     *  两条闸门：
+     *    ① `should_insert(dn_before, dn_now)`：Δ 在本次计算期间变长了 ⇒ 结果是
+     *       另一套 Δ 下的结果，键里对不上。插入它会在"同样的 Δ 长度"上给出
+     *       "不同 Δ 集合"的答案 —— 那不是少命中，那是错答案。
+     *    ② 表满（`LZ_E_ARENA_FULL`）⇒ 放弃这次插入，表从不驱逐别的条目。缓存
+     *       是尽力而为的加速，插不进去不影响正确性 ⇒ 不向上报错。 */
+    if (cache != NULL &&
+        lz2_whnf_cache_should_insert(dn_before, (delta != NULL) ? delta->n : 0u)) {
+        (void)lz2_whnf_cache_put(cache, t, allow_delta, dn_before, cur);
+    }
     if (fuel_out) *fuel_out = fuel;
     *out = cur;
     return lz2_v_yes();
