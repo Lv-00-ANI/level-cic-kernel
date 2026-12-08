@@ -1,23 +1,56 @@
-/* rewrite.c -- 唯一遍历引擎实现
+/* rewrite.c -- the one structural traversal engine.
  *
- * 对照 Lean 4：replace_fn.h:100-162
+ * WHAT THIS MODULE DOES
  *
- * 显式栈协议（**全内核只有这一份**）：
+ *   Every operation that must visit all of a term goes through this file: substitution,
+ *   lifting, lowering, positivity checks, serialisation walks. There is no second
+ *   traversal anywhere in the kernel, and that is the point of the module.
  *
- *   栈项有两种：
- *     ENTER  待处理的项（e, offset）
- *     BUILD  待重建的父项（e, offset, 已完成的子结果在结果栈上）
+ * WHY ONE TRAVERSAL AND NOT SEVERAL
  *
- *   处理 ENTER(t, o)：
- *     1. 问 f(t, o)；有结果 ⇒ 压结果，走 2
- *     2. 否则按 tag 分派：
- *        Sort/Var/Const  ⇒ 原样压结果
- *        App             ⇒ 压 BUILD(t,o)，再压 ENTER(arg,o)、ENTER(fn,o)
- *        Pi/Lam          ⇒ 压 BUILD(t,o)，再压 ENTER(bod,o+1)、ENTER(dom,o)
- *     3. 走 BUILD 循环：栈顶若是 BUILD 且结果栈已有对应数量 ⇒ 重建
+ *   A traversal looks trivial to write and is not. The things that go wrong are the same
+ *   every time: a node whose children are terms and also tables; a binder whose body sits
+ *   at depth plus one; a node whose fields must be copied unchanged because they are not
+ *   children at all. Each of those decisions, made independently in a second traversal,
+ *   will eventually be made differently. The two then disagree on exactly the inputs
+ *   nobody tested, and the disagreement shows up far from the code that caused it.
  *
- *   结果栈顺序：先压的在后。重建时按相反顺序取。
+ *   So the traversal is written once, and per-operation behaviour is expressed as a
+ *   callback. A caller says what to do at each node; it does not say how to walk.
+ *
+ * SHAPE: EXPLICIT STACK, TWO KINDS OF FRAME
+ *
+ *   The engine uses an explicit stack, because the kernel forbids recursion whose depth
+ *   is bounded only by the term. Frames come in two kinds:
+ *
+ *     ENTER   a term still to be processed, with its de Bruijn offset
+ *     BUILD   a parent whose children have been processed, with their results waiting
+ *
+ *   Processing means pushing ENTER frames until a node needs no further descent, then
+ *   alternating with BUILD frames that reassemble parents. Iterative because the depth is
+ *   data, not call depth.
+ *
+ * WHY IT IS A SINGLE ORDER
+ *
+ *   Children are visited before their parent, and the order among siblings is fixed. Any
+ *   caller that needs a different order must say so through its callback, not by adding a
+ *   second engine. A traversal whose order depends on the caller is no longer one
+ *   traversal.
+ *
+ * BUDGET
+ *
+ *   The stack capacity is a compile-time constant tied to the depth limit, and running out
+ *   of it is an error, not a wrap. The tie is enforced at compile time so that raising one
+ *   without the other cannot compile.
+ *
+ * NO NODE IS MODIFIED
+ *
+ *   Rebuilding allocates new nodes. When no child changed, the parent is reported back
+ *   unchanged rather than reallocated -- and "changed" is decided by structural
+ *   comparison, not by handle identity, because a rebuild that recomputes an identical
+ *   parent legitimately produces a different handle.
  */
+
 #include "rewrite.h"
 
 #include "stackcap.h"
