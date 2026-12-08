@@ -1,4 +1,4 @@
-/* work/probe_s2b.c — 用 lz2_infer_r + 解析器验证 indexed Case 是否走通。
+/* 探针 — 用 lz2_infer_r + 解析器验证 indexed Case 是否走通。
  *
  * 与 probe_s2.c 同一个夹具，只是把 `infer` 换成 `lz2_infer_r`，
  * 并给一个把 `Const(900)` 解析成 `Vec` 的 `Ind` 句柄的解析器。
@@ -96,7 +96,7 @@ static lz2_verdict res_fn(void *ctx, uint32_t const_id, lz2_term *out)
 }
 
 /* ============================================================================
- *  **`Case` 分支的精确约定**（2026-11 读 `inf_case_target` /
+ *  **`Case` 分支的精确约定**（读 `inf_case_target` /
  *      `inf_case_branch_type` 之后写下的 —— 我在这里猜错过 6 次，所以留下规格）
  * ============================================================================
  *
@@ -259,7 +259,7 @@ int main(void)
     /*  **RESOLVER-ERR**（agent-11 的 D2）：解析器返回 `err` **不得**上传。
      *
      * 契约：`NO` / err ⇒ 当作没解析出来 ⇒ 回退到原行为。
-     * `[实测]` 修前 `lz2_v_err` 的 kind **就是 INC** ⇒ 先命中 `is_inc` 分支
+     * 实测 修前 `lz2_v_err` 的 kind **就是 INC** ⇒ 先命中 `is_inc` 分支
      * ⇒ 产物带 `cut=CUT_UNKNOWN`，而 `term.h` 明写「UNKNOWN 出现即为缺陷」。
      */
     {

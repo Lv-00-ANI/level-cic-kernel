@@ -51,7 +51,7 @@ int main(void)
     ck(LZ2_WHNF_EQ_NODES == (uint32_t)(LZ2_MAX_TERM_STR_CAP - 1u),
        "**1: LZ2_WHNF_EQ_NODES == LZ2_MAX_TERM_STR_CAP - 1（从预算派生）**");
 
-    /* 2: 它必须严格小于旧写的 1024 */
+    /* 2: 它必须严格小于若的 1024 */
     ck(LZ2_WHNF_EQ_NODES < 1024u,
        "**2: 严格小于旧写的 1024（'修了'这件事被钉住）**");
 

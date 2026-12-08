@@ -5,7 +5,7 @@
  * exercises `n_indices == 1`, where both substitution orders are the same term.
 
  * Covers: infer/argcheck/check at every exit, depth conservation, A1/A2
- * regressions, and the two defects found in R212 (index order; argcheck step 8).
+ * regressions, and the two defects found in .
  *
  * All output is ASCII on purpose (the console is GBK). */
 #include "infer.h"

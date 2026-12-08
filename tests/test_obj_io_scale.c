@@ -1,6 +1,6 @@
 /* test_obj_io_scale.c - the stream's size is a FORMAT property, and it must survive at scale
  *
- * Measured at 200 000 and 1 000 000 (`work/probe_1m_io.c`):
+ * Measured at 200 000 and 1 000 000 (探针):
  *
  *     200000 -> 12 800 028 bytes      = 28 + 64 * 200000
  *     1000000 -> 64 000 028 bytes     = 28 + 64 * 1000000

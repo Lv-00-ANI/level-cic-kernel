@@ -1,7 +1,6 @@
 /* test_obj_name_arena_epoch.c - 项类头必须绑定 (arena, epoch)：arena 重新 init 之后不得再回答
  *
- * ## 缺陷（对抗审核 H-1，高严重度，R730 修）
- *
+ * *
  * `create` 出来的对象存一个 NAME 项之后，条目的 `arena_id` 仍是 0，而
  * `set_info_term` / `get_info_term` / `locate` 三处的世代守卫都写成
  *
@@ -10,7 +9,7 @@
  * ⇒ 对 `arena_id == 0` 的条目**整条跳过**。于是 `lz2_arena_init` 重新初始化同一个 arena 之后，
  * 存着的那个句柄在新世代里指向**另一个项**，而 `get_info_term` 照样返回 `OK`。
  *
- * `[实测，修前]` `create(NAME)` + `set(Sort(5))` + `arena_init` 重初始化（gen 1→2）
+ * 实测 `create(NAME)` + `set(Sort(5))` + `arena_init` 重初始化（gen 1→2）
  * ⇒ `get` 返回 **OK**、`out = 1`（指向 re-init 之后另一个项）。`declare` 路径同场景正确返回 `BAD_REF`。
  *
  * 修法：**写入项的同时记录 `(arena_id, epoch)`** —— 从存项那一刻起，条目就有 arena 可比了。

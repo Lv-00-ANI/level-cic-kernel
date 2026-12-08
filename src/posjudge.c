@@ -69,7 +69,7 @@
 /* Lean（Basic.lean）：`occursFree x t := (FV t).contains x`
  *
  * FV：
- *   sort/const → []
+ *   sort/const → 
  *   var y      → [y]
  *   pi x a b   → FV a ++ filter (· != x) (FV b)
  *   lam x a b  → 同上
@@ -94,7 +94,7 @@
  * 而 `config/limits.h` 的注释承诺"项能嵌套多深"，本文件根本不执行它
  * —— 那是 P-51.4（名字必须与语义一致）的又一次复发。
  *
- * ## 修法：显式栈（不是"加一个 depth 参数"）
+ * 显式栈（不是"加一个 depth 参数"）
  *
  * 两种修法都能止崩，选显式栈有两条理由：
  *
@@ -113,7 +113,7 @@
  *  **S1-2（第三轮 XA-03）**：超限时的返回值**不是 0**
  * ============================================================================
  *
- * 修前这里写的是「超限时返回 0（"不含 X"）：方向是更窄（保守）」。
+ * 若「超限时返回 0（"不含 X"）：方向是更窄（保守）」。
  * **那句话是错的**，而且错在最关键的一处：`0` 的语义是"树里**不含** X"，
  * 但超限时的真实含义是"**判不了**"。两者被塞进同一个返回值之后，
  * 每个调用点的极性把"判不了"翻译成**任意一个**方向：
@@ -130,7 +130,7 @@
  *     域 = ((X c1) <1026 层 lam 链>)    ⇒ 修前 **POS**（真值 NEG）
  *     域 = ((X c1) <  8 层 lam 链>)     ⇒ 修前 POS，修后 POS  （对照不变）
  *
- * ## 修法：三态
+ * 三态
  *
  *     0  `LZ2_OCCURS_ABSENT`   确定不含 X
  *     1  `LZ2_OCCURS_HAS`      确定含 X
@@ -249,7 +249,7 @@ static int occurs_push_cb(void *vctx, uint32_t v, int is_tbl)
 /*  这两个东西为什么放在 `#ifndef LZ2_SP_DEFINED` **之外**：
  *
  *   `lz2_occ_pol` 在 guard **之内**（两个影子副本要带上它，见 KERNEL.md
- *   K-5.12 与 work/cic-a2/move_occ_pol.py 的说明），
+ *   K-5.12 与 探针 的说明），
  *   而 `lz2_check_positivity` 在 guard **之外**（它是产品 API，不受
  *   `LZ2_SP_DEFINED` 影响 —— 两个影子副本里不需要它，也不该有它）。
  *
@@ -325,7 +325,7 @@ static int occurs_free(uint32_t X, const lz2_arena *a, lz2_term t)
         case LZ2_T_LAM:
         case LZ2_T_APP:
             /* **不过滤绑定名** —— 见文件头的诚实说明
-             * （pi/lam 与 app 走同一条分支，与旧实现逐字一致） */
+             * （pi/lam 与 app 走同一条分支，与若逐字一致） */
             /*  **S1-2**：这里原来是 `return 0`（= "不含 X"）。
              * 槽栈满 ⇒ "这个子树还没走完" ⇒ 只能是 UNKNOWN。 */
             if (lz2_rem_short(sp, 2u, (uint32_t)LZ2_MAX_STRUCT_DEPTH)) {
@@ -398,7 +398,7 @@ static int occurs_free(uint32_t X, const lz2_arena *a, lz2_term t)
                  *   "回调写了 `has` 却没人读"重新变成静默失效。
                  *   真正的"含 X"由**下一轮循环**的 `case LZ2_T_VAR` 判定。
                  *
-                 *  `[实测]` 修前 `gcc -std=c11 -O2 -Wall -Wextra -Werror
+                 *  实测 修前 `gcc -std=c11 -O2 -Wall -Wextra -Werror
                  *   -Wconversion -Wshadow -Wswitch -I src/kernel2
                  *   -I src/kernel2/config -c src/kernel2/posjudge.c`
                  *   ⇒ `posjudge.c:365:24: error: 'ctx.has' may be used
@@ -588,7 +588,7 @@ static int hdr_children(uint32_t tagix, const uint32_t *f, uint32_t ntbl,
  * （= 2^21 - 1，路径条数），而它的唯一子项只有 21 个句柄。
  * 判据在 `test_x44.c` 组 E（纯读计数器，见 `tests/kernel2/x44b_count.c`）。
  *
- * ## 修法：**按句柄直接索引**（不是"再试一次线性探"）
+ * **按句柄直接索引**（不是"再试一次线性探"）
  *
  *     arena 句柄是 1..nterms 的整数 ⇒ 表可以按 t 直接寻址 ⇒ **O(1) 查表**
  *
@@ -905,7 +905,7 @@ static int sp_enter_app(sp_slot *slots, uint32_t cap, uint32_t *sp,
 
 /* **APP 的"全命中"折叠**（X-44b 第二步用）。
  *
- * 与 `sp_fold_app` 的**唯一区别**：结果不来自 `pres[]`，而来自 memo。
+ * 与 `sp_fold_app` 的**唯一区别**：结果不来自 `pres`，而来自 memo。
  * 为什么要有它：命中路径上不压槽 ⇒ 结果栈里没有那 na 个结果 ⇒
  * 折叠只能逐个从 memo 取。**顺序完全相同**（args[0] 起、acc 在左）。
  *
@@ -1023,15 +1023,14 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
     /* 槽栈 + 结果栈（与 term.c 的 sx/sy、rewrite.c 的 stk/res 同形）。
      *
      * ====================================================================
-     *  **A14-04（2026-11，对抗性审核 ④）**：从 `static` 改为**栈上**
+     *  **A14-04（对抗性审核 ④）**：从 `static` 改为**栈上**
      * ====================================================================
      *
-     * ## 缺陷（实测，不是推测）
-     *
+     * *
      *   修前这两个数组是 `static` —— **进程级共享**。而 `sp` / `rp` 是**局部**
      *   变量 ⇒ 两个线程并发进入时，各自的 `sp` 指向**同一块**槽栈，互相覆盖。
      *
-     *   `[实测]`（`work/a14/race_probe.c`，2 线程、spin barrier 同步进入、
+     *   实测 （探针，2 线程、spin barrier 同步进入、
      *   各自独立的 arena、基线刻意建成 POS vs NEG，800 层 π 链）：
      *
      *       baseline: T0=1 T1=2 iters=60000
@@ -1052,7 +1051,7 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
      *   代价登记为"不可重入"。但"不可重入"与"**并发不安全**"不是同一件事：
      *   前者只影响同线程嵌套调用，后者在多线程宿主下是**数据竞争**。
      *
-     * ## 修法：改成**局部数组**（采纳方案：不改签名）
+     * 改成**局部数组**（采纳方案：不改签名）
      *
      *   `SP_CAP = LZ2_MAX_STRUCT_DEPTH * 2u = 2048`
      *     · `slots`: `2048 * sizeof(sp_slot)`。`sp_slot` = {u8 kind, u8 op,
@@ -1119,7 +1118,7 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
     epoch = 1ull;
     sp_memo_clear(memo, memo_cap, epoch);
 
-    if (lz2_get(a, t) == NULL) return LZ2_POL_ABSENT;   /* 旧实现：坏句柄 => ABSENT */
+    if (lz2_get(a, t) == NULL) return LZ2_POL_ABSENT;   /* 若：坏句柄 => ABSENT */
 
     slots[0].kind = (uint8_t)SP_ENTER;
     slots[0].op = (uint8_t)SP_FOLD_PI;
@@ -1225,7 +1224,7 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
             n = lz2_get(a, cur.t);
 
             if (n == NULL) {
-                /* 旧实现：`lz2_get == NULL` => ABSENT（叶子语义，与 term 层一致） */
+                /* 若：`lz2_get == NULL` => ABSENT（叶子语义，与 term 层一致） */
                 if (lz2_rem_short(rp, 0u, (uint32_t)SP_CAP)) return LZ2_POL_NEG;
                 pres[rp] = LZ2_POL_ABSENT;
                 rp += 1u;
@@ -1273,7 +1272,7 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
                  * ⇒ 压 **一个 PIN(bod)**：算完 bod 后它的结果直接成为 Pi 的结果。
                  * **不压 FOLD、也不压 ENTER(dom)**：
                  *   · 不压 FOLD —— 折叠一个"已经是答案"的结果就是把它重算一遍
-                 *     ⇒ 实测指数爆炸（depth 8 挂死，见 work/mem01/scale_x44.py）
+                 *     ⇒ 实测指数爆炸（depth 8 挂死，见 探针）
                  *   · 不压 ENTER(dom) —— `pi(t,t)` 里 dom == bod，会**再算一次**；
                  *     而 SP-3 已用 occurs_free 判过 dom，且结果不参与 sp 的值。
                  *
@@ -1565,7 +1564,7 @@ typedef struct {
  *   因为 `lz2_check_positivity`（guard 之外）也要用它们。
  *   ⇒ 这里**不**重复定义（重复定义 gcc 报 "redefined"，而 -Werror 会拦）。 */
 
-/*  **OCC-HANDLE（2026-11, ）**：`X` 的高位 = "对象句柄"模式。
+/*  **OCC-HANDLE（）**：`X` 的高位 = "对象句柄"模式。
  *
  * ## 为什么可以借位了*
  * R55 反对借位，理由是"同一个入口的 `X` 时而是变量 id、
@@ -1860,7 +1859,7 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
             }
 
             case LZ2_T_IND: {
-                /*  **SELF-POS（2026-11, ）**：handle 模式下命中目标 Ind
+                /*  **SELF-POS（）**：handle 模式下命中目标 Ind
                  *   ⇒ **直接 POS（叶子），不遍历三张表**。
                  *
                  * 两个作用同时成立：
@@ -2112,18 +2111,18 @@ static lz2_pos_result pos_of_pol(lz2_pol p);
  *   `pos_of_pol(POS)`   = OK           T 在**值位置** ⇒ 严格正 ⇒ 接受
  *   `pos_param_ty(POS)` = NOT_POSITIVE T 在**参数的类型**里 ⇒ 非严格正 ⇒ 拒绝
  *
- * ##  POS-STRICT（2026-11，**已回退 + 实测记录**）
+ * ##  POS-STRICT（**已回退 + 实测记录**）
  *
  * 我曾把这条降级删掉（让 `POS ⇒ OK`），理由是"`mk : (T -> X)` 的情形
- * SP-3 已经判 NEG 了"。`[实测]` **那条理由是错的**：
+ * SP-3 已经判 NEG 了"。实测 **那条理由是错的**：
  *
- *     改后 `test_cic_positivity` **38/56**（18 条红），其中
- *       B-1  `mk : (T -> X)`        ⇒ 改后 **strictly-positive**（应 NOT_POSITIVE）
- *       F-1  坏参数在中间            ⇒ 改后 **strictly-positive**
+ *     现为 `test_cic_positivity` **38/56**（18 条红），其中
+ *       B-1  `mk : (T -> X)`        ⇒ 现为 **strictly-positive**（应 NOT_POSITIVE）
+ *       F-1  坏参数在中间            ⇒ 现为 **strictly-positive**
  *     也就是说 `lz2_occ_pol` 对 `Pi(T, X)` 这类**并不**给 NEG
  *     ⇒ 这条降级在**真的干活**，不是多余的。
  *
- * ## 但它同时**误杀**了合法的递归（`[实测]`）
+ * ## 但它同时**误杀**了合法的递归（实测 ）
  *
  *     真 `Nat`（`ctors = [Sort1, Var(SELF)]`）⇒ 改前 **NOT_POSITIVE**
  *     ⇒ **这个内核拒绝自然数**。
@@ -2148,7 +2147,7 @@ static lz2_pos_result pos_of_pol(lz2_pol p);
  *
  * ##  再进一步：**递归归纳类型在这个表示里根本构造不出来**
  *
- * `[实测]` `term.c` 的 `table_pre_ok`：
+ * 实测 `term.c` 的 `table_pre_ok`：
  *
  *     if (a->tbl[cur - 1u].v >= self) return LZ_E_BAD_REF;   // 前向/自引用
  *
@@ -2217,7 +2216,7 @@ static lz2_pos_result pos_of_pol(lz2_pol p)
 
     /* ⛔⛔ **本入口尚不完成 —— 不要当它可用**（第 104 实测）
      *
-     * `[实测]` `work/probe_nat.c`：
+     * 实测 探针：
      *
      *     begin  nat = 0  h=1
      *     Pi(nat,nat) = 0  pi=2   (句柄 > nat)
@@ -2249,7 +2248,7 @@ static lz2_pos_result pos_of_pol(lz2_pol p)
      *     ⇒ **在 ①② 都解决之前，不要用本入口判定任何真实类型。**
      */
 lz2_pos_result lz2_check_positivity_backfilled(const lz2_arena *a, lz2_term ind) {
-    /*  **BACKFILLED 正性入口（2026-11, ）**
+    /*  **BACKFILLED 正性入口（）**
      *
      * 回填出来的 `Ind` **没有** `self` 变量 —— 它在树里引用自己用的是
      * `Ind(ind)` 的**句柄**。所以旧入口的 `self` 参数对它**无意义**。
@@ -2282,10 +2281,9 @@ lz2_pos_result lz2_check_positivity(const lz2_arena *a, lz2_term ind,
      *  不能“当作没有 T” —— 那就是把“判不了”当成“不存在”。 */
     if (self == LZ2_POS_SELF_ANON) return LZ2_POS_UNKNOWN;
 
-    /*  **SND-CIC-A3-1 的修法**（2026-11-09，CIC-A3 实测发现）
+    /*  **SND-CIC-A3-1 的修法**（CIC-A3 实测发现）
      *
-     * ## 缺陷
-     *
+     * *
      *    `self` 是**未校验的自由参数**。实测：
      *      ①b  `mk : (T -> X)`，`self = ind 的句柄`  ⇒ strictly-positive  ← 放行
      *      B-1 同一个项，     `self = 7`             ⇒ not-strictly-positive
@@ -2517,7 +2515,7 @@ const char *lz2_pos_result_name(lz2_pos_result r)
  *
  *   def spine : Term → Term × List Term
  *     | .app f a => let p := spine f in (p.1, p.2 ++ [a])
- *     | t        => (t, [])
+ *     | t        => (t, )
  *
  *   def spineFold (h : Term) (args : List Term) : Term :=
  *     args.foldl (fun t a => .app t a) h
@@ -2652,7 +2650,7 @@ int lz2_eta_contract(lz2_arena *a, lz2_term t, lz2_term *out,
      * 是"非零即拒绝"），但现在是**有意的**，不是 `-1` 的副产品。 */
     if (occurs_free(0u, a, fn) != LZ2_OCCURS_ABSENT) return 0;  /* x ∈ FV(f) → none */
 
-    /*  **R265（U1）**：**必须 `lower(fn, 1)`**。
+    /*  **必须 `lower(fn, 1)`**。
      *
      * de Bruijn 下，λ 体是**逐字存储**的，其自由 Var 的编号是"进入 binder 之后"
      * 的语境。去掉 binder 就少一层 ⇒ 结果必须整体降 1。
@@ -2737,7 +2735,7 @@ int lz2_infer_no_ctx(lz2_arena *a, lz2_term t, lz2_term *out)
 
 
 /* ==================================================================== */
-/*  **R466（ADR-001 C 的窄版）**：`Const(cid)` 自引用的局部目判据            */
+/*  `Const(cid)` 自引用的局部目判据            */
 /* ==================================================================== */
 /*
  * `lz2_occ_pol` 对 `Const` 恒返 `ABSENT`；它自己的 `case LZ2_T_CONST` 注释已写明：
@@ -2761,7 +2759,7 @@ lz2_pos_result lz2_check_positivity_c(const lz2_arena *a, lz2_term ind, uint32_t
 
     if (a == NULL) return LZ2_POS_UNKNOWN;
     if (!lz2_is_ind(a, ind)) return LZ2_POS_UNKNOWN;
-    /*  **R469（健全性修正）**：**`params` / `indices` 也必须查**。
+    /*  **`params` / `indices` 也必须查**。
      *
      * [审核 + 探针实测] 旧版只遍历 `ctors`，于是
      *     `Ind(params=[Const(cid)], ctors=[Sort0])`  ⇒ positivity_c = **OK**，declare_inductive_c = **LZ_OK**
@@ -2830,7 +2828,7 @@ lz2_pos_result lz2_check_positivity_c(const lz2_arena *a, lz2_term ind, uint32_t
     return LZ2_POS_OK;
 }
 
-/*  **R488**：把 `Const(cid)` 重写成 `Var(SELF)`，再交给现有判据。
+/*  把 `Const(cid)` 重写成 `Var(SELF)`，再交给现有判据。
  *
  * 上一次我以为这会错收嵌套，于是回退了它。**读完 `occ_pol` 的 APP 分支后发现是我的判据错了**：
  *   · 头 **就是 X**（`App(X, args)`）⇒ `occ_with_param_rule(ABSENT,0)` 全 ABSENT ⇒ **POS**；

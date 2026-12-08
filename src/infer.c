@@ -50,7 +50,7 @@
 /* 默认 env                                                            */
 /* ------------------------------------------------------------------ */
 
-/*  **T3（2026-11-13）：这里原本有两个 `#ifdef LZ2_TEST_BUILD` 的文件级变量**
+/*  **T3（）：这里原本有两个 `#ifdef LZ2_TEST_BUILD` 的文件级变量**
  *
  *   ```c
  *   unsigned g_l23_align_calls = 0u;
@@ -169,9 +169,9 @@ static int inf_conv_is_prop(void *ctx, lz2_term T) {
  *
  * 修前这里是 `!lz2_is_sort(w) ⇒ STUCK`。它在 `inf_pi` / `inf_lam` 里没问题
  * （那里的调用者**已经有**一个非空的 Θ —— 至少推过一个域）。但 `inf_letin`
- * 的 ① 要判的是 `sort(ty)`，而 `Θ = []` 是**完全合法**的起点：
+ * 的 ① 要判的是 `sort(ty)`，而 `Θ = ` 是**完全合法**的起点：
  *
- *     LetIn(Sort 0, Sort 1, Var 0)      Θ = []
+ *     LetIn(Sort 0, Sort 1, Var 0)      Θ = 
  *       infer(Sort 0) = Sort 1          ← 闭项，**不依赖 Θ**
  *       whnf(Sort 1)  = Sort 1          ⇒ 应该是 YES
  *
@@ -179,9 +179,8 @@ static int inf_conv_is_prop(void *ctx, lz2_term T) {
  * `lz2_is_prop` 都会去 `infer(sort(ty))`；`Sort n` 是闭项、`infer` 它**从来
  * 不用 Θ** ⇒ 在空 Θ 上也该能判。
  *
- * ⇒ `[实测，work/cic_b8/probe_letin_empty_theta.c]`
- *
- *     Θ = []  项 = LetIn(Sort 0, Sort 1, Var 0)
+ * ⇒ 实测 *
+ *     Θ =   项 = LetIn(Sort 0, Sort 1, Var 0)
  *       修前：INC / BAD_REF（`whnf_to_sort(Sort 1)` 被 `conv` 的 R-PI 拖进
  *             `infer(Θ▷…)` ⇒ `Var` 查不到 ⇒ BAD_DEBRUIJN）
  *       修后：YES，结果是 `Sort 0`
@@ -204,7 +203,7 @@ static int inf_conv_is_prop(void *ctx, lz2_term T) {
  *         若 `ty` 写成 `Var 0`，`whnf_to_sort(Var 0)` 的 whnf 是 `Var 0`
  *         本身（不是 `Sort`）；`infer(Sort 0)` 还要 `conv` 一次 ⇒ 空 Θ 判不了。
  *
- *   ⇒ `[实测]` 一个只问空 Θ 的版本让 `LetIn(Var 0 : Prop, …)` 在
+ *   ⇒ 实测 一个只问空 Θ 的版本让 `LetIn(Var 0 : Prop, …)` 在
  *     `Θ = [P]` 下 FAIL。⇒ 判据必须是**最小前缀**：从 `k = 0` 起逐个
  *     放行 Θ 的**最外层**层，第一个能判的 `k` 就采纳。
  *
@@ -224,7 +223,7 @@ static lz2_verdict whnf_to_sort(inf_ctx *c, lz2_term t, lz2_term *out) {
                              c->fuel, t, &w, &c->fuel);
     /*  **修：删掉这里原来的 `if (!lz2_v_is_yes(v)) return v;`**
      *
-     * 缺陷（2026-11-09，我读代码时发现）：
+     * 缺陷（我读代码时发现）：
      *   那一行让下面"最小前缀扫描"那整块成为**死代码**
      *   （第一个 `if` 已经把非 YES 返回了，第二个 `if` 条件永远为假）。
      *   ⇒ `CIC-B8` 报告的"改成最小前缀扫描"实际**没有生效**。
@@ -233,10 +232,9 @@ static lz2_verdict whnf_to_sort(inf_ctx *c, lz2_term t, lz2_term *out) {
      *   扫描自己会在①真错误时如实传出，②能找到 `k` 时给出 YES。
      *   ⇒ 删掉那个提前返回，扫描才是可达的。 */
     if (!lz2_v_is_yes(v)) {
-        /*  **A14-03（2026-11，对抗性审核 ③）**：**燃料导致的 INC 必须透传**
+        /*  **A14-03（对抗性审核 ③）**：**燃料导致的 INC 必须透传**
          *
-         * ## 缺陷（修前）
-         *
+         * *
          *   修前这里是"所有非 YES（含 INC）都交给最小前缀扫描"。而扫描：
          *
          *       lz2_fuel f = c->fuel;                     (快照)
@@ -252,7 +250,7 @@ static lz2_verdict whnf_to_sort(inf_ctx *c, lz2_term t, lz2_term *out) {
          *
          *   ## WARNING 可达性：目前是潜伏缺陷，不是已触发缺陷（诚实登记）
          *
-         *   [实测] 给 whnf_to_sort 打点统计（work/a14/scan_stat.c，
+         *   实测 给 whnf_to_sort 打点统计（探针，
          *   15 种形状 x 101 档 fuel，含 3000 层深链）：
          *
          *       whnf_to_sort 调用 = 394
@@ -359,13 +357,12 @@ static lz2_verdict whnf_to_sort(inf_ctx *c, lz2_term t, lz2_term *out) {
             lz2_lvl lv = 0u;
             /*  **修（AUDIT-C1 的 ②）**：`scratch` 容量必须跟着 `LZ2_MAX_STRUCT_DEPTH`。
              *
-             * ## 缺陷（修前硬编码 `2u * 256u`）
-             *
+             * *
              *    `lz2_level_of_pi_of_var_layer` 要求 `n_scratch >= 2*theta_depth`
              *    （`level.c:193`），否则返回 `LZ_E_ARENA_FULL`。
              *    修前容量是 `2*256 = 512` ⇒ **Θ 深度 > 256 时必然 ARENA_FULL**。
              *
-             *    `[实测]`（AUDIT-C1 的 `work/audit_c1_probe4.c`，scratch 512 字）：
+             *    实测 （AUDIT-C1 的 探针，scratch 512 字）：
              *    ```text
              *        theta_depth=256   n_scratch=512  =>  err=32  (LZ_E_STUCK)
              *        theta_depth=257   n_scratch=512  =>  err=1   (LZ_E_ARENA_FULL)
@@ -379,7 +376,7 @@ static lz2_verdict whnf_to_sort(inf_ctx *c, lz2_term t, lz2_term *out) {
              *    ⇒ 而下面那一行 `== LZ_OK` 把**容量错**吞成 `STUCK`
              *      ⇒ 语义被静默改写：`ARENA_FULL`（资源不足）伪装成 `STUCK`（判不出来）
              *
-             * ## 修法：用**同族常量**
+             * 用**同族常量**
              *
              *    `limits.h` 里 `LZ2_MAX_TERM_STR_CAP = LZ2_MAX_STRUCT_DEPTH * 2u`
              *    是**同一形状**的先例；其注释原话是"改大改小跟着
@@ -432,10 +429,10 @@ static void inf_hooks_set(lz2_conv_hooks *h, inf_ctx *c)
 static lz2_verdict inf_sort(inf_ctx *c, lz2_lvl l, lz2_term *out) {
     /* Sort l : Sort (l+1)
      *
-     *  **LVL-OVF（2026-11 修）**：修前这里直接写 `l + 1u`。
+     *  **LVL-OVF（修）**：修前这里直接写 `l + 1u`。
      *
      *   `lz2_lvl` 是 `unsigned int` ⇒ `l == 0xFFFFFFFFu` 时 `l + 1u` **回绕成 0**。
-     *   `[实测，改前]`：
+     *   实测 ：
      *       lz2_infer(Sort 4294967295)         = YES，推出的类型层级 = **0**
      *       lz2_check(Sort 4294967295 : Prop)  = **YES**
      *   ⇒ **最大的宇宙被判成 Prop**。这是一条**被内核认证的假打字判断**
@@ -650,10 +647,9 @@ static lz2_verdict inf_pi(inf_ctx *c, lz2_term dom, lz2_term cod,
          *   `dom_ty` 的**归约形态**，不要再自己提一层。
          *  也不能只 whnf 不 infer：`dom_ty` 可能就是 `Sort sa`，`whnf` 不动它
          *   ⇒ 这一步只是把可能存在的 redex 吃掉（`whnf_to_sort`）。 */
-        /*  **修（2026-11-09）：dom 侧与 cod 侧**对称**（按 tag 分支）**
+        /*  **修（）：dom 侧与 cod 侧**对称**（按 tag 分支）**
          *
-         * ## 缺陷（已精确复现，`probe_pi_dom2`）
-         *
+         * *
          *    Θ = [x : Const(900)]（x : A，而 A : Sort 1）
          *    ① `infer(Var 0)` => YES `tag=2(Const)` => `dom_ty = Const(A)`
          *    ② `infer(Pi(Var 0, Sort 1))` => **STUCK**
@@ -735,7 +731,7 @@ static lz2_verdict inf_lam(inf_ctx *c, lz2_term dom, lz2_term bod,
     uint32_t saved = lz2_theta_depth(c->th);
     lz2_err e;
 
-    /*  **第 22 处差异已修（2026-11，随机差分测试发现）**
+    /*  **第 22 处差异已修（随机差分测试发现）**
      *
      * 修前这里先推 `dom` 的类型：
      *
@@ -753,7 +749,7 @@ static lz2_verdict inf_lam(inf_ctx *c, lz2_term dom, lz2_term bod,
      *
      *     而 `InferExt.lean:4006-4012`（语料用的那个）与规范**逐字一致**。
      *
-     * `[实测]` 200 项随机语料（`tests/rand/snapshot/`）：`infer` 有 **6 条**
+     * 实测 200 项随机语料（`tests/rand/snapshot/`）：`infer` 有 **6 条**
      *   C=INC / Lean=YES，全是"λ 的域含自由 Var"：
      *     rt-42-0029 域=LetIn(Var 1,…)   rt-42-0060 域=Var 0
      *     rt-42-0081 域=Var 2            rt-42-0114 域=Pi(Var 1,…)
@@ -763,7 +759,7 @@ static lz2_verdict inf_lam(inf_ctx *c, lz2_term dom, lz2_term bod,
      *  **`dom_ty` 从不进入 Θ**：`lz2_theta_push_ex` 存的是 `dom`
      *   （内部 `lz2_lift(a, type, 1u, …)`，见 `infer.c:169-186`），
      *   与 Lean 的 `pushEx`（`Theta.lean:133-138`）**逐字一致**
-     *   ⇒ **删它对体的推断环境零影响**（改前改后 Θ 的内容完全相同）。
+     *   ⇒ **删它对体的推断环境零影响**（改前现为 Θ 的内容完全相同）。
      *
      *  **域里的自由 `Var` 仍会在推 `bod` 时被查到** —— 因为 Θ 里存的是 `dom`
      *   **本身**（lift 1 之后），**不是** `dom_ty`。这正是"λ 扩 Θ"的语义所在。
@@ -942,7 +938,7 @@ static lz2_verdict inf_app(inf_ctx *c, lz2_term fn, lz2_term arg,
             extern lz2_err lz2_subst_var(lz2_arena *a, lz2_term body,
                                          uint32_t k, const lz2_term *args,
                                          lz2_term *out);
-            /*  **R420（的 #1）**：**codomain 不提到被绑变量 ⇒ 代入是恒等式**，
+            /*  **codomain 不提到被绑变量 ⇒ 代入是恒等式**，
              * 直接返回。对**非依赖**的 App 脊柱（审核实测 800 实参 = 6.35 ms），
              * 这把每层一次 O(剩余长度) 的拷贝降为 O(1) ⇒ 整条脊柱从 O(n²) 变回 **O(n)**。
              * 对**依赖**的情形行为不变（犷还是照原样代入）。 */
@@ -1141,7 +1137,7 @@ static lz2_verdict inf_ctor_sig(inf_ctx *c, lz2_term ind, uint32_t idx,
  *     本函数只负责"进几层、退几层"。 */
 /* 走一层签名链的回调。
  *
- *  **修（2026-11-09）**：加了 `ty_ty_out` 出参。
+ *  **修（）**：加了 `ty_ty_out` 出参。
  *
  *   `step` 内部会 `infer(ty)` 得到"第 y 层域的类型"，而 `walk` 需要
  *   **同一个东西**去 push 进 Θ（修前 `walk` push 的是 `Pi` 节点 —— 不是类型，
@@ -1168,7 +1164,7 @@ static lz2_verdict inf_walk_sig(inf_ctx *c, lz2_term ctor, uint32_t n_layers,
         lz2_verdict v;
         lz2_err e;
 
-        /*  **修（2026-11-09）：push 必须在 `step` **之后**，且 push 的是**类型**。**
+        /*  **修（）：push 必须在 `step` **之后**，且 push 的是**类型**。**
          *
          * ## 修前的两个错
          *
@@ -1182,8 +1178,8 @@ static lz2_verdict inf_walk_sig(inf_ctx *c, lz2_term ctor, uint32_t n_layers,
          *    ⇒ `try_sort_level` 失败 ⇒ `CUT_LEVEL`。
          * ② `ty` 里的 `Var j` 是 **y 层视角**的编号，却在 y+1 层下解释 ⇒ 错位。
          *
-         * `[实测]`（`probe_push`）：`lookup_ex(0)` 返回 `tag=3(Pi)` —— 不是类型。
-         * `[实测]`（`probe_candb`）：改成 push 类型后，层 0 给 `Sort 1`（✓）、
+         * 实测 （`probe_push`）：`lookup_ex(0)` 返回 `tag=3(Pi)` —— 不是类型。
+         * 实测 （`probe_candb`）：改成 push 类型后，层 0 给 `Sort 1`（✓）、
          *           层 1 给 `Var 1`（✓，即 x 的类型 A 经 lift）。
          *
          * ## 修后的顺序（`probe_candb` 已验证）
@@ -1312,7 +1308,7 @@ static lz2_verdict inf_err_or_stuck(lz2_err err, lz2_term at) {
  *            它的 `kind` 仍是 INC —— 见 `inf_err_or_stuck` 的长注释）
  *   判不了 ⇒ INC **原样**传出（超预算不是"不等"）
  *
- *  **T3（2026-11-13）**：本函数与下面两个（`lz2_inf_case_matches` / `lz2_inf_fix`）
+ *  **T3（）**：本函数与下面两个（`lz2_inf_case_matches` / `lz2_inf_fix`）
  *   从 `static` 改成**外部可见**（`lz2_inf_ty_eq` / `lz2_inf_case_matches` /
  *   `lz2_inf_fix`），因为测试钩子搬到了 `testif.c`（MX_TI）。
  *
@@ -1352,7 +1348,7 @@ lz2_verdict lz2_inf_ty_eq(inf_ctx *c, lz2_term x, lz2_term y) {
  *
  *    **不**比"签名体里的位置 vs `params[j]`"：返回类型 `Vec A n` 里的 `A`
  *     是参数**的值**，而 `params[0]` 是它的**类型** ⇒ 那是**类别错**
- *     （第一版就是这么写的，`[实测]` 让每个 `Vec` 都判成 STUCK）。
+ *     （第一版就是这么写的，实测 让每个 `Vec` 都判成 STUCK）。
  *
  *    只在 `y < m + n` 时比：再往里的层是构造子自己的实参
  *     （`cons` 的 `x` / `xs`），`params`/`indices` 对它们**没有**声明。
@@ -1486,7 +1482,7 @@ static lz2_verdict inf_ind_sort(inf_ctx *c, lz2_term t, lz2_table params,
 
         /*  **合法性先判，再谈"能不能提供宇宙"**（第一版把"形态 A ⇒ 跳过"
          *   写在合法性检查**之前**，于是空表 / 自相矛盾的 `Ind` 一路走到
-         *   组装，得到 `Sort 0` —— 一个**假 YES**。`[实测]` 修前
+         *   组装，得到 `Sort 0` —— 一个**假 YES**。实测 修前
          *   `Ind(params=[Prop], ctors=[Sort 4])` 给 YES。） */
         if (n_binds < n_sig) return lz2_v_err(LZ_E_BAD_REF, ctor);
         if (n_sig > 0u && n_pos != n_sig) return lz2_v_err(LZ_E_BAD_REF, ctor);
@@ -1574,11 +1570,11 @@ static lz2_verdict inf_ind(inf_ctx *c, lz2_term t, lz2_term *out) {
                        &n_params, &n_indices, &n_ctors);
     if (!lz2_v_is_yes(v)) return v;
 
-    /*  **工包 1：删掉元素循环**（2026-11-09，CIC-C2 的推荐）
+    /*  **工包 1：删掉元素循环**（CIC-C2 的推荐）
      *
      * ## 删掉的是什么
      *
-     *   原来这里对 `params[j]` / `indices[j]` 逐个 `inf(ty)`，**在 `Θ = []` 下**。
+     *   原来这里对 `params[j]` / `indices[j]` 逐个 `inf(ty)`，**在 `Θ = ` 下**。
      *
      * ## 为什么那是类别错
      *
@@ -1587,7 +1583,7 @@ static lz2_verdict inf_ind(inf_ctx *c, lz2_term t, lz2_term *out) {
      *   ⇒ `LZ_E_BAD_DEBRUIJN`（err=18）⇒ **整个 `infer(Ind)` 以 18 退出**
      *   ⇒ `inf_ind_sort` 的逐格扫描**根本没被执行到**。
      *
-     *   `[实测]`（CIC-C2 的 `probe_content.c`）：`infer(Var m)` 需要
+     *   实测 （CIC-C2 的 `probe_content.c`）：`infer(Var m)` 需要
      *   `depth = m+1`；而这里 `depth = 0` ⇒ 恒 18。
      *
      * ## 为什么删掉不丢检查（已实测等价）
@@ -1599,7 +1595,7 @@ static lz2_verdict inf_ind(inf_ctx *c, lz2_term t, lz2_term *out) {
      *       ② `lz2_inf_ty_eq(ty, params[y] 或 indices[y-n_params])`（与声明对齐）
      *   ⇒ **这里是 `inf_ind_step` 的真子集**
      *
-     *   `[实测]` 删掉它 ⇒ **30/30 保持**（等价性已验）。
+     *   实测 删掉它 ⇒ **30/30 保持**（等价性已验）。
      *
      * ⇒ 这正是 **P-47.1**：不是"两份数据保持一致"，而是"只需要一份数据"。
      *   备选方案（为签名侧存 Θ 快照）是**第二份真相**，不做。
@@ -1822,7 +1818,7 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
     /*  `ctor == ind`（形态 B 的零元构造子）**不**走这一条 —— 它由下面的
      * `if (ctor == ind)` 处理（那里已在 `nargs` / 可读性校验之后）。
      * R139 审核 D2：早返回必须在校验之后；但**这一条 INC 必须先让路**，
-     * 否则 `Construct(Bool,0,[])` 会先被这里拒掉（实测 3 条断言变红）。 */
+     * 否则 `Construct(Bool,0,)` 会先被这里拒掉（实测 3 条断言变红）。 */
     if (ctor != ind && n_binds == 0u && n_pos == 0u) {
         return lz2_v_inc(LZ2_CUT_LEVEL, ctor);
     }
@@ -1831,8 +1827,8 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
      *
      * The old form `if (n_sig > 0u && n_pos != n_sig)` short-circuited the
      * whole check when `n_sig == 0`, so
-     *     set_tables(w, [], [], [App(w,w)])
-     * was accepted and `infer(Construct(w,0,[]))` returned YES out=w,
+     *     set_tables(w, , , [App(w,w)])
+     * was accepted and `infer(Construct(w,0,))` returned YES out=w,
      * even though `C : w w` is not a well-formed type at all.
      *
      * A constructor's return type must be `I p1..pm i1..in` with exactly
@@ -1933,7 +1929,7 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
      *
      * ```text
      * S \u7684\u7c7b\u578b = Pi(Nat, Nat)        \u2014\u2014 \u5143\u6570 1
-     * infer(Construct(nat,1,[])) = **nat**   \u2190 \u4f46\u5185\u6838\u7ed9\u51fa nat
+     * infer(Construct(nat,1,)) = **nat**   \u2190 \u4f46\u5185\u6838\u7ed9\u51fa nat
      * \u21d2 App(S, x) \u6c38\u8fdc\u5931\u8d25\uff08"nat \u4e0d\u662f Pi"\uff09
      * \u21d2 **\u5e26\u5b57\u6bb5\u7684\u6784\u9020\u5b50\u6839\u672c\u6ca1\u6cd5\u5e94\u7528**
      * ```
@@ -2062,7 +2058,7 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
             return lz2_v_err(LZ_E_INTERNAL, t);
         }
         v = lz2_inf_ty_eq(c, got, want);
-        /*  **R430（的潜伏违规 A）**：`lz2_inf_ty_eq` 在**预算耗尽**时返一个
+        /*  `lz2_inf_ty_eq` 在**预算耗尽**时返一个
          * **干净的 INC**（审核探针实测：`inf_ty_eq(beta, Sort1)` 在 red=0/1 下 `kind=INC cut=FUEL has_err=0`）。
          * 下一行若把它折成 `INTERNAL`，就是**把"判不了"当"错了"**。同文件 `926`/`1334` 就是先透传 INC。 */
         if (lz2_v_is_inc(v)) return v;
@@ -2173,10 +2169,9 @@ static lz2_verdict inf_letin(inf_ctx *c, lz2_term ty, lz2_term val, lz2_term bod
     {
         lz2_fuel f = c->fuel;
         v = lz2_check(c->a, c->env, c->th, &c->dl, f, val, ty);
-        /*  **RPIA-03（2026-11，随机差分测试发现）**：`NO` **降级为 INC**。
+        /*  **RPIA-03（随机差分测试发现）**：`NO` **降级为 INC**。
          *
-         * ## 缺陷（实测，`--wrap=lz2_v_no` + `-fno-optimize-sibling-calls`）
-         *
+         * *
          *   全语料 200 项里，`infer` 的 kind 分布是
          *       `YES=24 / INC=174 / NO=2`
          *   而那 2 条 `NO` **只来自本行**：
@@ -2216,7 +2211,7 @@ static lz2_verdict inf_letin(inf_ctx *c, lz2_term ty, lz2_term val, lz2_term bod
          *
          * ## `cut` 为什么用 `LZ2_CUT_UNKNOWN`
          *
-         *   `[实测]` `lz2_check` 返回的那个 NO 是 `err=0 / cut=0 / has_err=0`
+         *   实测 `lz2_check` 返回的那个 NO 是 `err=0 / cut=0 / has_err=0`
          *   —— **没有携带任何更具体的信息**（`lz2_v_no()` 只填 `kind`）。
          *   ⇒ 没有"更有信息的 cut"可借 ⇒ `CUT_UNKNOWN`（"不知道是哪类失败"）
          *   正是准确的说法。 `lz2_v_inc` 对 `CUT_NONE` 会自动升级成
@@ -2224,7 +2219,7 @@ static lz2_verdict inf_letin(inf_ctx *c, lz2_term ty, lz2_term val, lz2_term bod
          *
          * ## 范围
          *
-         *   **只改本处**。其它 `lz2_check` 调用点不动 —— `[实测]` 语料里
+         *   **只改本处**。其它 `lz2_check` 调用点不动 —— 实测 语料里
          *   `infer` 的 NO **全部**出自本行（0 例出自别处）。
          *
          *  顺带删除本块**原有的重复行** `if (!lz2_v_is_yes(v)) return v;`
@@ -2324,7 +2319,7 @@ static lz2_err inf_pi_at(inf_ctx *c, lz2_term pi0, uint32_t k,
  *     旧 `Idx_k` = 「每个索引位置都是同一个占位 Var」
  *     ⇒ 这一族**所有构造子拿到同一个索引** ⇒ `Idx_k` **不再是构造子的函数**
  *     ⇒ D5 拿它和 `ī` 比：`conv(Var, 具体项)`
- *     ⇒ `[实测, work/cic_b10/probe_b10_d5_semantics.c]` **= NO**（不是 INC！）
+ *     ⇒ 实测 **= NO**（不是 INC！）
  *     ⇒ "确定不可达" ⇒ `inf_case_branch` **豁免所有分支的体**
  *     ⇒ **一个类型错的分支体被静默接受**（H-B10-2，soundness 级）
  *
@@ -2414,7 +2409,7 @@ static lz2_err inf_case_target(inf_ctx *c, lz2_term ind, uint32_t k,
      *   修前这里写 `for (i = 0; i < n_a; ...) lz2_table_get(idxk, i, ...)`
      *   ⇒ 一旦 `n_params > 0`（`Vec A n` 这种），`i = n_indices` 立刻越界
      *   ⇒ `BAD_REF` ⇒ `inf_case` 把 S6 报成 `STUCK`。
-     *   `[实测]` 修前 `probe_b9_case3.c`：`n_a=1`,`n_indices=0` ⇒ `get(idxk,0)`
+     *   实测 修前 `probe_b9_case3.c`：`n_a=1`,`n_indices=0` ⇒ `get(idxk,0)`
      *   就 BAD_REF ⇒ S6 恒失败 ⇒ **S6/S7 从来没有被跑到过**。
      *   ⇒ 这解释了"断言数为 0"的一种可能：**不是夹具写不出，是实现越界**。 */
     if (n_indices > n_a) return LZ_E_BAD_REF;
@@ -2570,7 +2565,7 @@ static lz2_err inf_case_branch_type(inf_ctx *c, lz2_term ctor, uint32_t n_binds,
  *   那正是 `CIC-B1-INDEXED-DESIGN.md` §2.4 A) 的 "relevance" 一问。
  */
 
-/*  **R596（D2：健全性）**：**索引里含模式变量时，不能把 `conv = NO` 读成"确定不等"**。
+/*  **索引里含模式变量时，不能把 `conv = NO` 读成"确定不等"**。
  *
  * 审核实测：`cons : F (S j)`（索引含模式变量）时，`conv(S n, S O) = NO` 只表示**裸编号不同**，
  * 而 `Case` 把它当“确定不等”⇒ **豁免一个可达分支的体检查** ⇒ 类型错的程序被接受；
@@ -2578,7 +2573,7 @@ static lz2_err inf_case_branch_type(inf_ctx *c, lz2_term ctor, uint32_t n_binds,
  *
  * 这里只回答一个极简的问题："这个索引项里**是不是有 Var**"。
  *  **不能**用 `lz2_mentions_var` / `lz2_term_is_closed`：它们对带表形态一律给"未证明"，
- * 会把 `Construct(O,[])` 也当成含 Var（审核指出的坑）。⇒ 自己走一次，遇不认识的形状**保守返 1**。
+ * 会把 `Construct(O,)` 也当成含 Var（审核指出的坑）。⇒ 自己走一次，遇不认识的形状**保守返 1**。
  * 方向保守：它只能把"能判"变成"判不了"（审核实测：该保持 NO 的格仍然 NO）。 */
 static int inf_idx_has_var(lz2_arena *a, lz2_term t, uint32_t depth) {
     const struct lz2_tnode *n = lz2_get(a, t);
@@ -2609,7 +2604,7 @@ static int inf_idx_has_var(lz2_arena *a, lz2_term t, uint32_t depth) {
         uint32_t len = 0u;
         uint32_t k;
 
-        /* 下潜构造子的实参表（审核警告：若不这样做，`Construct(O,[])` 会被误当含 Var，
+        /* 下潜构造子的实参表（审核警告：若不这样做，`Construct(O,)` 会被误当含 Var，
          * 于是**真正不可达**的分支也拿不到豁免 ⇒ 过保守）。 */
         if (lz2_try_construct_args(a, t, &args) != LZ_OK) return 1;
         if (lz2_table_len_ex(a, args, &len) != LZ_OK) return 1;
@@ -2623,7 +2618,7 @@ static int inf_idx_has_var(lz2_arena *a, lz2_term t, uint32_t depth) {
     case LZ2_T_LETIN:
     case LZ2_T_CASE:
     case LZ2_T_FIX:
-        /*  **R603**：本分派**不得有 `default:`**（W5：18 个 tag 分派必须编译器穷尽、用哨兵）。
+        /*  本分派**不得有 `default:`**（W5：18 个 tag 分派必须编译器穷尽、用哨兵）。
          * 这三个不是索引形态 ⇒ 不判"含 Var"（与 R600 的收窄同一方向）。 */
         return 0;
     case LZ2_TAG_COUNT:
@@ -2750,7 +2745,7 @@ lz2_verdict lz2_inf_case_matches(inf_ctx *c, lz2_table idxk, uint32_t n,
             }
         }
 
-        /*  **R596**：索引含模式变量 ⇒ **不能**把后面的 NO 当"确定不等"。审核：
+        /*  索引含模式变量 ⇒ **不能**把后面的 NO 当"确定不等"。审核：
          * `cons : F (S j)`、`actual = S O` 时 `S n` vs `S O` 的 NO 只是裸编号不同，
          * 而豁免会跳过**可达**分支的体检查；whnf 的 ι 还会用那个未检查的体。 */
         if (inf_idx_has_var(c->a, pv, 0u)) {
@@ -2758,7 +2753,7 @@ lz2_verdict lz2_inf_case_matches(inf_ctx *c, lz2_table idxk, uint32_t n,
         }
 
         vv = lz2_inf_ty_eq(c, pv, actual[i]);
-        /*  **D5 的错误分类修复**（2026-11-09）
+        /*  **D5 的错误分类修复**（）
          *
          * `lz2_inf_ty_eq` 的"不等"出口是 `lz2_v_err(LZ_E_STUCK, ...)`，
          * 而 `lz2_v_err` 的 `kind` 是 **INC**（见 `inf_err_or_stuck` 长注释）。
@@ -2768,7 +2763,7 @@ lz2_verdict lz2_inf_case_matches(inf_ctx *c, lz2_table idxk, uint32_t n,
          * ⇒ `return lz2_v_no()` 的那一行**永远不可达**
          * ⇒ **D5 完全失效**：所有"不等"的分支都不被判为不可达，
          *   而 `Case` 对 INC 的处理是"原样传出" ⇒ 整个 Case 变 INC。
-         * `[实测]` 探针 `work/cic_b10/probe_d5_hook.c`：
+         * 实测 探针 探针：
          *   `Idx=Sort0, actual=Sort1` 给 **INC**（应当 NO）。
          *
          * ⇒ 修法：把"`kind == INC` 但 `err == LZ_E_STUCK`"识别为**确定不等**。
@@ -2779,7 +2774,7 @@ lz2_verdict lz2_inf_case_matches(inf_ctx *c, lz2_table idxk, uint32_t n,
          *     而"不可达"会**豁免**分支体检查 ⇒ 必须确认
          *     `STUCK` 确实只表示"确定不等"，不能包含"判不了"。 */
         if (lz2_v_is_inc(vv)) {
-            /*  **D5 的错误分类修复**（2026-11-09）
+            /*  **D5 的错误分类修复**（）
              *
              * `lz2_inf_ty_eq` 的"不等"出口是 `lz2_v_err(LZ_E_STUCK, ...)`，
              * 而 `lz2_v_err` 的 `kind` 是 **INC**（见 `inf_err_or_stuck`）。
@@ -2788,7 +2783,7 @@ lz2_verdict lz2_inf_case_matches(inf_ctx *c, lz2_table idxk, uint32_t n,
              * ⇒ 所有"不等"的分支都不判为不可达
              * ⇒ 而 `Case` 对 INC 是"原样传出" ⇒ 整个 Case 变 INC
              *
-             * `[实测]` `work/cic_b10/probe_d5_hook.c`：
+             * 实测 探针：
              *   `Idx=Sort0, actual=Sort1` 给 **INC**（应当 NO）。
              *
              * ⇒ 修法：**不走 `lz2_inf_ty_eq`**，直接调 `lz2_conv` ——
@@ -2878,7 +2873,7 @@ static lz2_verdict inf_case_branch(inf_ctx *c, lz2_table branches, uint32_t k,
 static lz2_verdict inf_case_tail(inf_ctx *c, lz2_term t, lz2_term motive,
                                  const lz2_term *idxs, uint32_t n_idxs,
                                  lz2_term scrut, lz2_term *out) {
-    /*  **CASE-IDX（2026-11 修）**：修前这里只有一句
+    /*  **CASE-IDX（修）**：修前这里只有一句
      *
      *     `lz2_app(c->a, motive, scrut, out);`
      *
@@ -2888,7 +2883,7 @@ static lz2_verdict inf_case_tail(inf_ctx *c, lz2_term t, lz2_term motive,
      *
      *   ⇒ **代码与它自己的设计注释矛盾**：少应用了 `n_indices` 个索引实参。
      *
-     *   `[实测]` 后果按 `n_indices` 分档：
+     *   实测 后果按 `n_indices` 分档：
      *     · `n_indices == 0`（非 indexed 的归纳）⇒ 循环 0 次 ⇒ 与修前**逐位相同**
      *       —— 这就是为什么既有测试一直是绿的
      *     · `n_indices > 0` ⇒ 结果**欠应用**：声明类型是 `Π(剩余层)`，
@@ -2899,7 +2894,7 @@ static lz2_verdict inf_case_tail(inf_ctx *c, lz2_term t, lz2_term motive,
      *     （`scap[n_params .. n_a-1]`，调用方保证 `n_a == n_params + n_indices`）。
      *
      * ====================================================================
-     *  **这个修复曾长期"休眠"—— 现在已通（2026-11，/51）**
+     *  **这个修复曾长期"休眠"—— 现在已通（/51）**
      * ====================================================================
      *
      * 【历史】从 到 ，`n_idxs > 0` 这条路径**走不到**：
@@ -2908,7 +2903,7 @@ static lz2_verdict inf_case_tail(inf_ctx *c, lz2_term t, lz2_term motive,
      *   ② step ② 与 ⑤ 对 motive 形状的假设互相矛盾（修）
      *   ③ 夹具必须恰好满足「`want = Π^{n_binds}. T_k`」（逐行读出）
      *
-     * 【现状】`[实测]` 两条判据证明它**已通**：
+     * 【现状】实测 两条判据证明它**已通**：
      *
      *     tests/kernel2/test_infer_case_indexed.c   12/12
      *         n_indices = 1 ⇒ out 的应用参数个数 == 2
@@ -2924,7 +2919,7 @@ static lz2_verdict inf_case_tail(inf_ctx *c, lz2_term t, lz2_term motive,
      *   后者**未被验证**（`n_indices == 1` 时两种顺序同形）。见下方补记。
      *
      *
-     * `[实测]` `work/probe_s2.c`：造一个 1 param + 1 index 的 `Vec`，
+     * 实测 探针：造一个 1 param + 1 index 的 `Vec`，
      * 用**按设计注释写出的**三层 motive 去 `infer(Case)`：
      *
      *     infer(Case) = INC   err=BAD_REF   cut=CUT_LOOKUP
@@ -2993,11 +2988,11 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
     lz2_err e;
 
     /* ---- ① 取三个字段（X-19：只走 try 版） ---------------------------- */
-    /*  **CASE-STAGES（2026-11-14，方向 ④「`inf_case` 是分阶段 fold」）**
+    /*  **CASE-STAGES（方向 ④「`inf_case` 是分阶段 fold」）**
      *
      * ## 修前的编号是乱的
      *
-     *   `[实测]` 本函数里有**两套**编号并存，且**两套都对不上执行顺序**：
+     *   实测 本函数里有**两套**编号并存，且**两套都对不上执行顺序**：
      *
      *     代码里出现的标记        实际执行顺序
      *     S1                      第 2 步
@@ -3011,7 +3006,7 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
      *
      *   ⇒ 读者无法从编号判断"下一步是哪个"，也无法知道"共几步"。
      *
-     * ## 修法：**执行顺序编号 ①–⑧**，`S#` 降级为**规格锚点**
+     * **执行顺序编号 ①–⑧**，`S#` 降级为**规格锚点**
      *
      *   `S1..S7` 是 `CIC-B8` 设计文档里的**规格编号**，不能改（否则与规格断链）。
      *   但它们**不表示执行顺序**（S4 必须先算，因为它给出 `m`/`n`）。
@@ -3046,9 +3041,9 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
          * 就是"应用串"的退化形态（`p̄`/`ī` 都空）。 */
         lz2_term bare = s_w;
 
-        /*  **RESOLVER-BARE（2026-11，对抗性D3）**
+        /*  **RESOLVER-BARE（对抗性D3）**
          *
-         * `[实测]` 修前这里**直接**在 `!is_ind` 时 `STUCK`，解析器**从不被询问**
+         * 实测 修前这里**直接**在 `!is_ind` 时 `STUCK`，解析器**从不被询问**
          * —— 而 `sig.h:52-54` 说「`I` 不要求是本 `Ind` 节点，返回类型同理由
          * 对象层解析」。**零参数归纳**（`Bool := true | false` 形态）的
          * 被消去项类型正是**裸 `Const(id)`**（不是应用串）⇒ 修前那条能力对
@@ -3057,8 +3052,7 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
          * ⇒ 在 AUTO 分支里也问一次解析器，语义与 App 分支**逐条相同**：
          *   err ⇒ 归一成 NO（回退）；INC ⇒ 原样上传；YES && is_ind ⇒ 采用。
          *
-         *  **实测已确认这条路真的被走到**（2026-11，，
-         *    在 `work/` 的变体里加标记打印，**不进产品代码**）：
+         *  **实测已确认这条路真的被走到**（*    在 `work/` 的变体里加标记打印，**不进产品代码**）：
          *
          *     [AUTO] enter: bare=1 is_ind=0 res=0x...
          *     [AUTO] resolver -> kind=1 err=-1 brid=2 is_ind=1
@@ -3099,7 +3093,7 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
             return lz2_v_err(LZ_E_BAD_REF, s_w);
         }
         if (!lz2_is_ind(c->a, fn)) {
-            /*  **RESOLVER（2026-11）**：`I` 可以是 `Const(id)`
+            /*  **RESOLVER（）**：`I` 可以是 `Const(id)`
              * （`sig.h`："头部不要求是本 `Ind` 节点"）。
              *
              * 修前这里**直接** `INC/LOOKUP` ⇒ indexed `Case` 永远走不通，
@@ -3112,12 +3106,12 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
                 uint32_t cid = 0u;
                 if (lz2_try_const_obj(c->a, fn, &cid) == LZ_OK) {
                     lz2_verdict rv = c->res->fn(c->res->ctx, cid, &rid);
-                    /*  **RESOLVER-ERR（2026-11，对抗性D2）**
+                    /*  **RESOLVER-ERR（对抗性D2）**
                      *
                      * `obj.h`/`infer.h` 的契约是：「`NO` / **err** ⇒ 当作没解析出来
                      * ⇒ 回退到原行为」。
                      *
-                     * `[实测]` 修前这里先判 `if (lz2_v_is_inc(rv)) return rv;`
+                     * 实测 修前这里先判 `if (lz2_v_is_inc(rv)) return rv;`
                      * —— 而 **`lz2_v_err` 的 kind 就是 `INC`**（`term.c` 的
                      * `lz2_v_err` 里 `kind = INC`）⇒ `err` 会**先命中**这一句
                      * ⇒ "err 回退"那条契约**在实现上根本不存在**。
@@ -3166,14 +3160,14 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
         if (!lz2_v_is_yes(v)) return v;
         if (!lz2_is_pi(c->a, m_w)) return inf_err_or_stuck(LZ_E_STUCK, motive);
 
-        /*  **S2-②（2026-11 修）**：这里原本是
+        /*  **S2-②（修）**：这里原本是
          *
          *     `lz2_try_binding_dom(c->a, m_w, &d0);`
          *     `v = lz2_inf_ty_eq(c, d0, s_ty);`
          *
          * 即"motive 类型的**第一层** domain 必须等于 `s_ty`"。
          *
-         * `[实测]` 那个检查与 ⑤ **互相矛盾**，而且让 indexed Case 永远过不去：
+         * 实测 那个检查与 ⑤ **互相矛盾**，而且让 indexed Case 永远过不去：
          *
          *   · 设计（见 `inf_case_tail` 上方）说 motive 是
          *     `Π(y₁…y_m). Π(w : I p̄ ȳ). P`（`m = n_indices`）
@@ -3189,7 +3183,7 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
          *  不能用 ⑤ 的 `d0`：`inf_pi_at(cur, k, &dom, &bod)` 剥 `k` 层后
          *   **再**要求 `cur` 是 Pi，返回的是**第 `k+1` 层**的 domain
          *   （= 结果类型的第一个 domain），不是 `I p̄ ȳ`。
-         *   `[实测]` 我第一版就是这么写的 ⇒ `test_infer_case` 的 S-9/S-10 立刻红
+         *   实测 我第一版就是这么写的 ⇒ `test_infer_case` 的 S-9/S-10 立刻红
          *   （那两条是 `n_indices == 0` 的夹具，本该零影响）——
          *   **判据当场抓住了用错对象**。
          *
@@ -3197,10 +3191,10 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
          *   ⇒ 与修前**逐位等价**（44 条测试 + S-9/S-10 保住）。
          *
          * ============================================================
-         *  **这个改动没有让 indexed Case 通**（2026-11 实测，必须写明）
+         *  **这个改动没有让 indexed Case 通**（必须写明）
          * ============================================================
          *
-         * 改完之后 `work/probe_s2.c` 仍然是：
+         * 改完之后 探针 仍然是：
          *
          *     infer(Case) = INC   err=BAD_REF   cut=CUT_LOOKUP
          *
@@ -3217,7 +3211,7 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
          * ⇒ 要定位它，需要一次**带插桩的**运行（在每个 `return BAD_REF` 处打标记）。
          *
          * ============================================================
-         * **插桩结果（2026-11，全模块 58 处 `BAD_REF` + 4 处 `INC/LOOKUP`）**
+         * **插桩结果（全模块 58 处 `BAD_REF` + 4 处 `INC/LOOKUP`）**
          * ============================================================
          *
          * 依次排除了三个**假**阻塞（都是探针夹具缺东西，不是内核缺陷）：
@@ -3313,9 +3307,9 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
         {
             lz2_term p_term = LZ2_TERM_NONE;
 
-            /*  **R647（Q2）**：`inf_lam_at` 失败就是**形状错**，必须拒绝。
+            /*  `inf_lam_at` 失败就是**形状错**，必须拒绝。
              *
-             * 旧写无 `else` ⇒ motive 不是 λ 链（例如 `Var` / `Const`）时 `body` **静默保留** `inf_pi_at` 给的
+             * 若无 `else` ⇒ motive 不是 λ 链（例如 `Var` / `Const`）时 `body` **静默保留** `inf_pi_at` 给的
              * `sort(P)` ⇒ 分支被按**宇宙**而非按 `P` 检查 ⇒ **非法 motive 被当合法**。
              * 审核实测：θ=[f:Π(w:Z).Sort1, w:Z]、`motive=Var1`、`branch=λ(A).Sort0` → **YES**；
              * 手算应得 `T_k = App(f,Construct) : Sort1`，分支须有类型 `Π(A).App(f,·)` ⇒ `conv` = NO ⇒ **应拒绝**。 */
@@ -3403,7 +3397,7 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
  *   做 `conv`。而那个 `conv` 的右边需要 environment 里**存在** `WellFounded`
  *   这个常量 —— 也就是它的类型必须能推出来。
  *
- *   `[实测，work/cic_c4/probe_hc1.c]`：本仓**没有**任何 `WellFounded` / `Acc`
+ *   实测 ：本仓**没有**任何 `WellFounded` / `Acc`
  *   的对象层夹具，`h` 传入的 env 里也**没有**它 ⇒ 这一条**今天做不到**。
  *   `P-65`：做不到就说做不到 ⇒ 见 `inf_fix_wf` 的注释与 `LZ2_CUT_LOOKUP`。
  *
@@ -3431,7 +3425,7 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
  *       P y  （**3 层**，该 Π 的 cod）= App(P, **Var1**)           y=1
  *       P x  （2 层，外层 Π 的 cod）   = App(P, **Var1**)           x=1
  *
- *   `[实测]`（`work/cic_c4/probe_f_final.c`，干净 arena，先立基准格）：
+ *   实测 （探针，干净 arena，先立基准格）：
  *
  *       基准  Pi(_ : R y x). Var 1        ⇒ YES
  *       基准  Pi(_ : R y x). Sort 1       ⇒ YES
@@ -3450,7 +3444,7 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
  *
  *   ⇒ **纪律**：报"内核断点"之前**先立一个同形、编号已知正确的基准格**；
  *     基准格 YES 而被测格红 ⇒ **先怀疑自己的编号/类型，不先怀疑内核**。
- *     `work/cic_c4/REPORT.md` §0 有同一条。
+ *     探针 §0 有同一条。
  *
  *  **`out` 在今天的实现里从不被写**：整条规则的最后一个字段是 `wf`，
  *   而它只可能给 INC（没有结果类型可交）。签名保留 `out` 是为了让 ①②④⑤+结果
@@ -3463,7 +3457,7 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
  *
  *   `lift(P,1)` 在这里是**恒等**（`P` 是常量）；写成 lift 是因为 P 可能是
  *   带自由 Var 的项（Θ 非空时）—— 与 `Pi` 的"进 binder 就 +1"同一约定。
- *   `[实测]` probe_hc1 的 [7]：`infer(Π(x:A). P x)` = YES `Sort 1`，
+ *   实测 probe_hc1 的 [7]：`infer(Π(x:A). P x)` = YES `Sort 1`，
  *   且 `struct_eq(lift(P,1), P)` = 1（闭项的 lift 是恒等）。
  *
  *  本前置声明与 `infer_int.h` 里的那条**逐字同形**（`infer.c` include 了那个头）。
@@ -3481,13 +3475,12 @@ static lz2_verdict inf(inf_ctx *c, lz2_term t, lz2_term *out) {
 
     if (n == NULL) return lz2_v_err(LZ_E_BAD_REF, t);
 
-    /*  **A14-01（2026-11，对抗性审核 ①）**：`infer` 自己的**燃料闸门**。
+    /*  **A14-01（对抗性审核 ①）**：`infer` 自己的**燃料闸门**。
      *
-     * ## 缺陷（实测）
-     *
+     * *
      *   修前本函数**没有任何 `fuel.red` 检查** —— 预算只在 `whnf` / `conv`
-     *   **内部**生效。`[实测]`（**已固化为** `tests/kernel2/test_infer_fuel_gate.c` 的断言 A/B ——
-     原一次性探针 `work/a14/probe_zero.c` 已按 P-79 删除）：
+     *   **内部**生效。实测 （**已固化为** `tests/kernel2/test_infer_fuel_gate.c` 的断言 A/B ——
+     原一次性探针 探针 已按 P-79 删除）：
      *
      *       lz2_infer(Sort0, fuel=0) = **YES**  且 fuel_out.red = 0
      *       lz2_check(Sort0 : Sort1, fuel=0) = INC   ← 守住了
@@ -3613,7 +3606,7 @@ static lz2_verdict inf(inf_ctx *c, lz2_term t, lz2_term *out) {
                  *   ⇒ 而 `LZ_E_BAD_REF` 被 `lz2_v_err` 映射成 `cut = LZ2_CUT_LOOKUP`
                  *   ⇒ **"哨兵"与"坏字段"在访问器层面无法区分**
                  *
-                 *   `[实测]` 我第一版写 `if (lz2_try_fix_wf(...) != LZ_OK) { BAD_REF }`
+                 *   实测 我第一版写 `if (lz2_try_fix_wf(...) != LZ_OK) { BAD_REF }`
                  *   然后 `if (wf_fx == NONE) { LOOKUP }` —— 第二段是**死代码**，
                  *   而测试"通过"是**巧合**（两条路径都落到 LOOKUP）。
                  *   变异（把 LOOKUP 改成 INTERNAL）**不红** ⇒ P-66。
@@ -3653,7 +3646,7 @@ static lz2_verdict inf(inf_ctx *c, lz2_term t, lz2_term *out) {
                 v = lz2_inf_fix(c, t, out);
                 break;
             }
-            /*  **NO-DEFAULT（2026-11-14，判据 `check_infer_catamorphism.py`）**
+            /*  **NO-DEFAULT（判据 `check_infer_catamorphism.py`）**
              *
              * 这里**原来有一个 `default:`**，返回 `lz2_v_err(LZ_E_INTERNAL, t)`
              * （映射成 INC）。而上面 L2908 的注释明写「**不是 `default`**」，
@@ -3669,7 +3662,7 @@ static lz2_verdict inf(inf_ctx *c, lz2_term t, lz2_term *out) {
              *   而不是"忘记实现"）—— 正是 `CIC-STANDARD-CHOICE §4 ②` 要防的。
              *
              *   删掉之后（`-Werror` 全开）：漏一个 `case` ⇒ **编译直接失败**。
-             *   `[实测]` 删除后 `-Wswitch` 立刻报
+             *   实测 删除后 `-Wswitch` 立刻报
              *     `enumeration value 'LZ2_TAG_COUNT' not handled in switch`
              *   —— 它连**哨兵**都要归位，这正是判据在工作的证据。
              *
@@ -3717,7 +3710,7 @@ static lz2_err inf_fx_pi(inf_ctx *c, lz2_term dom, lz2_term cod,
  *   `whnf` 的不动点、`conv` 的 App 分支、以及 R-PI 的 prop 判定都会回到
  *   `env->get_type(Const WF)`。
  *
- * ## `[实测]` 本仓今天做不到（`work/cic_c4/probe_hc1.c` 的 [3b]）
+ * ## 实测 本仓今天做不到（探针 的 [3b]）
  *
  *     把 `WF` 换成一个 environment 里**没有**的常量号 999：
  *       infer(App(999, R)) ⇒ INC, cut=LOOKUP, err=BAD_REF(17)
@@ -3800,7 +3793,7 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
     {
         lz2_term a_sort = LZ2_TERM_NONE;
         v = whnf_to_sort(c, a_ty, &a_sort);
-        /*  **R430（的潜伏违规 B）**：本函数其余三个 `whnf_to_sort` 调用点
+        /*  本函数其余三个 `whnf_to_sort` 调用点
          * （`691`/`716`/`2166`）都写 `if (!lz2_v_is_yes(v)) return v;`，**唯此处**吞成 STUCK；
          * 而 `whnf_to_sort` 自己明确**保留**燃料 INC。⇒ 先透传 INC；`NO` 仍走 STUCK（保留原意图）。 */
         if (lz2_v_is_inc(v)) return v;
@@ -3816,7 +3809,7 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
      *  **第二层 `A` 不 lift**：`Pi` 的"cod 在进入之后"只影响**我们写进
      *   cod 的 `Var`**，不影响一个现成的项 `A`。`A` 是 `Const` / `Sort` /
      *   任何闭项时它没有自由 Var ⇒ 原样放进去（教训 ③）。
-     *   `[实测]`（probe_hc1 的 (2b)/(2c)）：`check(R : A→A→Sort1)` = YES，
+     *   实测 （probe_hc1 的 (2b)/(2c)）：`check(R : A→A→Sort1)` = YES，
      *   把内层换成 `Sort 0` 的同形项 = NO（**不是**"恒 YES"）。 */
     {
         lz2_term t_type0 = LZ2_TERM_NONE;
@@ -3866,7 +3859,7 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
      *   ⇒ 且 `conv(R', R)`（与 `Fix` 的 `R` 字段对齐）
      * ```
      *
-     * `[实测]`（`probe_wf_shape`）：
+     * 实测 （`probe_wf_shape`）：
      * ```
      *   infer(App(WF1, R))  [WF1 : (A→A→Type)→Type]  ⇒ **YES Sort 1**
      *   infer(App(WF2, R))  [WF2 : (A→Type)→Type]    ⇒ **INC err=32**
@@ -3929,7 +3922,7 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
          *     ⇒ 测试断言「A ⇒ 1 / B ⇒ 2」必红。
          *    不能只计数（在调用**之前** +1）：那样变异时计数照样增加，抓不到。
          *
-         *  **T3（2026-11-13）**：修前这里是
+         *  **T3（）**：修前这里是
          *     `g_l23_align_calls += 1u;  g_l23_align_kind = (unsigned)v.kind;`
          *   —— 直接写**本文件的文件级变量**。那正是 P-56 ② 的
          *   "判定函数能读到、而签名里没有"的隐蔽入口（`infer.c` 里 2/3 处欠账）。
@@ -3969,7 +3962,7 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
      *      P y    （**3 层**，那个 Π 的 cod）= App(P, **Var1**)         y=1    ✓
      *      P x    （2 层，外层 Π 的 cod）  = App(P, **Var1**)           x=1    ✓
      *
-     * ## `[实测]`（`work/cic_c4/probe_f_final.c`，干净 arena，先立基准格）
+     * ## 实测 （探针，干净 arena，先立基准格）
      *
      *      基准  Pi(_ : R y x). Var 1        ⇒ YES
      *      基准  Pi(_ : R y x). Sort 1       ⇒ YES
@@ -4010,7 +4003,7 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
          *
          *  **顺序**：先 `App(R, Var0)`（R y），再 `App(·, Var1)`（R y x）。
          *   本函数第一版把第一步写成了 `App(R, Var1)` —— 那是 `R x`，
-         *   `[实测]` 它的类型推不出（R : A→A→Type 要有**两个**参数）。
+         *   实测 它的类型推不出（R : A→A→Type 要有**两个**参数）。
          *   探针 `probe_fcheck2.c` 的 [1] 里 `r_y` 少了 `Var 0` 就是这个错。 */
         e = lz2_app(c->a, fr, v0, &r_y);
         if (e != LZ_OK) return lz2_v_err(e, t);
@@ -4022,7 +4015,7 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
          *     Var1 = y（A 的元素）✓
          * ⇒ **必须写 `App(P, Var1)`**。
          *
-         * `[实测，work/cic_c4/probe_f_final.c]`：
+         * 实测 ：
          *     Pi(_ : R y x). P (Var 1)  ⇒ **YES**
          *     Pi(_ : R y x). P (Var 0)  ⇒ STUCK   ← `P <证明>`，类型错
          *   （基准格 `Pi(_:R y x). Var 1` 与 `Pi(_:R y x). Sort 1` 都 YES ⇒
@@ -4033,7 +4026,7 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
         /* `P x` 是**外层** Π 的 cod（进入 `h` 之后，2 层视角）：
          *     Var0 = h（`: Π(y:A). R y x → P y`）
          *     Var1 = x（A 的元素）✓
-         * `[实测，work/cic_c4/probe_px.c]`：
+         * 实测 ：
          *     Pi(_ : ihp). P (Var 0) @d=1 ⇒ no
          *     Pi(_ : ihp). P (Var 1) @d=1 ⇒ **YES**
          *     Pi(_ : ihp). P (Var 2) @d=1 ⇒ no  ⇒ 唯一正确的就是 1。 */
@@ -4059,7 +4052,7 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
         /*  **顺序是有意的**：先 `lz2_inf_ty_eq(infer(P), expect_P)` 已经在 ④ 做过
          *   了；这里对 F 做同一件事。
          *
-         * `[实测]` **规范的 F 今天在这里给 STUCK**（不是 YES）。三个已定位的
+         * 实测 **规范的 F 今天在这里给 STUCK**（不是 YES）。三个已定位的
          * 层级：① `infer(F)` 本身失败（F 的域是 `ihp`，见 §「CIC-C4 的最终
          * 实测」）；② `conv(infer(F), expect)` 在 `infer(F)` 失败时走不到；
          * ③ `infer(expect)` 也失败（`inf_pi` 的 cod 侧）。
@@ -4332,11 +4325,11 @@ lz2_verdict lz2_is_prop(lz2_arena     *a,
     lz2_fuel fuel = fuel_io;
     lz2_verdict v;
 
-    /*  **A14-02（2026-11，对抗性审核 ②）**：NULL 检查**必须在解引用之前**。
+    /*  **A14-02（对抗性审核 ②）**：NULL 检查**必须在解引用之前**。
      *
      * 修前这一行是 `*out_is_prop = 0;` —— **首行直接解引用**，没有任何检查。
-     * `[实测]`（**已固化为** `tests/kernel2/test_null_contract.c` 断言 B ——
-     原一次性探针 `work/a14/probe_null.c` 已按 P-79 删除）：
+     * 实测 （**已固化为** `tests/kernel2/test_null_contract.c` 断言 B ——
+     原一次性探针 探针 已按 P-79 删除）：
      *     lz2_is_prop(&A, NULL, th, &d, fuel, T, NULL)
      *         ⇒ 退出码 0xC0000005（访问违规）
      *
@@ -4351,7 +4344,7 @@ lz2_verdict lz2_is_prop(lz2_arena     *a,
 
     /* **K-4.8：判的是 T 的类型是不是 Prop，不是 T 是不是 Prop。**
      *
-     * 旧实现（S-04）判 T ≡ Prop：
+     * 若（S-04）判 T ≡ Prop：
      *   conv(Type5, Type6, T=Prop) → YES   ← 两个不同宇宙判相等
      *   conv(p, q, T=P)            → NO    ← 真 R-PI 失效
      *

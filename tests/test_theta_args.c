@@ -24,7 +24,7 @@
  * Θ = [P : Prop]           ⇒  Var 0 = P      （Θ[0] 最外层、只有一层时 Var 0 就是它）
  * Θ = [Q : Type 0, P : Prop] ⇒  Var 0 = P, Var 1 = Q
  * ```
- * `[实测]`（`build/_dbg2.c` 的探针）：`infer(Var0)` 在 `Θ=[A:Type 0, NBO:Sort 2]`
+ * 实测 （`build/_dbg2.c` 的探针）：`infer(Var0)` 在 `Θ=[A:Type 0, NBO:Sort 2]`
  * 下给 `ty = Sort 2`（level 2），`infer(Var1)` 给 `ty = Sort 1`（level 1）。
  *
  * ##  CIC-B5：索引方向已实测钉死（**标准 de Bruijn**）
@@ -38,7 +38,7 @@
  *     ⇒ Var 0 = B（最近 push）、Var 1 = A
  * ```
  *
- *   `[实测]`（`work/cib_b5/probe16.c`）：`push(Sort0); push(Sort1)`
+ *   实测 （探针）：`push(Sort0); push(Sort1)`
  *   ⇒ `infer(Var0) = Sort1`、`infer(Var1) = Sort0`。
  *   `CIC-B4` 的文件头把 `Θ=[Q:Type 0, P:Prop]` 读成"`Var 0 = P`"——**恰好反了**：
  *   那里 `Var 0 = P` 的前提是 **P 后 push**，也就是 `theta_reset(th, [Q, P])`。
@@ -55,7 +55,7 @@
  *       而不是在"已经 push 过前 j 个实参类型"的扩展 Θ 下做。
  * ```
  *
- *   ⇒ `[实测]`（`work/cic_b6/probe_theta_choice.c`，可复跑）：
+ *   ⇒ 实测 （探针，可复跑）：
  *
  * ```text
  *     Θ = [Q : Type 0, P : Prop]（Var0 = P, Var1 = Q）
@@ -67,7 +67,7 @@
  *       ② 用调用时刻 Θ（新）⇒ BAD_DEBRUIJN used=1   ← Var2 越界 ⇒ 夹具本身非法
  * ```
  *
- *   ⇒ 本文件 B-5 / D-4 原来把 `Q` 写成 `Var 2`（**扩展视角**），那是为了让**旧实现**
+ *   ⇒ 本文件 B-5 / D-4 原来把 `Q` 写成 `Var 2`（**扩展视角**），那是为了让**若
  *     看起来对；在新实现下它是越界项。现已改回 `Var 1`（`§H-B6-CLOSED`）。
  *
  * ##  为什么**大量**用例落在"元素层对宇宙层"上
@@ -76,7 +76,7 @@
  *   而 `args[j]` 的 infer 给的是"**它的类型**"。
  *   ⇒ 要让两边真相等，`args[j]` 必须是一个**元素**（变量，`infer 它 = 域本身`），
  *     而不是一个类型/宇宙。
- *   `[实测]` 这一条是 H-B3-4 的"另一半根因"：B3 说的"直接比较让每个 cons 判成
+ *   实测 这一条是 H-B3-4 的"另一半根因"：B3 说的"直接比较让每个 cons 判成
  *   STUCK"，其背后正是"拿类型当元素"。
  *
  * ##  诚实边界（**必须读**）
@@ -115,7 +115,7 @@ static void ck(int cond, const char *what) {
 
 /* 判"确定不等"：`LZ_E_STUCK` 走 `lz2_v_err` ⇒ `kind == INC` + `has_err`。
  * （`term.c:71-85`：`lz2_v_err` 把**任何**错误码映射成 INC。）
- *  不能写成"是 NO" —— `[实测]` 那样会让每条 STUCK 断言假红。 */
+ *  不能写成"是 NO" —— 实测 那样会让每条 STUCK 断言假红。 */
 static void ck_stuck(lz2_verdict v, const char *what) {
     if (lz2_v_is_inc(v) && lz2_v_has_err(v) && v.err == LZ_E_STUCK) {
         g_pass += 1;
@@ -132,7 +132,7 @@ static void ck_stuck(lz2_verdict v, const char *what) {
  * **失败时不计入 `g_fail`** ⇒ `run_all_c.py` 把它算成 **PASS**。
  * 那正是 `P-36` 的形态：*挂着 `[x]` 的断言等于没有断言*。
  *
- * `CIC-B5` 把最后 6 条 `[x]` 全部落成真断言（判据来自 `work/cib_b5/probe*.c`
+ * `CIC-B5` 把最后 6 条 `[x]` 全部落成真断言（判据来自 探针*.c`
  * 的实测），于是这两个函数没有调用点了。**保留它们只会让下一次"先挂 `[x]`
  * 再说"的成本变成零** ⇒ 删掉，由 `-Werror=unused-function` 保证不会悄悄复活。
  *
@@ -345,7 +345,7 @@ int main(void) {
          *   ⇒ **`Var 0` = 最近 push 的 T1、`Var 1` = 先 push 的 T0**（标准 de Bruijn）。
          *   ⇒ 要 `Var 0 = P : Prop`（后 push）、`Var 1 = Q : Type 0`（先 push）：
          *     push 顺序 **[Q, P]**，即 `base = [Type0, Prop]`。
-         *   `[实测]`：`probe24.c` 的 Θ 表 —— `infer(Var0) = Sort 0`（P 的类型 =
+         *   实测 ：`probe24.c` 的 Θ 表 —— `infer(Var0) = Sort 0`（P 的类型 =
          *   `Prop`，level 0）、`infer(Var1) = Sort 1`（Q 的类型 = `Type 0`，level 1）。 */
         base[0] = srt(1u);      /* 第 1 个 push：Q : Type 0 ⇒ Var 1 */
         base[1] = srt(0u);      /* 第 2 个 push：P : Prop   ⇒ Var 0 */
@@ -353,7 +353,7 @@ int main(void) {
 
         /* B-2/B-3：第 0 层放 **Q**（本 Θ 里 `Q` 是 `Var 1`，**不是** `Var 0`），
          * `infer(Q) = Sort 1 ≠ Prop` ⇒ 一层也不该放行。
-         * `[实测]`（`probe24.c` 的 Θ 表）：`infer(Var0) = level 0`、`infer(Var1) = level 1`
+         * 实测 （`probe24.c` 的 Θ 表）：`infer(Var0) = level 0`、`infer(Var1) = level 1`
          * ⇒ `[Var1, ...]` 在第 0 层给 `kind=STUCK used=0`。 */
         args[0] = vvar(1u);     /* Var 1 = Q：类型 Sort 1 ≠ Prop ⇒ 第 0 层就错 */
         args[1] = vvar(1u);
@@ -367,16 +367,16 @@ int main(void) {
          *   第 0 层：域 `Prop` ↔ `infer(P) = Sort 0` ⇒ 相等 ✓
          *   第 1 层：域 `Prop` ↔ `infer(args[1] = Var 0)`，**仍在调用时刻的 Θ** 下
          *            解释 ⇒ 还是 `P` ⇒ `Sort 0` ⇒ 相等 ✓
-         *   ⇒ **YES, used == 2**（`[实测]`：`probe24.c` 的 `[P,P]`、
-         *     `work/cic_b6/probe_theta_choice.c` 的 P-c：EXT 与 SAV **都给** YES/2）。
+         *   ⇒ **YES, used == 2**（实测 ：`probe24.c` 的 `[P,P]`、
+         *     探针 的 P-c：EXT 与 SAV **都给** YES/2）。
          *
          *   `CIC-B4` 原文写 `Var 1`×2 —— 那是 **Q**（`Type 0`），第 0 层 `infer = Sort 1
          *   ≠ Prop` ⇒ `STUCK used=0`，正是它 `[info]` 里 `used=1`/`STUCK` 的来源。
          *
-         *    这一条的咬合力**有限**（如实登记，`[实测]` 变异实验）：
+         *    这一条的咬合力**有限**（如实登记，实测 变异实验）：
          *     在**旧**实现（② 用扩展 Θ）下，第 1 层的 `infer(args[1])` 恰好落在
          *     **刚 push 的 `Sort 0`** 上 ⇒ 也过。⇒ B-4 在两种实现下都绿
-         *     ⇒ 它**钉不住**"② 用哪个 Θ"。`work/cib_b5/mutant3.py` 的 M6 里
+         *     ⇒ 它**钉不住**"② 用哪个 Θ"。探针 的 M6 里
          *     **B-4 不红**，红的是 B-5 —— 与 CIC-B6 的探针 P-a 同一条结论。
          *     ⇒ B-4 钉的是"**第 0 层必须过**"，B-5 钉"**第 1 层真的看了外部项**"。
          *       真正的正面用例需要"元素世界"，本仓没有（见 §诚实边界）⇒ **不伪造**。 */
@@ -396,11 +396,11 @@ int main(void) {
          *   Θ = [Q : Type 0, P : Prop] ⇒ Var 0 = P、**Var 1 = Q**。
          *   ```
          *
-         *    `CIC-B5` 曾要求这里写 `Var 2`（"扩展后 Q 变成 2"）—— 那是**旧实现**
-         *     （② 在扩展 Θ 里查）的产物。`[实测]`（`work/cic_b6/probe_theta_choice.c`）：
-         *       · 旧实现 + `[Var0, Var1]` ⇒ **YES used=2**（假 YES —— 它读的是刚 push 的
+         *    `CIC-B5` 曾要求这里写 `Var 2`（"扩展后 Q 变成 2"）—— 那是**若
+         *     （② 在扩展 Θ 里查）的产物。实测 （探针）：
+         *       · 若+ `[Var0, Var1]` ⇒ **YES used=2**（假 YES —— 它读的是刚 push 的
          *         `Sort 0`，正是 `Var 1` 那个位置）
-         *       · 旧实现 + `[Var0, Var2]` ⇒ STUCK used=1（"看起来"对了，但那是靠**越界**
+         *       · 若+ `[Var0, Var2]` ⇒ STUCK used=1（"看起来"对了，但那是靠**越界**
          *         的编号骗出来的）
          *       · 新实现 + `[Var0, Var1]` ⇒ **STUCK used=1**（B-5/B-6 要的）
          *       · 新实现 + `[Var0, Var2]` ⇒ BAD_DEBRUIJN used=1（夹具非法）
@@ -481,8 +481,8 @@ int main(void) {
         ck(lz2_theta_depth(th) == d0, "D-3 ★① YES 之后深度 == 2（pop 做了）");
 
         /* ② STUCK 出口：第 0 层 `P` ✓、第 1 层 `Q` ✗（同 B-5：Q 是 **外部** `Var 1`）。
-         * `[实测]`：`kind=INC err=STUCK used=1`
-         *   （`work/cic_b6/probe_theta_choice.c` 的 P-a：SAV 变体，args=[Var0,Var1]）。 */
+         * 实测 ：`kind=INC err=STUCK used=1`
+         *   （探针 的 P-a：SAV 变体，args=[Var0,Var1]）。 */
         args[1] = vvar(1u);     /* 外部视角下 = Q ✗ 第 1 层错 */
         v = chk(th, sig2, args, 2u, &used);
         ck_stuck(v, "D-4 ② STUCK 出口");
@@ -504,7 +504,7 @@ int main(void) {
              *   实参 = `Prop`（`Sort 0`），域 = `Var 0 : Type 0`（一个**类型**）。
              *   `infer(Prop) = Sort 1`、`args[0]` 自身归一后是 `Sort`、域归一后是 `Var`
              *   ⇒ 命中 `argcheck.c` 的守卫 ①（"实参是类型、该位置要元素"）⇒ **STUCK**。
-             *   `[实测]`：`probe.c` 组 E、`probe13.c` ⇒ `kind=INC has_err=1 err=STUCK used=0`。
+             *   实测 ：`probe.c` 组 E、`probe13.c` ⇒ `kind=INC has_err=1 err=STUCK used=0`。
              *
              *   ⇒ 这一格真实测到的是"**宇宙不能当元素** ⇒ 确定类型错"，
              *     不是"我判不了"。原 `[x]` 的期望（INC）与实现及
@@ -585,7 +585,7 @@ int main(void) {
          *   ② `argcheck.c` 的守卫 ①（"实参是类型 且 类型是宇宙 且 域不是宇宙 ⇒ STUCK"）
          *      排在 ②（"域不是宇宙 + 实参是类型 ⇒ INC"）**之前**，而"实参是宇宙"
          *      同时满足两条 ⇒ ① 总是先命中，② 的这一半**不可达**。
-         *   ③ `[实测]`：`work/cib_b5/probe.c` 组 E、`probe13.c`、`probe24.c`
+         *   ③ 实测 ：探针 组 E、`probe13.c`、`probe24.c`
          *      在同一条调用上都给 `STUCK`（`kind=INC has_err=1 used=0`）。
          *
          *   ⇒ 期望改为 **STUCK**。同时把矛盾登记到 `§TODO-B4-INC`（**不改实现**）。
@@ -791,7 +791,7 @@ int main(void) {
  *     而实参的编号**本来**就是外部的 ⇒ 变成"外部环境里第 i+j 层"
  *     ⇒ 在 `saved + j` 的 Θ 下 lookup_ex 取到的是**外部的第 i+j 层**，
  *       它通常不存在 ⇒ BAD_DEBRUIJN（不是 STUCK）
- *     `[实测]`：probe_theta_choice.c P-b —— 扩展夹具 [Var0, Var2] +
+ *     实测 ：probe_theta_choice.c P-b —— 扩展夹具 [Var0, Var2] +
  *       调用时刻 Θ ⇒ `INC err=BAD_DEBRUIJN used=1`。
  * ```
  *
@@ -802,7 +802,7 @@ int main(void) {
  *
  * ## 证据（可复跑）
  *
- *   `work/cic_b6/run_probe.ps1` → `work/cic_b6/probe_theta_choice.c`（PASS 10/10）：
+ *   探针 → 探针（PASS 10/10）：
  *
  * ```text
  *   [P-a] 外部夹具 args=[Var0,Var1]   EXT ⇒ YES used=2（假 YES）  SAV ⇒ STUCK used=1
@@ -815,7 +815,7 @@ int main(void) {
  * ## 夹具的处理（B-5 / D-4）
  *
  *   两者的 `args[1]` 从 `Var 2` 改成 `Var 1`，并在原地注释里写明为什么。
- *   `[实测]`：改之前（新实现 + `Var 2`）⇒ `BAD_DEBRUIJN used=1`，B-5 与 D-4 红；
+ *   实测 ：改之前（新实现 + `Var 2`）⇒ `BAD_DEBRUIJN used=1`，B-5 与 D-4 红；
  *   改之后 25/25 全绿。
  *
  * ## 仍然诚实的边界

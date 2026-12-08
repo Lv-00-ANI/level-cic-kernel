@@ -51,7 +51,7 @@
 #include "whnf.h"
 #include "pos.h"
 #include "infer.h"
-#include "testif.h"   /*  T3（2026-11-13）：钩子已搬到独立模块 MX_TI（`testif.c`）。
+#include "testif.h"   /*  T3（）：钩子已搬到独立模块 MX_TI（`testif.c`）。
                        * 修前它声明在 `infer.h` 里（那时钩子住在 `infer.c` 末尾）。 */
 
 #define TCAP 512u

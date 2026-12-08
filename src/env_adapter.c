@@ -18,7 +18,7 @@ static int ea_epoch_ok(const lz2_env_obj_ctx *c, uint32_t obj)
     if (c->magic != LZ2_ENV_OBJ_CTX_MAGIC) return 0;   /* freed / forged ctx */
     if (c->pool == NULL) return 0;
     if (c->arena == NULL || c->gen == 0u) return 0;    /* unknown generation */
-    /*  **R274（D4）**：旧版只比"两边都记录过的" (arena, gen)，从不问 arena
+    /*  旧版只比"两边都记录过的" (arena, gen)，从不问 arena
      * **当前** gen ⇒ 同一个 arena 重新 init 之后，陈旧 ctx 仍会作答，而 `infer` 会拿到
      * 上一代的类型（假 YES）。当前 gen 与 ctx 记录的不符 ⇒ 这个 ctx 已过期。 */
     if (lz2_arena_gen(c->arena) != c->gen) return 0;
@@ -105,7 +105,7 @@ void lz2_env_from_obj(lz2_env_obj_ctx *c, lz2_env *out_env)
     out_env->ctx = (void *)c;
 }
 
-/* \u2605 **R269**\uff1a\u9002\u914d\u5668\u56de\u7b54"\u8fd9\u6761\u58f0\u660e\u7684 kind \u4e0e mod"\u3002\u4e0e\u5176\u4f59\u56db\u4e2a\u56de\u8c03\u540c\u4e00\u6761\u7eaa\u5f8b\uff1a
+/* \u2605 \uff1a\u9002\u914d\u5668\u56de\u7b54"\u8fd9\u6761\u58f0\u660e\u7684 kind \u4e0e mod"\u3002\u4e0e\u5176\u4f59\u56db\u4e2a\u56de\u8c03\u540c\u4e00\u6761\u7eaa\u5f8b\uff1a
  * \u8de8\u4ee3\u7684\u58f0\u660e\uff08`ea_epoch_ok` \u4e0d\u6210\u7acb\uff09\u5bf9\u524d\u7aef\u662f MISSING\u3002
  * \u8fd9\u4e24\u4e2a\u51fd\u6570\u662f `lz2_obj_decl_kind` / `lz2_obj_decl_mod` \u7684**\u771f\u5b9e\u6d88\u8d39\u8005**\uff08\u5b83\u4eec\u52a0\u4e86\u4e16\u4ee3\u5b88\u536b\uff09\u3002 */
 lz2_err lz2_env_obj_kind(const lz2_env_obj_ctx *c, uint32_t obj, lz2_kind *out)

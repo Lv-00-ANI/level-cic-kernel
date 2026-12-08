@@ -116,7 +116,7 @@ lz2_verdict lz2_conv_core(lz2_arena     *a,
  *
  *   `lz2_conv_tristate` 的注释写着 `1 = YES, 0 = NO, -1 = INC`，那里的 NO
  *   **确实是**"不等"（它是判定过程）。但那条注释在**文件里的位置紧邻本函数**，
- *   `[实测]` 一次对抗性审核把它读成了本函数的契约，于是把
+ *   实测 一次对抗性审核把它读成了本函数的契约，于是把
  *   「`conv_rpi(NULL hooks, Sort0, Sort0) => NO`」判成"公开 API 撒谎"。
  *
  *   ⇒ 判据（`test_kernel_flow.c` 的 `[CV-RPI-SEM]` 段）：

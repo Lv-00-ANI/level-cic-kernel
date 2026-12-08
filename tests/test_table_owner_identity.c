@@ -1,7 +1,6 @@
 /* test_table_owner_identity.c - a table carries the ARENA that opened it (audit #699 D-2)
  *
- * ## 缺陷（实测）
- *
+ * *
  * `lz2_fill` 的注释说 `mark` 是"**唯一**能防'把别的 arena 的表拿过来填'"的检查 —— **那是假的**。
  * `mark` 只是**应用侧建表时的 `ntbl` 快照**，不含 arena 身份。两个**新** arena 都给 `mark = 0`，于是：
  *

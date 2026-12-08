@@ -99,13 +99,13 @@
  *      在 `env` 与 `th` 之间插入了 `const lz2_resolver *res;`
  *      ⇒ `sizeof` **352 → 360**，`th` 起的**每个字段偏移 +8**。
  *
- *      `[实测]` 用"当前结构 vs 去掉 `res` 的镜像"在编译期算 offset 得到。
+ *      实测 用"当前结构 vs 去掉 `res` 的镜像"在编译期算 offset 得到。
  *
  *      ⇒ **本头文件现在允许 `inf_ctx` 的布局变化**，但换来的是一条**新硬规则**：
  *
  *        **CTX-ZERO**：任何**手工构造** `inf_ctx` 的地方**必须** `memset(&c,0,sizeof c)`。
  *        理由：`infer_with` 是逐字段赋值、**不 memset**；漏掉的字段在
- *        手工构造处会是栈上垃圾。`[实测]` 本轮的 `res` 就是这样让
+ *        手工构造处会是栈上垃圾。实测 本轮的 `res` 就是这样让
  *        `lz2_test_fix_wf_align` 崩在 `inf_case`（`0xC0000005`，5/5 复现）。
  *        `[判据]` `test_fix_wf_align` 在 `-ftrivial-auto-var-init=pattern` 下必须 16/0。
  *
@@ -167,7 +167,7 @@ struct lz2_inf_ctx {
      *     第二次 infer（同一张 Δ）想展开 `c` ⇒ `lz2_delta_has` 为真 ⇒ **不再展开**
      *     ⇒ 同一个常量，第一次算出 `Type 0`、第二次算出 `c` 自己
      *
-     * `[实测]`（`work/cic_c2b/probe6.c`）：把 `A/R/P` 声明成**有类型但无体**的
+     * 实测 （探针）：把 `A/R/P` 声明成**有类型但无体**的
      * 常量之后，**第 2 次**及以后的 `infer` 一律 STUCK，第 1 次正常。
      * 这正是 H-C1 的 ②④⑤ 三条检查**全部**为 STUCK 的原因 ——
      * 它们都要对同一个 `A` 连着判好几次。
@@ -287,7 +287,7 @@ lz2_verdict lz2_infer(lz2_arena     *a,
  *
  * ## 为什么需要它
  *   `lz2_check` 的签名没有出口 ⇒ 调用者（`kernel_flow` 的 `spent`）
- *   **无法知道**一次 check 花了多少预算。`[实测]` 5 次 check 之后
+ *   **无法知道**一次 check 花了多少预算。实测 5 次 check 之后
  *   `spent` 恒为 0（而 `infer` 那条路能报）。
  *
  * ## 为什么不改 `lz2_check` 的签名
@@ -350,7 +350,7 @@ lz2_verdict lz2_is_prop(lz2_arena     *a,
  *  为什么第 2 步**只代入实参**、**不**再 `lower`：第 2 步里
  *   `lift(infer(args[j]), j)` 已经把它换到 `saved + j` 的视角，而
  *   `lift(Tj, j)` 在**同一**视角 ⇒ 两边的 x̄ **编号相同** ⇒ 代入
- *   `subst_var(·, j, rev(args[0..j-1]))` 把两边同时消掉。`[实测]` 探针：
+ *   `subst_var(·, j, rev(args[0..j-1]))` 把两边同时消掉。实测 探针：
  *   `whnf(Var i)` 对 `fvar` **停住**（Lean 的 whnf 语义），所以
  *   `infer(Var i)` = `lz2_theta_lookup_ex(th, i)`（在 saved 深度上）。
  *
@@ -387,7 +387,7 @@ lz2_verdict lz2_is_prop(lz2_arena     *a,
  *   `args[j]` 若自己就是宇宙、或签名第 j 层域是 `Pi`/`Lam`/`Ind`/`Case`/`Fix`
  *   ⇒ 那是拿"类型"去对"类型的类型" ⇒ **INC + `LZ2_CUT_LEVEL`**（不猜），
  *   **不是** STUCK。少了这条守卫，`Construct(Vec, cons, [Type0, Nat, Nat, …])`
- *   会给出 STUCK（把"我不该判"说成"你错了"）。`[实测]` 见
+ *   会给出 STUCK（把"我不该判"说成"你错了"）。实测 见
  *   `tests/kernel2/test_theta_args.c` 组 E。
  *
  * ============================================================================
@@ -438,7 +438,7 @@ lz2_verdict lz2_check_args_against_sig(lz2_arena     *a,
 
 #endif /* LZ2_INFER_H */
 
-/*  **T3（2026-11-13）**：本文件原来在守卫**外面**追加了一段
+/*  **T3（）**：本文件原来在守卫**外面**追加了一段
  *「测试钩子」声明（`lz2_test_case_matches` / `lz2_test_fix_wf_align` /
  *`lz2_test_inf_fix_wf_align` / `_calls()` / `_kind()`）。
  *

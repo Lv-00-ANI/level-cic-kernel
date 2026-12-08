@@ -27,10 +27,10 @@ lz2_lvl lz2_dom_lvl(lz2_lvl level_of_domain) {
      *   但在 Π-2 的计算里它必须占一个"不低于 Type 0"的位置，否则
      *   `Π (x : Prop). Type 2` 会算成 Type 2（= max(0, 2)=2）而不是 Type 2 的上一级。
      *
-     * 实测对照（旧实现 R2-01）：dom_sort 被取成"域的类型"而不是"域的层级"
+     * 实测对照（若R2-01）：dom_sort 被取成"域的类型"而不是"域的层级"
      * ⇒ infer(Π(Prop,Prop)) 给出 Sort 2（应为 Sort 0），9/9 全错。
      *
-     *  **DOM-LVL-PROP（2026-11-14，`check_red_ability` 抓出来的真缺陷）**
+     *  **DOM-LVL-PROP（`check_red_ability` 抓出来的真缺陷）**
      *
      *   修前这一行把 `Type0` 写成了 `Prop`（即 `? LZ2_LVL_PROP : ...`），
      *   而上方的规格（L19）写的是 `dom_lvl(Prop) = const 1`。
@@ -38,7 +38,7 @@ lz2_lvl lz2_dom_lvl(lz2_lvl level_of_domain) {
      *    **注释里不许再出现那行代码的逐字副本**：`red_check` 的
      *     `dom_lvl_prop` 打坏点锚点就是那一行，注释里的副本会让
      *     `check_red_ability` 数到 **2 次命中**（锚点歧义）⇒ 打坏点被误判失效。
-     *     `[实测]` 2026-11-14 就发生了这一次。
+     *     实测 2026-11-14 就发生了这一次。
      *
      *   而 `level.h` 里 `LZ2_LVL_PROP = 0u`、`LZ2_LVL_TYPE0 = 1u`
      *   ⇒ **`dom_lvl(Prop)` 返回 0，而上面的规格（L19）写的是 `= const 1`。**
@@ -46,7 +46,7 @@ lz2_lvl lz2_dom_lvl(lz2_lvl level_of_domain) {
      *   ⇒ 后果：`Π (x : Prop). B` 的域层级按 **0** 计而不是 **1**
      *     ⇒ Π-2 的 `max(dom_lvl(A), w)` 算小一级。
      *
-     *   `[实测]` 它是 `test_conformance` 的**两条关键回归**：
+     *   实测 它是 `test_conformance` 的**两条关键回归**：
      *       FAIL  T-L-9   domLvl_prop   domLvl(Prop) : 期望 1，实际 0   ← 关键回归
      *       FAIL  T-L-27b domLvl(0)      domLvl(0)    : 期望 1，实际 0   ← 关键回归
      *     （`verification` 汇总：通过 67 / 失败 2 / 跳过 9）
@@ -55,7 +55,7 @@ lz2_lvl lz2_dom_lvl(lz2_lvl level_of_domain) {
      *     · `run_all_c` 跑 `test_conformance` 时**它自己就是 rc=1**（2 条 FAIL），
      *       但 `run_all_c` 的把关口径是"编得过 + rc=0"…而它 rc=1 ⇒ 应该报红。
      *       ⇒ 实际报红过吗？**没有** —— 因为 `test_conformance` 在
-     *       `run_all_c` 的清单里，而 `[实测]` 它当时输出的是
+     *       `run_all_c` 的清单里，而 实测 它当时输出的是
      *       「结果：无失败（跳过的不算通过）」↓ 说明**那时是正确的**。
      *     · ⇒ **是本轮之前的某次 `red_check` 跑完后 restore 没把这一行还原**，
      *       而 `red_check` 的 `dom_lvl_prop` 锚点（写的是 `? LZ2_LVL_TYPE0 :`）
@@ -64,7 +64,7 @@ lz2_lvl lz2_dom_lvl(lz2_lvl level_of_domain) {
      *
      *  **2026-11-14 14:24：这个修复被**并发进程**回退过一次**
      *
-     *   `[实测]` 我 13:38 修好（`LZ2_LVL_TYPE0`），14:23 它又变回 `LZ2_LVL_PROP`。
+     *   实测 我 13:38 修好（`LZ2_LVL_TYPE0`），14:23 它又变回 `LZ2_LVL_PROP`。
      *   同批被改的还有 `argcheck.c` / `conv.c`（mtime 全是 14:23:5x），
      *   而 `build/_revert_backup/` 与 `build/_ir2_revert_backup/` 里躺着
      *   **v1 内核**的 `convert.c` / `kernel.c` ⇒ 判明是别的进程在做"回退到 v1"。
@@ -173,7 +173,7 @@ lz2_err lz2_level_of_pi_of_types(const lz2_arena *a,
  *  CIC-C2 工包 2：类型项本身是 `Var` 时，**层级**怎么定
  * ======================================================================
  *
- * ## 缺口（`[实测，work/cic_c2/probe_step4.c]`）
+ * ## 缺口（实测 ）
  *
  *   `Acc` 签名第 2 层：域 `x : A`，`A = Var 1`（链内视角，第 1 层绑定）
  *
@@ -201,12 +201,12 @@ lz2_err lz2_level_of_pi_of_types(const lz2_arena *a,
  *         j < i   ⇒ 继续（层号**严格下降**）
  *         j >= i  ⇒ **向上 / 自指 / 环** ⇒ 不是良基链 ⇒ STUCK（不猜）
  *
- *   ⇒ "严格下降"保证终止，`seen[]` 保证每层最多处理一次 ⇒ 总量 ≤ sp，
+ *   ⇒ "严格下降"保证终止，`seen` 保证每层最多处理一次 ⇒ 总量 ≤ sp，
  *     且**不丢分支**（取 max —— 与 Π-2 的 `max(dom_lvl, w)` 同一偏序，
  *     多取不会更窄）。
  *
  *    这与朴素递归**不同**：朴素递归在退化 Θ 上会**无限上升**
- *     （`[实测，work/cic_c2/probe_kn.c]` 的形态 A 夹具：
+ *     （实测 的形态 A 夹具：
  *      Θ[1] = Var 2、Θ[2] = Var 3、Θ[3] = Var 4 …）。
  *     朴素版要跑到 `LZ2_MAX_STRUCT_DEPTH` 才停（那是个**假** STUCK）；
  *     本规则在**第一次** `j >= i` 时就如实说 STUCK。
@@ -219,7 +219,7 @@ lz2_err lz2_level_of_pi_of_types(const lz2_arena *a,
  *
  *       `scratch == NULL` 或 `n_scratch < 2 * lz2_theta_depth(th)` ⇒ `LZ_E_ARENA_FULL`
  *
- *   （如实报资源错，**不**静默截断 —— 截断会让 `seen[]` 的记账说谎。）
+ *   （如实报资源错，**不**静默截断 —— 截断会让 `seen` 的记账说谎。）
  *
  * ## 边界
  *
@@ -271,14 +271,14 @@ lz2_err lz2_level_of_pi_of_var_layer(lz2_arena *a, const lz2_theta *th,
                     /* `is_var` 说是 Var 却取不出下标 ⇒ 内核不变量坏（X-19） */
                     return LZ_E_INTERNAL;
                 }
-                /*  **修：`j >= cur` 是过强的守卫**（2026-11-09）
+                /*  **修：`j >= cur` 是过强的守卫**（）
                  *
                  * 修前：`if (j >= cur || j >= sp) return LZ_E_STUCK;`
                  *
                  * ## 为什么 `j >= cur` 是多余的
                  *
-                 *   本函数用 **BFS + `seen[]`**：
-                 *       每层最多入队一次 ⇒ 最多 `sp` 步 ⇒ **终止性已由 `seen[]` 保证**
+                 *   本函数用 **BFS + `seen`**：
+                 *       每层最多入队一次 ⇒ 最多 `sp` 步 ⇒ **终止性已由 `seen` 保证**
                  *   ⇒ `j >= cur` 不提供终止性
                  *   ⇒ 它只带来一个效果：**拒绝所有"指向更外层"的边**
                  *
@@ -289,12 +289,12 @@ lz2_err lz2_level_of_pi_of_var_layer(lz2_arena *a, const lz2_theta *th,
                  *       j < i   ⇒ 指向**更内层**
                  *       j > i   ⇒ 指向**更外层**   ← **这条被误拒**
                  *   而 `x : A` 里的 `A` 恰好指向**更外层**（`A` 比 `x` 早绑定）。
-                 *   `[实测]` 这导致 `Acc` 的依赖索引**一律** `INC/cut=LEVEL`。
+                 *   实测 这导致 `Acc` 的依赖索引**一律** `INC/cut=LEVEL`。
                  *
                  * ## 注释里那个反例为什么不适用
                  *
                  *   原注释说"朴素递归在退化 Θ 上会无限上升（Θ[1]=Var2、Θ[2]=Var3…）"。
-                 *   那是 **DFS 递归（无 `seen[]`）** 的形态 —— 而本实现是 **BFS + `seen[]`**
+                 *   那是 **DFS 递归（无 `seen`）** 的形态 —— 而本实现是 **BFS + `seen`**
                  *   ⇒ 每层只处理一次 ⇒ **不会无限上升**。
                  *
                  * ## 现在的判据
@@ -315,7 +315,7 @@ lz2_err lz2_level_of_pi_of_var_layer(lz2_arena *a, const lz2_theta *th,
                  * `Var` 链回指到**已访问**的层 ⇒ 引用**成环**。
                  * ⇒ 用 `BAD_DEBRUIJN`（"引用成环"）而不是 `STUCK`（"判不出来"）：
                  *   两者是**不同的失败原因**，混用会让判据不可分
-                 *   （[实测] 混用时"删掉本行"与"正常报错"都返回 STUCK ⇒ 测试无法区分）。
+                 *   （实测 混用时"删掉本行"与"正常报错"都返回 STUCK ⇒ 测试无法区分）。
                  *
                  * ## ② 表示层：`queue` 容量 ⇒ `LZ_E_STUCK`
                  *
@@ -326,7 +326,7 @@ lz2_err lz2_level_of_pi_of_var_layer(lz2_arena *a, const lz2_theta *th,
                  * ```
                  * ⇒ 若 ① 被删/改坏（或 `seen` 记账损坏）⇒ `tail` 无限增长
                  *   ⇒ `queue[tail]` **越界写进 `seen` 区** ⇒ **缓冲区溢出（UB）**
-                 *   ⇒ `[实测]` 删掉 ① 后确实越界，而 `run_all_c` **事后仍全绿**
+                 *   ⇒ 实测 删掉 ① 后确实越界，而 `run_all_c` **事后仍全绿**
                  *     ⇒ 现有测试**看不见**这个溢出。
                  *
                  * ⇒ 所以 `tail >= sp` 是**独立的兜底**，不依赖 ① 的记账。

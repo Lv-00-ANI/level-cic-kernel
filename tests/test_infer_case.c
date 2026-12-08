@@ -155,7 +155,7 @@ static uint32_t theta_reset(lz2_theta *th, const lz2_term *types, uint32_t n) {
 /* ------------------------------------------------------------------ */
 /* 世界 A：`Nat`（AUTO 档：零参数、零索引、一个构造子）                */
 /* ------------------------------------------------------------------ */
-/*     Ind(params=[], indices=[], ctors=[ Pi(z : Prop). Sort 1 ])
+/*     Ind(params=, indices=, ctors=[ Pi(z : Prop). Sort 1 ])
  *       ⇒ 签名链 1 层，域 `Prop`，体 `Sort 1`（`test_infer_cic.c` 的同一份夹具）
  *
  * ## 元素层：Θ = [P : Prop, n : Nat]
@@ -307,7 +307,7 @@ int main(void) {
 
         /*  **三个句柄必须预先取好**：`lz2_letin(g_a, srt(1u), vvar(0u), vvar(0u))`
          *   的两个 `vvar(0u)` 在**同一次**函数调用里 ⇒ 参数求值顺序**未指定**
-         *   ⇒ `[实测]` gcc 下 `bod` 字段可能是**另一个** `Var 0` 节点的句柄。
+         *   ⇒ 实测 gcc 下 `bod` 字段可能是**另一个** `Var 0` 节点的句柄。
          *   语义上无害（同一个索引），但断言 `ty == vvar(0)` 就成了"比句柄"，
          *   而句柄每次 `vvar()` 都不同 ⇒ **假红**。⇒ 预取 + 按索引判（L-4）。 */
         base[0] = srt(1u);                      /* T : Type 0 */
@@ -403,7 +403,7 @@ int main(void) {
         /*  **实测推翻了这个用例的预期，登记在这里（P-65：明说）**
          *
          *   预期是"`P : Prop` 而 `ty = Type 0` ⇒ `check` 不等 ⇒ 拒绝"。
-         *   `[实测]` **它给出 YES**，根因**不在** `inf_letin`：
+         *   实测 **它给出 YES**，根因**不在** `inf_letin`：
          *
          *     `lz2_check(P : Type 0)` 单独调用（Θ = [P : Prop]，独立探针
          *     `build/_ck2.c`）也给出 **YES**。逐步拆开：
@@ -425,7 +425,7 @@ int main(void) {
          */
         /* 实测：lz2_check(P : Type 0) 单独调用 = YES（与 conv_core 直接探针不一致，
          * 登记在 TODO-B8-5）。本格只钉一条真的：LetIn 的裁决**不是** YES。 */
-        /*  **RPIA-03（2026-11）**：断言从 `is_no` 改为 `is_inc`。
+        /*  **RPIA-03（）**：断言从 `is_no` 改为 `is_inc`。
          *
          * ## 为什么改（这不是"把红线改绿"）
          *
@@ -448,7 +448,7 @@ int main(void) {
          *   （`Sort 0` vs `Sort 1`）——那就是"确实不等"。
          *   但 `inf_letin` 的第②步**没有能力**区分"结构不等"与"推不出"，
          *   因为 `lz2_check` 把两种情形都压成同一个 `lz2_v_no()`
-         *   （`err=0 / cut=0 / has_err=0`，`[实测]`）。
+         *   （`err=0 / cut=0 / has_err=0`，实测 ）。
          *   ⇒ 在**无法区分**的前提下，报 `INC`（判不了）是**保守且正确**的；
          *     报 `NO` 会在"推不出"的真情形上下错结论
          *     （`rt-42-0062` / `rt-42-0173` 就是那两个真情形）。
@@ -624,19 +624,19 @@ int main(void) {
     /* ## 为什么这一组以前是 0 条（两件事，都已修）
      *
      * ① **夹具错**：我曾把 `Ind` 当成"声明节点、不能当类型用" ⇒ 判"构造不出"。
-     *    那是**错的** —— `[实测, work/cic_b9/probe_ind4.c]`：
+     *    那是**错的** —— 实测 ：
      *        infer(Ind)             => YES **Pi**     ← `Ind` 是**类型构造器**
      *        infer(App(Ind, Sort0)) => YES **Sort**   ← 应用后是类型表达式
      *    ⇒ `case3` 的夹具（下面 S-1..S-5）就是照这条写的。
      *
-     * ② **实现 bug**（`[实测]`）：`inf_case_target` 用 `n_a` 去遍历 `indices_k`，
+     * ② **实现 bug**（实测 ）：`inf_case_target` 用 `n_a` 去遍历 `indices_k`，
      *    而那张表的长度是 `n_indices` ⇒ 只要 `n_params > 0` 就**越界 BAD_REF**
      *    ⇒ S6 **从未**成功过 ⇒ S7 也从未被跑到。
      *    修法：按 `n_indices` 遍历 + 参数位置填新 `Var`。
      *
      * ## 本组的世界（**最小可贯通形态**）
      *
-     *     Ind(params=[Type0], indices=[])      ← AUTO 档：形状规则短路
+     *     Ind(params=[Type0], indices=)      ← AUTO 档：形状规则短路
      *     ctor : Pi(A : Type 0). App(Const900, A)     1 层绑定、1 个位置
      *     Z    = App(Ind, Sort0)                       一个**类型**
      *     Θ    = [u : Z]（`u` 是 `App(Ind,Sort0)` 的居民）
@@ -713,11 +713,11 @@ int main(void) {
     }
     {
         /* ================================================================
-         * **S-12 / S-13  D3 的入口（2026-11-14 补）**
+         * **S-12 / S-13  D3 的入口（补）**
          *
          * ## 为什么必须补这一格（对抗性审核 7 的 M3 实验）
          *
-         *   `[实测]` 审核者把 `inf_case_branch` 的 ②（可达性）改成
+         *   实测 审核者把 `inf_case_branch` 的 ②（可达性）改成
          *   `v = lz2_v_no();`（恒不可达）⇒ **Case 的每个分支都走"不可达 ⇒
          *   豁免体检查"** ⇒ **分支体类型从不检查** ⇒ 而 `run_all_c` **仍然 42/42**。
          *
@@ -825,7 +825,7 @@ int main(void) {
  *
  * ## B9-0   B8 的判断**错了**，parent 是对的：`Ind` **能**当类型构造器用
  *
- *   `[实测, work/cic_b9/probe_ind4.c]`（可复跑）：
+ *   实测 （可复跑）：
  *
  *       Ind(params=[Sort1], ctor = Pi(Sort1). App(Sort1, Var0))
  *         infer(Ind)             => **YES Pi**    ←  `Ind` 的类型是完整 Π 链
@@ -842,14 +842,14 @@ int main(void) {
  *   `inf_case_target` 用 `n_a`（= 参数 + 索引）遍历 `indices_k`，而那张表是
  *   `lz2_construct_indices` 的交付物、长度是 **`n_indices`**。
  *   ⇒ 只要 `n_params > 0` 就**越界 BAD_REF** ⇒ **S6 从未成功过** ⇒ S7 从未被跑到。
- *   `[实测]` 修前 `probe_b9_case3.c`（AUTO 档 `n_a = 1, n_indices = 0`）：
+ *   实测 修前 `probe_b9_case3.c`（AUTO 档 `n_a = 1, n_indices = 0`）：
  *     `S6 e=BAD_REF` ⇒ 整条 Case 恒 STUCK。
  *   修法：按 `n_indices` 遍历 + 参数位置填新 `Var`（与 S5 同一个占位理由）。
  *   ⇒ 组 S 的 10 条断言就是这次修复的判据。
  *
  * ## B9-2   D5（不可达分支）**仍然做不到** —— 这次是**实现层**的原因
  *
- *   `[实测, work/cic_b9/probe_b9_d5.c]`（`n_indices = 1`，两个同形构造子，
+ *   实测 （`n_indices = 1`，两个同形构造子，
  *   motive 用 3 层 —— 见 B9-3）：
  *
  *       S2 conv(域₀, s_ty)             => kind=1 YES
@@ -872,7 +872,7 @@ int main(void) {
  *
  *   `inf_case` 的 S3 剥 `n_indices + 1` 层，而 `inf_pi_at(k)` 要求"第 k 层
  *   还是 `Pi`" ⇒ `motive` 的类型至少 `n_indices + 2` 层 `Pi`。
- *   `[实测]` `n_indices = 1`：
+ *   实测 `n_indices = 1`：
  *     `λ(w:Z). λ(y:Prop). Prop`（2 层）              ⇒ S3 **BAD_REF**
  *     `λ(w:Z). λ(y:Prop). λ(z:Prop). Prop`（3 层）   ⇒ S3 **OK**
  *   ⇒ 组 S 用 `n_indices = 0` 的形态（S3 只剥 1 层），不受此约束。

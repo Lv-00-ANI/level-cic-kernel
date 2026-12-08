@@ -71,7 +71,7 @@ int main(void)
     e = lz2_const(&g_a, 900u, &vc);
     ck(e == LZ_OK, "\u5e38\u91cf Const(900)");
 
-    /* Ind(params=[], indices=[], ctors=[Const900]) —— Bool 形态 */
+    /* Ind(params=, indices=, ctors=[Const900]) —— Bool 形态 */
     empty[0] = LZ2_TERM_NONE;
     cb[0] = vc;
     e = lz2_ind_indexed(&g_a, tbl(empty, 0u), tbl(empty, 0u), tbl(cb, 1u), &g_bind);

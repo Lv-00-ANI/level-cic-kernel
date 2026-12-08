@@ -30,10 +30,10 @@
  *   不能与 `test_term.c` 同 TU。
  *   ⇒ 本文件**逐字复制**了那个渲染器的当前实现（见下），并明说它是副本。
  *   ⇒ 判红之后要回到原件改成 snprintf —— 两者必须同步。
- *     由 `python work/mem01/x79_red.py` 做"抽取 + 比对"（每次跑都从原件抽）。
+ *     由 `python 探针 做"抽取 + 比对"（每次跑都从原件抽）。
  *
  * ⇒ 但作为**单元测试**，本文件用副本（这样 run_all_c.py 能独立跑它）。
- *   ⇒ 副本与原件的一致性由 `work/mem01/x79_red.py` 守（它每次从原件抽）。
+ *   ⇒ 副本与原件的一致性由 探针 守（它每次从原件抽）。
  */
 #include <stdio.h>
 #include <string.h>
@@ -53,7 +53,7 @@ static void bad(const char *w, const char *d) {
 /* 被测渲染器的**逐字副本**                                            */
 /* ------------------------------------------------------------------ */
 /*  与 `tests/kernel2/conformance_main.c` 的 `term_str_static` 同步维护。
- *   一致性由 `work/mem01/x79_red.py` 的"抽取 + 编译 + 比对长度"守住。 */
+ *   一致性由 探针 的"抽取 + 编译 + 比对长度"守住。 */
 
 #define TERM_STR_SLOT 512u
 #define TERM_STR_SLOTS 16u

@@ -188,7 +188,7 @@ static int same(const lz2_arena *a, lz2_term x, lz2_term y) {
  *
  * `Nat` 用**真**归纳（零参数、一个构造子），签名的体是 `Sort 1`（= `Type 0`）：
  *
- *     Ind(params=[], indices=[], ctors=[ Pi(z : Prop). Sort 1 ])
+ *     Ind(params=, indices=, ctors=[ Pi(z : Prop). Sort 1 ])
  *     ⇒ 签名链：1 层绑定，域类型是 `Prop`，体是 `Sort 1`
  *     ⇒ 期望 `infer(Ind) = Sort (lz2t_expect_pi(0, 1))`
  *        （签名链的层级 = max(dom_lvl(Prop)=1, w=0) = 1 ⇒ `Sort 1` = `Type 0`）
@@ -242,7 +242,7 @@ static lz2_err build_world(lz2_arena *a, world *w) {
      *   ⇒ `nil` 必须是 2 层（`A` + `i`），返回类型是 `Vec A i`（i = Var0）。
      *
      *   第一版把 `nil` 写成 1 层（`Pi(A). Vec A 0`，`0` 是字面量），
-     *   `[实测]` `inf_ind_sort` 报 R1（`n_binds(1) < n_sig(2)`）—— **那是正确的**：
+     *   实测 `inf_ind_sort` 报 R1（`n_binds(1) < n_sig(2)`）—— **那是正确的**：
      *   一个只提供 1 个位置的签名，配一个"声明了 2 个位置"的 `Ind`，是自相矛盾的。
      *   这也正是 B1-R2 要求"体是应用串、位置数 = m+n"的实质。 */
     {
@@ -257,7 +257,7 @@ static lz2_err build_world(lz2_arena *a, world *w) {
         vec_a = ap(a, w->vconst, vvar(a, 3u));
         ret = ap(a, vec_a, s_n);
         dom_xs = ap(a, vec_a, vvar(a, 2u));
-        /*  **修（2026-11-09）**：`x : A` 的这一层域必须是 **`Var 1`**，不是 `Var 2`。
+        /*  **修（）**：`x : A` 的这一层域必须是 **`Var 1`**，不是 `Var 2`。
          *
          * ## 依据（`Pi(dom, cod)` 的视角约定）
          *
@@ -271,7 +271,7 @@ static lz2_err build_world(lz2_arena *a, world *w) {
          *        `Var 1` = `A`
          *   ⇒ `x : A` 应写 **`Var 1`**。
          *
-         * ## `[实测]`（`probe_dx`）
+         * ## 实测 （`probe_dx`）
          *
          *     x : Var 2（修前）=> INC cut=UNKNOWN  err=18（BAD_DEBRUIJN，**越界**）
          *     x : Var 1（修后）=> INC cut=LOOKUP   err=17（**走到 Const 查表**）
@@ -346,7 +346,7 @@ int main(void) {
          *   A-1  它**不炸、不假 YES**（要么 YES，要么具名 INC）
          *   A-2..A-5 用**非依赖**的 `Nat`（组 B）验"形状 = 2 层 Pi"那条规则 */
         lz2_verdict v = infer_t(a, th, w.vec, &ty);
-        /*  **修（2026-11-09）**：修前只接受 `CUT_LEVEL`。
+        /*  **修（）**：修前只接受 `CUT_LEVEL`。
          *
          *   修前 `inf_walk_sig` push 的是 `Pi` 节点（**不是类型**），且在
          *   `step` **之前** ⇒ `infer(ty)` 在 y+1 层视角下解释 y 层视角的 `ty`
@@ -378,7 +378,7 @@ int main(void) {
          *
          *   ③ 定位到**夹具**：`dom_x` 写的是 `Var 2`，而 `Pi(dom, cod)` 的约定是
          *      "`dom` 在**进入之前**的视角" ⇒ 层 2 域在 `Θ` 深度 2 下解释
-         *      ⇒ `x : A` 应写 **`Var 1`**（`[实测]` `probe_dx`）
+         *      ⇒ `x : A` 应写 **`Var 1`**（实测 `probe_dx`）
          *
          *   ④ 修夹具后：**`cut=LOOKUP, err=17`**（本行现在的实测值）
          *      —— 这是**正确的终点**：`Vec` 用 `Const(701)` 当头部，
@@ -411,7 +411,7 @@ int main(void) {
             lz2_term body = LZ2_TERM_NONE;
             uint32_t n = pi_doms(a, ty, doms, &body);
             ck(n == 0u, "A-8 ★ 0 层 Pi（`params`/`indices` 都空 ⇒ 不搭任何 Π）");
-            /*  **R413（D1）**：本值随 Π 公式一起移动了（1 → **2**），
+            /*  本值随 Π 公式一起移动了（1 → **2**），
              * 因为 `inf_ind_step`（`infer.c:1395`）调的就是**同一个** `level_of_pi`。
              * Π 公式已由 Lean 4 的 `imax` 验证；**Ind 自身的层级规则仍没有独立 oracle** ——
              * 本条记录的是"修正 Π 之后的实测值"，不是"已被证明正确的值"。 */
@@ -573,7 +573,7 @@ int main(void) {
     /* ================================================================== */
     {
         /* 形态 A 的 AUTO 归纳（今天 `Ind.ctors` 的**普遍**形态）：
-         *     Ind(params=[], indices=[], ctors=[Sort 1])
+         *     Ind(params=, indices=, ctors=[Sort 1])
          * ⇒ 签名完全平 ⇒ 不提供宇宙信息 ⇒ 本实现给 `Sort 0`（Prop）。
          *
          *  这是 H-B3-3 的**代价**：它可能比真实宇宙**窄**（方向安全）。
@@ -688,7 +688,7 @@ int main(void) {
         v = infer_t(a, th, cs, &ty);
         /*  **CIC-B8 之后这条断言仍然成立，但它钉的已经不是"未实现"**：
          *   本夹具的 `motive = Sort 0` —— `Sort` 不是 `λ`，`whnf` 之后不是
-         *   `Π` ⇒ `inf_case` 的 ② 明确拒绝。`[实测]` kind 仍是 INC
+         *   `Π` ⇒ `inf_case` 的 ② 明确拒绝。实测 kind 仍是 INC
          *   （`lz2_v_err` 把每个 err 都映射成 INC），err 具名为 **STUCK**。
          * ⇒ 断言没变，**理由换了**。组名与 I-2b 把这件事写死，
          *   否则下一个人会以为 Case 还没做。 */
@@ -734,7 +734,7 @@ int main(void) {
         /*  这三个 `srt()` 调用**必须落到不同的实参**：写成
          *   `lz2_letin(a, srt(a,0u), srt(a,0u), srt(a,0u), &li)` 会踩**未指明的
          *   求值顺序**（三个 `srt` 同序分配、哪个句柄进哪个字段由编译器定）——
-         *   `[实测]` 在 gcc 上得到 `ty = Sort 0`（= Prop 不是类型）⇒ STUCK。
+         *   实测 在 gcc 上得到 `ty = Sort 0`（= Prop 不是类型）⇒ STUCK。
          *   ⇒ 先取句柄、再调用（这是本文件组 I 唯一需要小心的夹具细节）。
          *   同时 `ty` 用 `Sort 1`（= `Type 0`）而不是 `Sort 0`，理由见上。 */
         ck_err(lz2_letin(a, srt(a, 1u), srt(a, 0u), srt(a, 0u), &li), LZ_OK,

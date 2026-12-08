@@ -108,10 +108,10 @@ typedef uint32_t lz2_handle;
  * at most `LZ2_OBJ_MAX_CAP` slots. `lz2_obj_pool_init` refuses a larger `cap` with
  * `LZ_E_BAD_REF` -- pre-R264 it accepted it and **silently truncated** the index, which
  * made two live objects share a handle and let a stale `unref` kill the wrong one. */
-/*  **R739**：上限**派生自** `obj_limits.h`（旧写是硬编码 `0xFFFFFu`）。
+/*  上限**派生自** `obj_limits.h`（若硬编码 `0xFFFFFu`）。
  * 同一个上限曾在四处各写一遍（本行 / 句柄的下标掩码 / 世代位移 / 退役阈值），
  * 而四者必须一致却没有任何检查。 */
-/* LZ2_OBJ_MAX_CAP **现由 `obj_limits.h` 提供**（旧写是本行的硬编码 `0xFFFFFu`）。
+/* LZ2_OBJ_MAX_CAP **现由 `obj_limits.h` 提供**（若本行的硬编码 `0xFFFFFu`）。
  * 同一个上限曾在四处各写一遍（本行 / 句柄的下标掩码 / 世代位移 / 退役阈值），
  * 而四者必须一致却没有任何东西检查它们 ⇒ 现在只有一个来源。 */
 _Static_assert(LZ2_OBJ_MAX_CAP > 0u, "cap must be positive");
@@ -204,7 +204,7 @@ lz2_obj_pool *lz2_obj_pool_placement_new(void *buf);
  *     具体错误（见实现：`LZ_E_INTERNAL` 表示参数错，`LZ_E_ARENA_FULL` 表示不够）。
  *
  * `buf` 必须 8 字节对齐（`alignof(max_align_t)` 的下界，够放 `uint32_t` 组）。 */
-/*  **R401（的缺陷 2，裁定为文档）**：**复用控制块时，槽缓冲必须是同一块**。
+/*  **复用控制块时，槽缓冲必须是同一块**。
  *
  * 反 ABA 的世代号存在**槽条目**里，而槽缓冲属于调用者。`pool_init` 复用时保留 `used`
  * （让新对象拿新句柄）。若换一块**全新**的缓冲，那些槽里的世代号也跟着归零
@@ -238,7 +238,7 @@ uint32_t lz2_obj_count(const lz2_obj_pool *p);
 
 /* 创建一个对象。
  *
- *   `type_id`  < LZ2_OBJ_TYPE_MIN      ⇒ `LZ_E_OBJ_WRONG_LAYER`（K-7.5 的判据；R620 更正：旧写 `LZ_E_BAD_REF`，
+ *   `type_id`  < LZ2_OBJ_TYPE_MIN      ⇒ `LZ_E_OBJ_WRONG_LAYER`（K-7.5 的判据；R620 更正：若`LZ_E_BAD_REF`，
  *                                        而 obj.c 返回 WRONG_LAYER 且 test_obj.c 如此断言 —— 代码与测试是对的，是这条注释陈旧）
  *   `info_mask & ~LZ2_OBJ_INFO_ALL` 非 0 ⇒ `LZ_E_BAD_REF`（K-7.2 封闭性）
  *   池满                            ⇒ `LZ_E_ARENA_FULL`
@@ -400,7 +400,7 @@ lz2_err lz2_obj_resolve_const(const lz2_obj_pool *p, uint32_t const_id,
  *
  * 一个前端装载 N 条声明，第 k 条坏了 ⇒ 前 k-1 条**已在池里**。而 `unref` 回滚
  * **不退容量**（S-24：`used` 只增）⇒ "装载→报错→修→重装" 这个最普通的前端循环
- * 会把池**永久耗尽**。`[实测，审核]` cap=6，三轮（2 成 + 1 败 + 回滚）后
+ * 会把池**永久耗尽**。实测 cap=6，三轮（2 成 + 1 败 + 回滚）后
  * `live = 0`，第五次的**第一条** `declare` 就是 `ARENA_FULL`。
  *
  * 而 `lz2_obj_count` 回答的是**活对象数**，不是"还能放多少" ⇒ `count()==0` 可以与
@@ -429,7 +429,7 @@ lz2_err lz2_obj_declare_check(const lz2_arena *a, const lz2_obj_pool *p,
  *                           不是"强制删"：前端若额外 `ref` 过，它只减一个引用。
  *   next(p, from, &h)    ⇒ 按句柄升序的下一个活对象；`from = LZ2_HANDLE_NONE` 从头开始；
  *                          尾部 ⇒ `LZ_E_OBJ_NOT_FOUND`。 */
-/*  **R402（的第 6 项）**：**这几个 `const` 读取会隐式写索引**。
+/*  **这几个 `const` 读取会隐式写索引**。
  *
  * cid 索引是**懒建**的：`find_cid_c` 在未命中时会把条目回填进索引。
  * 因此 `p` 是 `const` 并**不**意味着调用不改内存：两个线程并发调
@@ -439,7 +439,7 @@ lz2_err lz2_obj_find(const lz2_obj_pool *p, uint32_t const_id, lz2_handle *out);
 lz2_err lz2_obj_undeclare(lz2_obj_pool *p, uint32_t const_id);
 lz2_err lz2_obj_next(const lz2_obj_pool *p, lz2_handle from, lz2_handle *out);
 
-/*  **R252**：还能放多少个。有 free-list 之后 used == cap 不再等于满：
+/*  还能放多少个。有 free-list 之后 used == cap 不再等于满：
  * room = (cap - used) + 回收槽数。declare_check 按它判定。 */
 /*  **OBJ-RECYCLE**：容量**可回收**，句柄**带世代**。
  *
@@ -636,18 +636,18 @@ lz2_err lz2_obj_locate(const lz2_arena *a, const lz2_obj_pool *p, lz2_term name,
  *  `LZ2_OBJ_TYPE_MIN` 仍然是**层下界**（K-7.5）；三个保留值都 `>= MIN` ⇒ 都合法。 */
 /* `locate` 的“小到可以相信 `struct_eq`”的节点上界。
  * 遵据 `struct_eq` 的步数预算（`cap * 8`，cap = 2048 ⇒ 16384），8192 留 2× 余量。 */
-/*  **R190**：上限从 8192 降到 **1024**。
+/*  上限从 8192 降到 **1024**。
  * `` 旧值是假命题：`struct_eq` 不只在**步数**预算
  * （`cap*8 = 16384`）耗尽时返 0，它在**表压不进 2048 槽栈**时也返 0。
  * ⇒ 可信区上界必须**同时低于** 2048（槽栈）与 16384（步数）。
  * 1024 留 2× 余量，且 `node_count_bounded` 现在**递归计表元素**
  * ⇒ 两侧都 ≤ 1024 时，`struct_eq` 的步数与槽数都不可能超限。 */
-/*  **R709（D1）**：这个常量必须**从 `struct_eq` 的槽容量派生**。
+/*  这个常量必须**从 `struct_eq` 的槽容量派生**。
  *
- * 旧写是硬编码 `1024u`，理由写着"两侧都 ≤ 1024 节点 ⇒ `struct_eq` 不可能耗尽预算"。
+ * 若硬编码 `1024u`，理由写着"两侧都 ≤ 1024 节点 ⇒ `struct_eq` 不可能耗尽预算"。
  * **那个理由是假的**：`struct_eq` 的待定对栈是 `LZ2_MAX_TERM_STR_CAP`（= 2×`LZ2_MAX_STRUCT_DEPTH`）。
  *
- * `[实测，，cap=16]两条独立构造、结构相等、共同名字：
+ * 实测 两条独立构造、结构相等、共同名字：
  *
  *     depth=255（size=511） ⇒ `struct_eq`=1 ⇒ `locate` 报冲突 ⇒ `set_name`=66（拒绝，**正确**）
  *     depth=256（size=513） ⇒ `struct_eq`=0（**槽栈耗尽**）⇒ `locate` 当成不同 ⇒ `set_name`=**0**（**重名被静默接受**）
@@ -790,7 +790,7 @@ typedef struct lz2_kind_row_341 {   /* §3.4.1 的五列 */
     lz2_kind_trust     trust;
 } lz2_kind_row_341;
 
-/*  **R347（U-4 / OM-18）**：列名与语义按 §16.4 重建。映射在 `OBJ-V2` §15.7.1：
+/*  列名与语义按 §16.4 重建。映射在 `OBJ-V2` §15.7.1：
  *   `sig_change  := sig_visible`（mod 非 none 时归 0）
  *   `body_change := prop` —— **直接就是那个三值**，不是再派生一个 int。
  * 旧版把它写成 `{has_body, sig_visible}` ⇒ 不是 OM-18 的行。`has_body` 仍在**记录**里
@@ -800,7 +800,7 @@ typedef struct lz2_kind_row_sig {
     lz2_kind_prop body_change;
 } lz2_kind_row_sig;
 
-/*  **R347（U-4 / OM-18）**：`§8.2.2` 的三列。映射（§15.7.1）：
+/*  `§8.2.2` 的三列。映射（§15.7.1）：
  *   `trusted_base := (trust == LZ2_TRUST_EVIDENCE)`   —— OM-18 逐字给出
  *   `assume_like  := (trust == LZ2_TRUST_NONE)`       —— 两值枚举的另一半
  *   `opaque_like  := (down != LZ2_DOWN_YES)`          —— 不向内核/所有人下沉 ⇒ 对观察者像 opaque */
@@ -883,7 +883,7 @@ lz2_err lz2_obj_invariant(const lz2_obj_pool *p);
  * 外部不可信（R2）：`lz2_obj_load` 对每一个字段取证（魔数/版本/计数/cid 唯一/term id 可译/装得下）。
  * **错误后池处于未定义状态** ⇒ 调用者应重新 `lz2_obj_pool_init`。
  *
- * ##  **R687（D1 剩余半）**：两条以前**没写**的语义
+ * ##  两条以前**没写**的语义
  *
  *   1  **`epoch` 是信息，不是闸门。** 流里的 `epoch` 是源 arena 声明时的世代；载入不要求它相等
  *      （否则一个被复用过的源 arena 产的流永远装不进新进程）。载入条目一律盖章
@@ -908,7 +908,7 @@ typedef struct lz2_obj_io {
     void *ctx;
 } lz2_obj_io;
 
-/*  **R337（U-9 / INV-OM-5 / OM-4.1a）**：对象表的**只读转储**。
+/*  对象表的**只读转储**。
  *
  * 存在的理由：`INV-OM-5` 要求"两个计数的差异可被报告"，而实现里只有**单对象查询**
  * （`lz2_obj_refcount` / `lz2_obj_handle_count`）—— 没有一个面能回答"整张表现在长什么样"。

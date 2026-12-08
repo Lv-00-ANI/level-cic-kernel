@@ -34,7 +34,7 @@
 #include "posjudge.h"   /* lz2_eta_contract -- eta contraction, Conv.lean:170-210 */
 
 /* ------------------------------------------------------------------ */
-/* 构造子分类：**"这个 tag 归约能停住吗"**（2026-11 正名）              */
+/* 构造子分类：**"这个 tag 归约能停住吗"**（正名）              */
 /* ------------------------------------------------------------------ */
 /* 修前这是一个 `static int conv_form_gated(uint8_t)` 的布尔函数 —— 而它回答的
  * 问题**不是**"是不是 gated"，而是"这个 tag 属于哪一类"。名字里只有布尔，
@@ -120,7 +120,7 @@ static lz2_verdict conv_entry(lz2_arena     *a,
                               lz2_fuel       fuel,
                               lz2_term       t,
                               lz2_term       u) {
-    /*  **R396（D-3）**：**CONV-REFL-INNER**。公开入口有
+    /*  **CONV-REFL-INNER**。公开入口有
      * "`t == u` 且预算非空 ⇒ YES"（CONV-REFL），**内层入口没有** —— 而 `infer` 的回调
      * 路径可以从内层进来 ⇒ "自己与自己比"还往下走，在 conv ↔ infer 互递归里反复重入
      * ⇒ 实测在一类不合式的 indexed `Case` 上 **0xC00000FD**。 */
@@ -135,7 +135,7 @@ static lz2_verdict conv_entry(lz2_arena     *a,
 }
 
 
-/*  **R314（P1 阶段 A）**：与 `conv_entry` 同守卫，但告诉 `conv_core_fuel`
+/*  与 `conv_entry` 同守卫，但告诉 `conv_core_fuel`
  * "两边已在 whnf"。**只用在两个子项确实已 normal 的地方**（目前只有 APP 分支）。 */
 static lz2_verdict conv_entry_norm(lz2_arena     *a,
                                    const lz2_env *env,
@@ -214,10 +214,10 @@ static lz2_verdict conv_table_pair(lz2_arena     *a,
         if (lz2_table_get(a, ty, k, &vy) != LZ_OK) {
             return lz2_v_inc(LZ2_CUT_UNKNOWN, 0u);
         }
-        /*  **R721（判定层的工作量计费）**：**每比一个元素扣一点燃料**。
+        /*  **每比一个元素扣一点燃料**。
          *
-         * 旧写对每个元素传同一个 `sub`（按值），而 `conv_field_pair` 的扣减不回流 ⇒
-         * `[实测，R720]` 比较两个 1000 元素的表，`fuel_left` **始终不变**：这条路径
+         * 若对每个元素传同一个 `sub`（按值），而 `conv_field_pair` 的扣减不回流 ⇒
+         * 实测 比较两个 1000 元素的表，`fuel_left` **始终不变**：这条路径
          * **一分燃料都不扣** ⇒ `fuel` 对它完全不构成约束。
          *
          * 现在从**共享预算**（`hooks->fuel`）扣，并把扣完的快照传给子比较 —— 否则子比较
@@ -323,7 +323,7 @@ static lz2_verdict conv_ctor_mixed(lz2_arena     *a,
     /* 走到这里：**恰好一侧**是 CASE/FIX，另一侧是规范形式
      * （SORT/VAR/CONST/PI/APP/IND/CONSTRUCT —— 它们都是 `LZ2_CONV_CANONICAL`）。
      *
-     * `[实测]` 修正：这是**与文件尾兜底出口一致**的 INC，不是 NO。
+     * 实测 修正：这是**与文件尾兜底出口一致**的 INC，不是 NO。
      *   第一版这里给 NO（"规范形式不可能归约"），而文件尾兜底对同一对项给 INC
      *   ⇒ `conv(Ind, Case)` 与 `conv(Case, Ind)` 又分道扬镳（16 对）。
      *   ⇒ 判据：**这条函数与兜底出口是同一个问题的两个入口**，
@@ -349,7 +349,7 @@ static int conv_eta(lz2_arena *a, lz2_term t, lz2_term *out) {
  * | `LETIN`    | ζ 总能走                                          |
  * | `CASE`     | ι + 可能因预算停住（`whnf.c` 的 ②）              |
  * | `FIX`      | 归约规则；`whnf` 上不动，但"不动"≠"不可归约"      |
- * | `LAM`      | R-eta **可能**把它变成别的东西（`[实测]` 修前    |
+ * | `LAM`      | R-eta **可能**把它变成别的东西（实测 修前    |
  * |            | `conv(Ind, lam) = INC` 而 `conv(lam, Ind) = NO`） |
  *
  * `IND` / `CONSTRUCT` **不**在这一类里：它们是**规范形式**（`whnf.c:313-315`
@@ -360,7 +360,7 @@ static int conv_eta(lz2_arena *a, lz2_term t, lz2_term *out) {
  *   （那 2 个 tag × 11 = 22 格仍然是 NO），只有 gated 的四种给 `INC`。
  *   ⇒ 修前后**只有**"本来就该 INC 的地方"变了，`NO` 的真值集没有变宽。 */
 static lz2_conv_class conv_class(uint8_t tag) {
-    /*  **R392（D-1）**：`LZ2_T_LAM` 不再属于 gated。
+    /*  `LZ2_T_LAM` 不再属于 gated。
      *
      * 本文件早就记着：2026-11-09 把 LAM 删掉时"121 格仍 0 对不对称、41/41 绿 ⇒ 今天它是冗余的"。
      * 但**冗余不等于无害**。可以审核用 256 格头部矩阵量化它：**
@@ -420,12 +420,12 @@ _Static_assert((int)LZ2_CONV_GATED + 1 == 2,
 
 /*  **CIC-B11："为什么 `LAM` 在这一组里"——诚实说明，别当成断言**
  *
- *   `[实测]` 2026-11-09：把 `LZ2_T_LAM` 从 `conv_class` 的 `LZ2_CONV_GATED` 组里**删掉**，
+ *   实测 2026-11-09：把 `LZ2_T_LAM` 从 `conv_class` 的 `LZ2_CONV_GATED` 组里**删掉**，
  *   121 格对称矩阵仍然 0 对不对称，`test_cic_conv_ctors.c` 仍然 41/41 绿。
  *   ⇒ **今天它是冗余的**：走到 `switch` 的 R-eta 分支时，`nt == LAM`
  *     或 `nu == LAM` 的那一侧已经在 `case LZ2_T_LAM` 里被单独处理；
- *     而 `conv(Ind, lam)` / `conv(lam, Ind)` 两条都落 `NO`（实测，见
- *     `work/cic_b11_lamind.c`），恰好同答案。
+ *     而 `conv(Ind, lam)` / `conv(lam, Ind)` 两条都落 `NO`（见
+ *     探针），恰好同答案。
  *
  *   ⇒ 那**为什么留着**：它表达的是"λ **可能**被 R-eta 改写成别的东西"
  *     这条**语义**事实（不是"今天的结果需要它"）。
@@ -452,7 +452,7 @@ _Static_assert((int)LZ2_CONV_GATED + 1 == 2,
  *   确实是 whnf；头部是 λ 时 App 会走 β **在 `whnf` 里**（⇒ `tw` 已经不是 App）。
  *   ⇒ 到达本函数时 `tw` 是 App ⇒ 它的头部不可能再是一个能 β 的 λ。
  *   同一条论证对 Π 不成立（Π 不是 redex），但 Π 也不需要：两个 Π 不同 ⇒ NO。
- *   → `[实测]` `conv(lam, App)` 的矩阵格是 NO/NO（对称），无需额外处理。
+ *   → 实测 `conv(lam, App)` 的矩阵格是 NO/NO（对称），无需额外处理。
  *
  *  `LAM` 为什么算"可能停住"：`conv(Ind, lam)` 走左 R-eta 会**收缩成功**
  *   进 `conv_entry(f, uw)`（⇒ INC），而 `conv(lam, Ind)` 的右 R-eta 收缩
@@ -476,7 +476,7 @@ static int conv_any_gated(uint8_t tag_t, uint8_t tag_u)
  * ? lz2_v_inc(LZ2_CUT_UNKNOWN, X) : lz2_v_no();`）⇒ 改一处漏四处。
  * 现在它只有一个实现，每个调用点都只是"传哪一侧的 witness 进来"。
  *
- *  **"5 处"这个界定曾经少算了 4 处**（2026-11 实测，第二轮）：同一语义还有
+ *  **"5 处"这个界定曾经少算了 4 处**（第二轮）：同一语义还有
  *   **if 块形态** ——
  *       `if (conv_any_gated(nt->tag, nu->tag)) { return lz2_v_inc(LZ2_CUT_UNKNOWN, X); }
  *        return lz2_v_no();`
@@ -499,7 +499,7 @@ static int conv_any_gated(uint8_t tag_t, uint8_t tag_u)
  *
  *  `at` 是 INC 的 witness，**NO 路径完全不用它** ⇒ 两侧都不 gated 时
  *   `at` 传什么都不影响返回值。 */
-/*  **R318（遗留的既有缺陷）**：`App` 的**头**可能是未归约的
+/*  `App` 的**头**可能是未归约的
  * `LETIN`/`CASE`；那时 ζ/ι 仍可能让两边相等 ⇒ "结构不等 ⇒ 确定不等"的推理**不成立**。
  *
  *  **R322 之后本段的前提已变**：ζ 现在是 whnf 的头部规则（就地代入，并用
@@ -520,7 +520,7 @@ static int app_head_gated(lz2_arena *a, lz2_term t) {
         }
         if (n->tag == (uint8_t)LZ2_T_LETIN) return 1;   /* zeta always applies: never a NO */
         if (n->tag == (uint8_t)LZ2_T_CASE) {
-            /*  **R325**：这里可以用**语法**判据窄化，不需要 whnf。
+            /*  这里可以用**语法**判据窄化，不需要 whnf。
              *
              * ι 要求 scrut 的头是**构造子**。若 scrut 的头是 `Var` 则永不可能变成构造子
              * （没有 δ 能展开一个 Var）⇒ 该 Case **永远 stuck** ⇒ 对一个规范头的比较是
@@ -580,7 +580,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
      *   **一步都没归约过、一次都没比过** ⇒ 什么都没判定。
      *   把"没判"说成"判了、结论是不等"就是 K-4.2 / K-4.5 明文禁止的方向。
      *
-     * `[实测]`（`work/cic_b11_probeD.c`，修前）：
+     * 实测 （探针，修前）：
      *
      *     conv(s0, s0)  同一句柄       fuel=0 ⇒ **NO**   ← 连自反性都破了
      *     conv(lam₁, lam₂)  结构相同   fuel=0 ⇒ **NO**
@@ -598,11 +598,11 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
     if (fuel.red == 0u) return lz2_v_inc(LZ2_CUT_FUEL, t);
 
     /* Conv.lean:150-151 -- let t' := whnf env (n+1) t; same for u. */
-    /*  **R314（P1 阶段 A）**：若两边已在 whnf，跳过这两次重验。
+    /*  若两边已在 whnf，跳过这两次重验。
      * whnf 的子部分仍在 whnf（`App f a` normal ⇒ `f`、`a` normal），所以在 APP 递归处
      * 这两次调用只是把**已经做过的工作再验一遍**。值不变，只少走路。 */
     {
-        /*  **R317（）**：`norm` 只在**两侧都不是 LETIN/CASE 头**时才能采信。
+        /*  `norm` 只在**两侧都不是 LETIN/CASE 头**时才能采信。
          *
          * 当年的依据（现在是**历史**）：`whnf` 剥完应用串后只处理 LAM/CONST 头，
          * `LETIN`/`CASE` 头直接 `break` ⇒ `whnf(App(LetIn…, x))` 原样返回 ⇒ "fn 已 normal"
@@ -626,7 +626,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
             tw = t;
             uw = u;
         } else {
-            /*  **R364（D-1）**：**两侧不能看到对方的展开**。
+            /*  **两侧不能看到对方的展开**。
              *
              * `Delta` 是可变的（R-δ-ONCE：展开过就记下，不再展开）。旧版把**同一份**
              * 传给两次 `whnf` ⇒ 一侧展开成 `Sort0`、另一侧停在 `Const c` ⇒ 结构不等 ⇒ **NO**。
@@ -655,7 +655,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
      *
      * ⇒ P1 不能由这条捷径开刀。真正的修法在**whnf 的层间复用**（每层重剥
      * 整条 spine 才是主要成本），那需要一个跨层的游标，属于另一层重构。 */
-    /*  **R315（P1 阶段 B）**：捷径只在**顶层**比较跑。
+    /*  捷径只在**顶层**比较跑。
      *
      * 对**不等**的深对，`struct_eq` 每一层都要走到最深处的差异 ⇒ 每层 O(剩余)，
      * 那是二次的另一半。层级上它几乎总是白走（对不等的对，结果都是"不等"）。
@@ -678,7 +678,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
      * 修前：`switch (nt->tag)` 只看 **t 一侧**。`u` 一侧若是 5 个新构造子，
      * **没有任何分支**把它认出来 ⇒ 落到文件尾的 `return lz2_v_no();`。
      *
-     * `[实测]`（`work/cic_b11_probeC.c`，修前）：
+     * 实测 （探针，修前）：
      *
      *     conv(Ind, Sort1)         = INC
      *     conv(Sort1, Ind)         = NO     ← 不对称
@@ -695,8 +695,8 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
      *
      * ## 为什么在 `switch` **之前**
      *
-     * `[实测]` 第一版把它放在 `switch` **之后**（`default` 与 η 分支之间），
-     *   `11×11` 穷举仍报 **32 对**不对称（`work/cic_b11_sym.c`）。
+     * 实测 第一版把它放在 `switch` **之后**（`default` 与 η 分支之间），
+     *   `11×11` 穷举仍报 **32 对**不对称（探针）。
      *   原因：`switch` 的 `CASE/FIX` 分支对 `nu` 是什么都已经给出答案
      *   ⇒ 走到那一段的代码永远到不了对称段。
      * ⇒ **"u 侧有分支"不等于"u 侧的分支会被走到"**：位置才是判据。
@@ -719,14 +719,14 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
         nt->tag != nu->tag) {
         /* ##  **2026-11 修（F-14-剩余）：本守卫**抢跑**了 R-η 左**
          *
-         * ### 修前的状态（不对称，`[实测]`）
+         * ### 修前的状态（不对称，实测 ）
          *
          *     conv(lamEta, Ind) = **INC**      conv(Ind, lamEta) = **NO**
          *     lamEta = λ(_:Type0).(const 9)(var 0)   ← η 可收缩成 const 9
          *
          * ### 根因（分层 trace 实证，不是推测）
          *
-         * `[实测]` 带调用行号的 trace：
+         * 实测 带调用行号的 trace：
          *
          *     ########## conv(lamEta, Ind) ##########
          *       [enter] d=0 t=4 u=6                       ← t=LAM, u=IND
@@ -753,13 +753,13 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
          *   ② `case LZ2_T_IND/CONSTRUCT` 的出口（`nt ∈ {IND, CONSTRUCT}`）
          *   ③ `case LZ2_T_LAM` / `case LZ2_T_APP` 的 R-η 左失败分支
          *
-         * `[实测]`：
+         * 实测 ：
          *   · 改 ②            ⇒ 不对称 4 对
          *   · 改 ② + ③        ⇒ 不对称 11 对（**放大**）
          *   · 改 ① + ② + ③    ⇒ **INC / INC**（**仍不对称**）
          *  ⇒ ⇒ **"把所有位置都加 gated"也是错的 —— 因为方向错了。**
          *
-         * ### 修法：让 ① **不再抢在 R-η 之前**（与 `case LZ2_T_LAM` 逐字同一步）
+         * 让 ① **不再抢在 R-η 之前**（与 `case LZ2_T_LAM` 逐字同一步）
          *
          *   `nt` 是 λ 且**真的能** η 收缩 ⇒ 先收缩，再比 `f` vs `uw`
          *   （**不是** `tw` vs `uw`；也**不加** `rpi_depth` —— R-η 不引入绑定）。
@@ -768,7 +768,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
          *
          *  收缩**失败**时不 return，落到下面的 `conv_any_gated`（与修前一致）；
          *   那时 `conv_any_gated(LAM, IND) = true ⇒ INC`，
-         *   而反方向对"不可收缩的 λ vs Ind"也是 **INC**（`[实测]` F1 家族 0 不对称）。
+         *   而反方向对"不可收缩的 λ vs Ind"也是 **INC**（实测 F1 家族 0 不对称）。
          *   ⇒ ⇒ **两种情形（可收缩 / 不可收缩）现在都与反向同答案。** */
         if (nt->tag == (uint8_t)LZ2_T_LAM) {
             lz2_term f = LZ2_TERM_NONE;
@@ -779,7 +779,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                                   f, uw);
             }
         }
-        /*  **R319（的缺陷 A）**：**这个早出口抢跑了 R318 的守卫**。
+        /*  **这个早出口抢跑了 R318 的守卫**。
          *
          * 审核实测：`conv(App(LetIn(S0,S0,lam.Ind), V0), Ind)` 返回 **NO**，而 ζ+β 后
          * 两边都是 `Ind` ⇒ 应 YES；**反方向**走到 R318 守卫给 INC ⇒ 12 个有序对**不对称**。
@@ -794,7 +794,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
 
     /*  **R-η（右）**：`u` 是 λ、`t` 不是（`Conv.lean:191-210`）。
      *
-     * ##  F-14（2026-11，第七轮审核）：这一段修前**完全不可达**
+     * ##  F-14（第七轮审核）：这一段修前**完全不可达**
      *
      * 旧位置在 `switch (nt->tag)` **之后**（原 L701-714），而
      *   · `case SORT` / `case VAR` / `case CONST` 在 `nu->tag != 自身` 时**提前 return**
@@ -802,9 +802,9 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
      * ⇒ 凡是「`t` 是规范形式、`u` 是 λ」的情形都在各自 case 里返回了
      * ⇒ ⇒ **走不到旧的那一段**（而 L695-699 的注释「已上移到 switch 之前」是**过期的**）。
      *
-     * `[实测]` 修前：`conv(lam, Var0) = YES` 而 `conv(Var0, lam) = 非 YES`（不对称）。
+     * 实测 修前：`conv(lam, Var0) = YES` 而 `conv(Var0, lam) = 非 YES`（不对称）。
      *
-     * ## 修法：移到 `switch` 之前（与上面 IND/CONSTRUCT 守卫同层）
+     * 移到 `switch` 之前（与上面 IND/CONSTRUCT 守卫同层）
      *
      *  **逐字照左版（`case LZ2_T_LAM` 的 R-η）镜像**：
      *   左版 `conv_eta(a, tw, &f)` + `conv_entry(… f, uw)` + `INC(…, uw)`
@@ -818,11 +818,11 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
         if (conv_eta(a, uw, &f)) {
             return conv_entry(a, env, delta, hooks, depth, rpi_depth, sub, tw, f);
         }
-        /*  **R439（的对称性候选）**：**右 R-η 失败后不能直接 NO**。
+        /*  **右 R-η 失败后不能直接 NO**。
          *
          * 下面 R318 的 `app_head_gated` 检查在本块**之后**，所以 `nt = APP{头被闸}``nu = LAM`
          * 从未到达它 ⇒ 返 **NO**；而反方向 `conv(LAM, APP{头被闸})` 走 R318 ⇒ **INC**。
-         * 审核实测：`T=λ(_:Sort0).Sort0` 与 `U=(Case Sort1 Sort0 []) Sort0` 得 INC/NO。
+         * 审核实测：`T=λ(_:Sort0).Sort0` 与 `U=(Case Sort1 Sort0 ) Sort0` 得 INC/NO。
          *
          * `conv` 是**等价关系** —— 同一对项两个方向必须同一个三态答案。
          * 修法取**保守方向**：头被闸 ⇒ INC（与 R318 一致），不是假 NO。 */
@@ -832,7 +832,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
         return conv_default(nt->tag, nu->tag, tw);
     }
 
-    /*  **R318**：一侧是 `App` 且它的头是 LETIN/CASE ⇒ tag 不等也不能报 NO。 */
+    /*  一侧是 `App` 且它的头是 LETIN/CASE ⇒ tag 不等也不能报 NO。 */
     if (nt->tag != nu->tag) {
         int gated_t = (nt->tag == (uint8_t)LZ2_T_APP) ? app_head_gated(a, tw) : 0;
         int gated_u = (nu->tag == (uint8_t)LZ2_T_APP) ? app_head_gated(a, uw) : 0;
@@ -906,7 +906,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                                          f, uw);
                 }
                 /*  CIC-B11：收缩失败时**两侧都要问**。
-                 * `[实测]` 只问 `nu` 时 `conv(Sort, lam)` = INC / `conv(lam, Sort)` = NO
+                 * 实测 只问 `nu` 时 `conv(Sort, lam)` = INC / `conv(lam, Sort)` = NO
                  * （10 对剩余不对称的前 6 对）。 */
                 return conv_default(nt->tag, nu->tag, uw);
             }
@@ -915,7 +915,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
             /* Conv.lean:164-166 -- app: recurse on head and argument. */
             if (nu->tag == (uint8_t)LZ2_T_APP) {
                 lz2_verdict r1;
-                /*  **R316（D1）**：**只有 fn 是 head-whnf，实参不是**。
+                /*  **只有 fn 是 head-whnf，实参不是**。
                  *
                  * whnf 只把**头部**归约到规范形式，实参保持原样（`whnf.c` 的 `break`
                  * 分支）。上一版把"子项已 normal"的假设用在**实参**上 ⇒ 跳过必要的 whnf
@@ -936,7 +936,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                                          f, uw);
                 }
                 /*  CIC-B11：收缩失败时**两侧都要问**。
-                 * `[实测]` 只问 `nu` 时 `conv(Sort, lam)` = INC / `conv(lam, Sort)` = NO
+                 * 实测 只问 `nu` 时 `conv(Sort, lam)` = INC / `conv(lam, Sort)` = NO
                  * （10 对剩余不对称的前 6 对）。 */
                 return conv_default(nt->tag, nu->tag, uw);
             }
@@ -992,7 +992,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
              * 那一处现在问 `conv_any_gated`；若这里仍恒 NO
              * ⇒ `conv(Ind, lam)` 与 `conv(lam, Ind)` **仍不对称**（实测：不对称 4 → **11** 对）。
              * ⇒ ⇒ 两处必须**同答案**：`t`/`u` 任一是 LETIN/CASE/FIX/LAM ⇒ INC，否则 NO。 */
-            /*  **R215（D2.1）**：上面那段推理的前提是
+            /*  上面那段推理的前提是
              *   "`struct_eq` 已在 `conv.c:506` 把形式相同的对判成 YES
              *    ⇒ 走到这里的**必然**是形式不同的"。
              *   那个前提**不成立**：`struct_eq` 在步数/槽栈耗尽时也返 0。
@@ -1000,13 +1000,13 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
              *   ⇒ 只有两侧都**可证小**（≤ LZ2_CONV_EQ_NODES）时，那个 0 才可信
              *     ⇒ NO；否则诚实的答案是 **INC**（"本次判不了"）。
              *
-             *   `[实测，]` 两个**结构完全相同**的 3000 元
+             *   实测 两个**结构完全相同**的 3000 元
              *   `Ind`/`Construct` 副本（仅句柄不同）曾被判 NO —— 那是一个
              *   **假 NO**（会让 `check` 拒绝合法项）。方向是安全的，但三态纪律
              *   不允许把"判不了"说成"确定不等"。 */
-            /*  **R575（D-2）**：**`Construct` 的字段必须参与转换**。
+            /*  **`Construct` 的字段必须参与转换**。
              *
-             * 旧写对 `Construct` 只做 tag 相等 + 尺寸闸 + `conv_default`（⇒ NO），而 App/Lam/Pi/
+             * 若对 `Construct` 只做 tag 相等 + 尺寸闸 + `conv_default`（⇒ NO），而 App/Lam/Pi/
              * LetIn/Case/Fix **全都递归子项**。两个后果（审核均实测）：
              *   (a) `lz2_struct_size_bounded` 没有 visited 集 ⇒ **自引用 `Ind`（真的 `Nat`）永远"超限"**
              *       ⇒ 每个 Construct 比较都是 `INC(RESOURCE)` ⇒ `infer` 的"确定不等 ⇒ 豁免不可达分支"
@@ -1041,20 +1041,20 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                 return conv_table_pair(a, env, delta, hooks, depth, rpi_depth, sub, ta, tb);
             }
 
-            /*  **R751（审核 R743 的 #1）**：把「尺寸代理」换成「**比较是否完成**」。
+            /*  把「尺寸代理」换成「**比较是否完成**」。
              *
-             * 旧写：两侧节点数都 ≤ `LZ2_CONV_EQ_NODES`(255) 才认为 `struct_eq` 的 0 是"真的不等"，
+             * 若：两侧节点数都 ≤ `LZ2_CONV_EQ_NODES`(255) 才认为 `struct_eq` 的 0 是"真的不等"，
              * 否则答 INC(RESOURCE)。那是一个**代理量**——它猜"这次比得完吗"，而它**猜错过两次**
              * （`conv.h` R720、`whnf.h` R747 各一次，都是常量没跟预算同步）。
              *
              * 现在：`lz2_struct_eq_decided` 直接报"比完了没有"。
-             *   · 相等            ⇒ YES（**正面**证据；旧写这一格是 INC，是**假 INC**）
+             *   · 相等            ⇒ YES（**正面**证据；若这一格是 INC，是**假 INC**）
              *   · 不等且比完了    ⇒ NO
              *   · 没比完          ⇒ INC(RESOURCE)
              *
              *  为什么 `IND` 要单独一支：`Ind` 是**三元复合节点**（params/indices/ctors 三张表），
              *   而它 **whnf 不再归约**（`whnf.c` 的 Ind 分支直接停）⇒ "两个都已是 whnf 的 Ind"
-             *   若结构相同就是**同一个类型**。旧写只把"结构不同"当证据，从不给"结构相同"发 YES
+             *   若结构相同就是**同一个类型**。若只把"结构不同"当证据，从不给"结构相同"发 YES
              *   ⇒ 嵌套层里结构相同的 IND 曾被判 **NO（假 NO）**。 */
             if (nt->tag == (uint8_t)LZ2_T_IND && nu->tag == (uint8_t)LZ2_T_IND) {
                 int decided = 0;
@@ -1087,7 +1087,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
              *   → 更宽的方向（不可接受）。 */
             /* ==================================================================
              *  **本 case 的逐字段段（下面三处 `conv_entry(… nt->a/b/c …)`）经 `fuel` 闸不可达**
-             *   （2026-11 第十轮审核实测 —— 与 Lean 侧 `Conv.lean` 的同名分支一致）
+             *   （第十轮审核实测 —— 与 Lean 侧 `Conv.lean` 的同名分支一致）
              * ==================================================================
              *
              * 要到达 `conv_entry(tw, uw)` 的逐字段比较，必须 `nu->tag == LZ2_T_LETIN`，
@@ -1099,7 +1099,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
              *   · `whnf_impl` 的 ζ 分支（`whnf.c:375`）**不受 `allow_delta` 约束**
              *     且 ζ 只要 `fuel` 够就能走 ⇒ `whnf` 之后不可能停在 `LetIn` 上。
              *
-             * `[实测]`（第十轮审核，探针随后删除）：
+             * 实测 （第十轮审核，探针随后删除）：
              *     whnf fuel=0  => verdict yes=0 inc=1  out=<none>
              *     whnf fuel=1  => verdict yes=1 inc=0  out=sort(0)
              *     whnf fuel=5  => verdict yes=1 inc=0  out=sort(0)
@@ -1174,7 +1174,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
      * 修前：上面的 `switch` 只看 `nt->tag`（t 一侧）。`u` 一侧若是 5 个新构造子，
      * **没有任何分支**把它认出来 ⇒ 落到文件尾的 `return lz2_v_no();`。
      *
-     * `[实测]`（`work/cic_b11_probeC.c`，修前 12 行对拍表）：
+     * 实测 （探针，修前 12 行对拍表）：
      *
      *     conv(Ind, Sort1)         = INC
      *     conv(Sort1, Ind)         = NO     ← 不对称
@@ -1202,7 +1202,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
      *   并让 `conv(t,u)` 与 `conv(u,t)` 在**燃料边界**上再次分道扬镳
      *   （恰是这里要消灭的东西）。⇒ 逐条写死，答案与 t 侧**逐字相同**。
      *
-     *  **`[实测]` 2026-11-09：这两段的第一版仍然不对称**（121 对里 32 对）。
+     *  **实测 2026-11-09：这两段的第一版仍然不对称**（121 对里 32 对）。
      *
      *   原因是**顺序**：`switch` 的 `CASE/FIX` 分支先跑了，而它对 `nu` 是
      *   LETIN/CASE/FIX/别的都只给同一个答案 ⇒ 那段代码一进来就已经定案，
@@ -1234,13 +1234,13 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
      *  为什么 LAM 也算 gated：`conv(Ind, lam)` 在左 R-eta 里收缩成功 ⇒
      *   `conv_entry(f, uw)` ⇒ 递归比较 ⇒ INC；而 `conv(lam, Ind)` 的右
      *   R-eta 收缩**失败**（`f` 不是 `var 0` 的形状）⇒ 落 NO。
-     *   `[实测]` 修前这一对就是 `INC vs NO` 的不对称之一。
+     *   实测 修前这一对就是 `INC vs NO` 的不对称之一。
      *   ⇒ 修后两侧都在收缩失败时问同一句。 */
     return conv_default(nt->tag, nu->tag, tw);
     /* `CASE`/`FIX` **恰好在一侧**时：这一侧"可能停住"（scrut 不是构造子 /
      * 预算耗尽），所以"归约后形状不同"推不出"不相等" ⇒ INC。
      *
-     * `[实测]` 没有这一句时 `conv(Ind, Case)` / `conv(Sort, Case)` 落 NO，
+     * 实测 没有这一句时 `conv(Ind, Case)` / `conv(Sort, Case)` 落 NO，
      *   而反方向走 `conv_ctor_mixed` 给 INC ⇒ 对称性仍然破。
      *
      * ## 本轮"同一个事实被说成两种答案"出现了**三处**（必须记下来）
@@ -1300,7 +1300,7 @@ lz2_verdict lz2_conv_rpi(lz2_arena     *a,
 
     /* Lock (2): rpi_depth is a hard gate, independent of fuel.
      *
-     *  **R397（D-3，裁定）**：本闸只管**一次比较内部**的 Π-链深度。
+     *  本闸只管**一次比较内部**的 Π-链深度。
      * 它**不**约束“`infer` 的 `type_of` hook 再从顶层调 `lz2_conv`”那种**互调用**：
      * 每次那样的调用都是一次**新的**顶层比较，`rpi_depth` 从 0 重新开始。
      *
@@ -1316,7 +1316,7 @@ lz2_verdict lz2_conv_rpi(lz2_arena     *a,
     /*  **CV-RPI-SEM-01**：hook 缺失 ⇒ **NO = "这条析取项不适用"**，不是"不等"。
      *
      *   `conv = rpi || core` ⇒ 调用方（`lz2_conv`）会回退到结构比较。
-     *   `[实测]` 一次对抗性审核把这里判成"公开 API 撒谎"（因为 `conv_rpi(Sort0,Sort0)`
+     *   实测 一次对抗性审核把这里判成"公开 API 撒谎"（因为 `conv_rpi(Sort0,Sort0)`
      *   返 NO 而 `conv_rpi` 在完整 hooks 下返 YES）—— 那是把**规则**当成了**判定过程**。
      *   语义与判据见 `conv.h` 里本函数的注释块（`[CV-RPI-SEM]`）。
      *
@@ -1324,15 +1324,15 @@ lz2_verdict lz2_conv_rpi(lz2_arena     *a,
      *     否则 R-PI 规则在缺 hook 时会从"跳过"变成"把 INC 传给调用者"。 */
     if (hooks->type_of == NULL || hooks->is_prop == NULL) return lz2_v_no();
 
-    /*  **R573（D1）**：**先固定扣 2，再探两侧** —— 扣费必须**与方向无关**。
+    /*  **先固定扣 2，再探两侧** —— 扣费必须**与方向无关**。
      *
-     * 旧写是"探一个扣一个"：第一个 `type_of` 失败就 `return NO`，于是**哪一侧先被探
+     * 若"探一个扣一个"：第一个 `type_of` 失败就 `return NO`，于是**哪一侧先被探
      * 取决于比较方向** ⇒ 两个方向扣的单位数不同（1 vs 2）⇒ 后续 `conv_core` 拿到
      * **差一个单位的预算** ⇒ 在燃料边界上一个方向 YES、另一个 INC。
      * 审核实测：54 项 × 2916 对 × fuel 1..40 ⇒ **766 个有序 (pair,fuel) 命中**；本修法的镜子实验
      * ⇒ **0 命中**（代价：red=2 那一格多一个 INC，方向保守）。
      *
-     * `conv.h` 就是明文承诺"不让两个方向在燃料边界分道扬镳"的；旧写违反了它。 */
+     * `conv.h` 就是明文承诺"不让两个方向在燃料边界分道扬镳"的；若违反了它。 */
     if (hooks->fuel->red < 2u) return lz2_v_inc(LZ2_CUT_FUEL, t);
     hooks->fuel->red -= 2u;
 
@@ -1343,9 +1343,9 @@ lz2_verdict lz2_conv_rpi(lz2_arena     *a,
     if (!hooks->type_of(hooks->ctx, u, &tq)) return lz2_v_no();
 
     /* (d) Tp == Tq, decided by conv_core (not conv: no R-PI self-recursion). */
-    /*  **R317（D3）**：这里也是**嵌套**上下文（`lz2_conv_rpi` 被每一层调），
+    /*  这里也是**嵌套**上下文（`lz2_conv_rpi` 被每一层调），
      * 所以不能走 `lz2_conv_core`（它写死 `top = 1`）。审核实测：不改时，结构相同的
-     * 100 层类型对在 red = 3 就 YES（只可能来自捷径）；改后需 red = 640。 */
+     * 100 层类型对在 red = 3 就 YES（只可能来自捷径）；现为 需 red = 640。 */
     r = conv_core_fuel(a, env, delta, hooks, 0u, 0u, *hooks->fuel, tp, tq, 0, 0);
     if (lz2_v_is_inc(r)) return r;          /* Inconclusive is not No (K-4.2). */
     if (!lz2_v_is_yes(r)) return lz2_v_no();
@@ -1353,13 +1353,12 @@ lz2_verdict lz2_conv_rpi(lz2_arena     *a,
     /* (a) isProp Tp -- costs one unit of budget. */
     if (hooks->fuel->red == 0u) return lz2_v_inc(LZ2_CUT_FUEL, t);
     hooks->fuel->red -= 1u;
-    /*  **RPIA-01（2026-11）**：(a) 失败**不**是"确定不等"。
+    /*  **RPIA-01（）**：(a) 失败**不**是"确定不等"。
      *
-     * ## 缺陷（实测，200 项随机语料）
-     *
+     * *
      *   修前这里 `return ... ? lz2_v_yes() : lz2_v_no();` —— (a) 判"不是命题"
      *   ⇒ **直接 NO**（"确定不等"）。
-     *   `[实测]` 全语料 `lz2_v_no()` 共 1487 次，**8 个站点全在 conv.c**，
+     *   实测 全语料 `lz2_v_no()` 共 1487 次，**8 个站点全在 conv.c**，
      *   而 `infer.c` 的 `inf_case_matches`（D5）**一次都没执行过**
      *   ⇒ 上一轮把 `infer` 的 NO 归因给 D5 是**错的**。
      *   真实栈：`conv.c:1047` → `conv.c:1067` → `infer.c:1578 (inf_ty_eq)`
@@ -1380,7 +1379,7 @@ lz2_verdict lz2_conv_rpi(lz2_arena     *a,
      *   ② **C 内部已有正解**：`lz2_conv`（本文件 `lz2_conv` 的
      *      `if (lz2_v_is_no(r))` 之后那一步）对 R-PI 的 NO 就是
      *      "回退 `lz2_conv_core`" ⇒ `lz2_conv_rpi` 是**唯一没对齐的层**。
-     *      `[实测]` `lz2_conv_rpi(Sort2,Sort2)` = NO，而 `lz2_conv(Sort2,Sort2)` = YES。
+     *      实测 `lz2_conv_rpi(Sort2,Sort2)` = NO，而 `lz2_conv(Sort2,Sort2)` = YES。
      *
      *   ③ **NO 的语义是"确定不等"**，调用方据此**跳过检查**
      *      （`inf_case_branch` 对 NO 豁免分支体检查）。而这里有可能是
@@ -1389,14 +1388,14 @@ lz2_verdict lz2_conv_rpi(lz2_arena     *a,
      * ## 修法
      *
      *   (a) 成功 ⇒ YES；失败 ⇒ **回退结构比较**（与 `lz2_conv` 同一判据）。
-     *   `[实测]` 200 项语料上该改动 **snapshot_c.tsv 零行变化**。
+     *   实测 200 项语料上该改动 **snapshot_c.tsv 零行变化**。
      *
      *  **诚实边界**：本修法**不足以**消掉 rt-42-0062 / rt-42-0173 的
      *   `infer` NO（它们在该站点之外还叠了结构性不等）。根因是
      *   `hooks->is_prop` 用 `int` 表达，把"判不了"与"确定不是命题"
      *   压成同一个 `0` ⇒ 见 RPIA-02（三态化）。 */
     return hooks->is_prop(hooks->ctx, tp) ? lz2_v_yes()
-               /*  **R316（D2）**：这是 R-PI 失败后的**回退比较**，它可能发生在
+               /*  这是 R-PI 失败后的**回退比较**，它可能发生在
                 * **任何层**（`conv_entry` 在每一层都会调 `lz2_conv_rpi`）。旧版走 `lz2_conv_core`
                 * 会拿到 `top = 1` ⇒ "捷径只在顶层"的声明在安装了 R-PI hooks 时**不成立**
                 * （审核实测：嵌套的 100 层相等子对在无 hooks 时需 fuel 102，装 hooks 后只需 10）。
@@ -1420,12 +1419,12 @@ lz2_verdict lz2_conv(lz2_arena     *a,
         return lz2_v_err(LZ_E_INTERNAL, t);
     }
 
-    /*  **CONV-REFL（2026-11, ）**：**同一句柄且**预算非空 ⇒ YES。
+    /*  **CONV-REFL（）**：**同一句柄且**预算非空 ⇒ YES。
      *
      * ## 为什么**必须**带预算闸门（这是我 R107 的错误）
      *
      *   R107 我写的是 `if (t == u) return lz2_v_yes();` —— 论证"自反性恒真"。
-     *   而 `[实测]` **14 条既有断言当场变红**，失败文案是：
+     *   而 实测 **14 条既有断言当场变红**，失败文案是：
      *
      *       FAIL B-2 Sort  fuel=0 同一句柄 ⇒ INC（修前是 NO）
      *       FAIL B-1      fuel=0 且 t==u ⇒ INC（不是 NO：连自反性都不能给 NO）
@@ -1438,7 +1437,7 @@ lz2_verdict lz2_conv(lz2_arena     *a,
      *
      * ## 这一条修的是什么
      *
-     *   `[实测]` `work/probe_forward.c`：一个 `ctors` 指向**后分配** `Pi` 的 `Ind`
+     *   实测 探针：一个 `ctors` 指向**后分配** `Pi` 的 `Ind`
      *   （递归归纳的形态）让 `conv(nat, nat)` **25 秒不返回**。
      *   两侧**是同一个句柄** ⇒ 本该瞬间 YES。
      *
@@ -1448,10 +1447,9 @@ lz2_verdict lz2_conv(lz2_arena     *a,
     if (t == u && hooks->fuel->red > 0u && lz2_get(a, t) != NULL) return lz2_v_yes();   /*  a handle must be readable to be reflexive */
     r = lz2_conv_rpi(a, env, delta, hooks, 0u, t, u);
     if (lz2_v_is_yes(r)) return r;
-    /*  **RPIA-02（2026-11）**：R-PI 的 `INC` **也**要退回结构比较。
+    /*  **RPIA-02（）**：R-PI 的 `INC` **也**要退回结构比较。
      *
-     * ## 缺陷（实测，改 RPIA-02 时抓到的自反性回归）
-     *
+     * *
      *   修前这里 `if (lz2_v_is_inc(r)) return r;` —— R-PI 说"判不了"
      *   ⇒ **整个 conv 直接 INC**，**不试结构比较**。
      *
@@ -1460,11 +1458,11 @@ lz2_verdict lz2_conv(lz2_arena     *a,
      *   来源：`is_prop` 报"不知道"、钩子缺失。
      *   ⇒ 那两种情形下**结构比较仍然可以判定**。
      *
-     *   `[实测]` 只改 `lz2_conv_rpi`、不改这里 ⇒ 语料里 **24 条自反配对
+     *   实测 只改 `lz2_conv_rpi`、不改这里 ⇒ 语料里 **24 条自反配对
      *   `conv(t,t)` 从 YES 掉成 INC**（`#check reflex 200_tested 24_bad`）。
      *   那不是"更保守"，那是**把本来能定的判成判不了**（回退性丢失）。
      *
-     * ## 修法：与 Lean 的 `||` 结构逐字对齐
+     * 与 Lean 的 `||` 结构逐字对齐
      *
      *   `Conv.lean` 的 `conv` 是
      *       `convCoreBudgetDrain … || convCore …`

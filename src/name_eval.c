@@ -179,8 +179,8 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
              *   Var0 在 sp=0 ⇒ 外部第 0 个
              *   Lam 内 Var1 在 sp=1 ⇒ 外部第 0 个  ⇒ 同一个 ✓
              * ⇒ identity 与"在项里的位置"无关，是稳定的。 */
-            /*  **R513（D-3）**：占位符区的**编码边界具名拒绝**。
-             * 旧写直接算：`n->a < ns->sp` ⇒ **无符号下溢**落进占位符区；
+            /*  占位符区的**编码边界具名拒绝**。
+             * 若直接算：`n->a < ns->sp` ⇒ **无符号下溢**落进占位符区；
              * `n->a - ns->sp ≥ 0x10000000` ⇒ 与占位符区重叠 ⇒ 解码成**另一个变量**。
              * 审核实测：`Var(0xFFFFFFFF)` ⇒ `Const(0xEFFFFFFF)`（静默换义、无错码）。 */
             {
@@ -220,10 +220,10 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
              *     while (v > 0u) { rev[rl] = (char)('0' + (v % 10u)); rl += 1u; ... }
              *
              * —— **两个缓冲区都没有边界检查**：
-             *   · `rev[]` 的维度是 `NE_MAX_FV_DIGITS`，而循环按 `v` 的十进制位数
+             *   · `rev` 的维度是 `NE_MAX_FV_DIGITS`，而循环按 `v` 的十进制位数
              *     写 `rev[0..位数-1]`。`sp` 到 10000 就需要 5 个字节：
              *     `-DNE_MAX_FV_DIGITS=4` 时**写越界**（栈溢出）。
-             *   · `bind[]` 要装 `pfx` + `_` + 至多 `NE_MAX_FV_DIGITS` 位 + `NUL`
+             *   · `bind` 要装 `pfx` + `_` + 至多 `NE_MAX_FV_DIGITS` 位 + `NUL`
              *     ⇒ 至少需要 `NE_MAX_FV_DIGITS + 3` 字节。原来的维度只是
              *     `NE_MAX_NAME_LEN`，两者**没有任何编译期关系**
              *     （`NE_MAX_NAME_LEN=16` / `NE_MAX_FV_DIGITS=32` 时就会溢出）。
@@ -234,9 +234,9 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
              * 变成"一个**没有守卫**的栈缓冲区大小"，而不是一个可调容量。
              *
              * ⇒ 修法（三道，防御性 + 静态保证）：
-             *   1. `bind[]` 的维度改为**由 `NE_MAX_FV_DIGITS` 算出**
+             *   1. `bind` 的维度改为**由 `NE_MAX_FV_DIGITS` 算出**
              *      （`NE_MAX_FV_DIGITS + 3`），两个量在**编译期**绑定。
-             *   2. `rev[]` / `bind[]` 的写入都加**边界检查**，
+             *   2. `rev` / `bind` 的写入都加**边界检查**，
              *      超限即返回 `LZ_E_DEPTH_EXCEEDED`（**不静默截断**）。
              *   3. `limits.h` 里给 `NE_MAX_FV_DIGITS` 加**静态断言**，
              *      确保它 >= `NE_MAX_BINDINGS` 的十进制位数 + 1
@@ -265,7 +265,7 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
                 }
                 while (rl > 0u) {
                     rl -= 1u;
-                    /* k 的最大值：2 + rl。`bind[]` 有 `NE_MAX_FV_DIGITS + 3` 格，
+                    /* k 的最大值：2 + rl。`bind` 有 `NE_MAX_FV_DIGITS + 3` 格，
                      * `rl <= NE_MAX_FV_DIGITS` ⇒ `k <= NE_MAX_FV_DIGITS + 2`
                      * ⇒ 还能写 `bind[k] = '\0'`。下面这条检查把它写实。 */
                     if (k + 1u >= sizeof bind) return LZ_E_DEPTH_EXCEEDED;
@@ -320,7 +320,7 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
         case LZ2_T_CASE:
         case LZ2_T_FIX:
         case LZ2_T_LETIN:
-            /*  **R516（D-4）**：**不支持的形状 ⇒ `STUCK`**，
+            /*  **不支持的形状 ⇒ `STUCK`**，
              * 而 `INTERNAL` **只留给"两路不一致"**。审核指出：两种语义共用一个码 ⇒
              * 测试无法区分"假红（该形状本就不支持）"与"真红（两路真的不一致）"。 */
             return LZ_E_STUCK;
@@ -561,9 +561,9 @@ static lz2_err ne_const_body(ne_ctx *c, ne_arena *na, uint32_t obj,
     if (e != LZ_OK) return e;
     /*  **② NE-COV-01（本轮的 write-out-of-bounds 修复）**：
      *   这里原来是 `if (c->n < 64u)` —— **硬编码 64**，
-     *   而 `objs[]` / `vers[]` 的维度是 `[NE_MAX_TRACKED_CONSTS]`。
+     *   而 `objs` / `vers` 的维度是 `[NE_MAX_TRACKED_CONSTS]`。
      *   `NE_MAX_TRACKED_CONSTS < 64` 时，守卫放到 64、数组只有 N 格
-     *   ⇒ `objs[N..63]` **越界写**，把紧随其后的 `delta[]` / `ndelta` 一起砸掉
+     *   ⇒ `objs[N..63]` **越界写**，把紧随其后的 `delta` / `ndelta` 一起砸掉
      *   ⇒ Δ 判重失效 / `ndelta` 变成巨大的数 ⇒ `BAD_REF` / `INTERNAL`，
      *     甚至（与 ① 叠加时）段错误。
      *
@@ -674,9 +674,9 @@ lz2_err ne_whnf_ex(ne_ctx *c, ne_arena *na, ne_term t, ne_term *out,
 
         if (n == NULL) return LZ_E_BAD_REF;
         if (steps >= fuel) return LZ_E_ARENA_FULL;
-        /*  **R504（D-1）**：**裸 `NE_CONST` 也必须进 δ 块**。
+        /*  **裸 `NE_CONST` 也必须进 δ 块**。
          *
-         * 旧写 `!= NE_APP` ⇒ 裸常量在 `ne_spine` 之前就返回，δ 块永远到不了 ⇒
+         * 若`!= NE_APP` ⇒ 裸常量在 `ne_spine` 之前就返回，δ 块永远到不了 ⇒
          * 名字路径与 de Bruijn 路径**不一致**（审核：`ne_crosscheck(Const4)=INTERNAL`；
          * 4000 个随机项中 228 个失配，**全部**是这个形状）。
          * `ne_spine` 对非 APP 头会 `*head=h; break;`（nargs=0），随后 δ 块照常展开。 */
@@ -783,7 +783,7 @@ lz2_err ne_whnf_ex(ne_ctx *c, ne_arena *na, ne_term t, ne_term *out,
  * ### git log 结论：**既有的，不是本轮引入的**
  *
  *   `git log -S 'memset(&c, 0, sizeof c)' -- src/kernel2/name_eval.c`
- *     ⇒ 116dd7cd（2026-11-07，"name-path delta support …"）
+ *     ⇒ 116dd7cd（"name-path delta support …"）
  *
  *   那个提交里同一个 hunk 引入的两处代码：
  *     · `ne_whnf`（本函数）：`memset(&c, 0, …); if (env) c.env = *env;`
@@ -797,7 +797,7 @@ lz2_err ne_whnf_ex(ne_ctx *c, ne_arena *na, ne_term t, ne_term *out,
  *   `test_crosscheck` 的 A-10..A-12 全部走 `ne_crosscheck`（它自己设了 `c.a`），
  *   **没有一个用例直接调 `ne_whnf` 并带 env** ⇒ 又一处"全绿 = 没覆盖"。
  *
- * ### 修法：**加 arena 参数**，不是"补一行 c.a"
+ * **加 arena 参数**，不是"补一行 c.a"
  *
  *   根因是**签名缺信息**：`ne_whnf.h` 的契约写着"env 非空时支持 δ"，
  *   但 δ 需要 arena，而签名里没有 ⇒ 契约**无法履行**。

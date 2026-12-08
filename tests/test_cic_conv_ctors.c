@@ -7,7 +7,7 @@
  *     `conv` 是等价关系（自反 / 对称 / 传递）
  *     ⇒ 对**每一对** (t, u)，`conv(t,u)` 与 `conv(u,t)` 必须是**同一个**三态答案。
  *
- * 修前的缺陷（`work/cic_b11_sym.c` 实测，121 格里 **32 格不对称**）：
+ * 修前的缺陷（探针 实测，121 格里 **32 格不对称**）：
  *
  *     conv(Ind, Sort1)       = INC        conv(Sort1, Ind)       = NO
  *     conv(Construct, Sort1) = INC        conv(Sort1, Construct) = NO
@@ -76,7 +76,7 @@ static lz2_arena g_a;
  *     · 收缩成功 ⇒ **左右两条路径的递归参数不同** ⇒ 可能不对称
  *
  *   ⇒ ⇒ **用不可收缩的 λ 做夹具，等于把 R-η 整条规则排除在 A-1 之外**：
- *     `[实测]` 修前 A-1 报「121 对 0 不对称」，而换成可收缩的 λ 后
+ *     实测 修前 A-1 报「121 对 0 不对称」，而换成可收缩的 λ 后
  *     **立刻出现 4 对不对称**（见 A-1b）。⇒ 那 121 对全绿是**夹具选得恰好**。
  *
  *   ⇒ 现在补第 12 项 `LamEta = λ(_:Sort1). (const 9) (var 0)`
@@ -177,7 +177,7 @@ static void build_all(void) {
      *   · 参数是 `var` 且索引 == 0（本层）   ✓ `lz2_try_bvar_idx` + `== 0u`
      *   · `f = const 9` 里**不含**绑定 0     ✓ `occurs_free(0, fn) == ABSENT`
      * ⇒ 收缩成功，结果 = `const 9`。
-     * ⇒ `[实测]` `conv(LamEta, const 9) == YES`（本文件的 A-1a-3 钉住这一句）——
+     * ⇒ 实测 `conv(LamEta, const 9) == YES`（本文件的 A-1a-3 钉住这一句）——
      *   它是"这个 λ **真的**可收缩"的**可执行证据**，不是注释断言。 */
     {
         lz2_term c9 = LZ2_TERM_NONE;
@@ -258,10 +258,9 @@ static void group_a(void) {
         ok(d, bad == 0u && bad_known == 0u);
     }
 
-    /*  **A-1b：R-η 对称性的钉子（H-B11-2）** —— **自我预言已应验（2026-11）**
+    /*  **A-1b：R-η 对称性的钉子（H-B11-2）** —— **自我预言已应验（）**
      *
-     * ## 缺陷（`[实测]`，2026-11 第八轮）
-     *
+     * *
      *     LamEta = λ(_:Sort1). (const 9) (var 0)      ← η 可收缩成 const 9
      *
      *     conv(LamEta, Ind) = INC      conv(Ind, LamEta) = NO      ← **不对称**
@@ -294,7 +293,7 @@ static void group_a(void) {
      * ##  本钉子的**自我预言已应验**
      *
      *   修前它断言「INC/NO（已知缺陷）」并写明"修好后应改成两侧都 NO"。
-     *   ⇒ **修好后它确实红了**（`[实测]` FAIL，输出 `NO/NO、NO/NO`）
+     *   ⇒ **修好后它确实红了**（实测 FAIL，输出 `NO/NO、NO/NO`）
      *   ⇒ 现已按预言改成**断言对称**。 */
     {
         uint8_t a1 = cv(g_v[11], g_v[LZ2_T_IND]).kind;
@@ -314,7 +313,7 @@ static void group_a(void) {
      *
      *     Π T0. LamEta   vs   Π T0. Ind
      *
-     * 修前 `[实测]`：`conv(Π. LamEta, Π. Ind) = INC` 而反向 `= NO`
+     * 修前 实测 ：`conv(Π. LamEta, Π. Ind) = INC` 而反向 `= NO`
      * ⇒ 证明它不是"顶层 shape 的特例"，而是**递归比较里会复发**：
      *   Π/λ 的体是 conv **进入点**（`conv_entry`，`rpi_depth + 1u`）。
      * ⇒ 修好后两者都 **NO**（与 A-1b 同时应验）。 */
@@ -455,7 +454,7 @@ static void group_c(void) {
      *   ⇒ R-eta **收缩失败** ⇒ 两侧都落到"R-eta 失败"之后。
      *   而在失败之后，`conv_any_gated` 只对 `LETIN/CASE/FIX/LAM` 说"判不了"。
      *   这里 `t = Ind`、`u = lam` ⇒ **gated 一侧是 LAM** ⇒ 按理该 INC…
-     *   ⇒ 但 `[实测]` 是 NO。原因是**入口**：`conv(Ind, lam)` 走的是
+     *   ⇒ 但 实测 是 NO。原因是**入口**：`conv(Ind, lam)` 走的是
      *     `case LZ2_T_IND` 分支，它**直接** `return lz2_v_no();`（规范形式
      *     的规则），根本没有走到 R-eta。
      *
@@ -472,7 +471,7 @@ static void group_c(void) {
     ok("C-7 conv(Ind, lam) 与 conv(lam, Ind) **同答案**（对称性）",
        cv(ind1, lm).kind == cv(lm, ind1).kind);
 
-    /* C-8 **H-B11-2（2026-11 已修，F-14）**：`case LZ2_T_IND` 的 `return lz2_v_no()`
+    /* C-8 **H-B11-2（已修，F-14）**：`case LZ2_T_IND` 的 `return lz2_v_no()`
      *   曾是**第四个 NO 出口**，它**没有**经过 `conv_any_gated`
      *   ⇒ 对"另一侧是 LAM/CASE/FIX"的情形**过宽**。
      *
@@ -485,11 +484,11 @@ static void group_c(void) {
      *        · `case LZ2_T_IND/CONSTRUCT` 的出口（`t` 是 Ind/Construct）
      *      ⇒ ⇒ `conv(Ind, lam)` / `conv(lam, Ind)` 现在都给 **INC**
      *
-     *    **两处必须同改**：`[实测]` 只改第一处 ⇒ 不对称从 4 对**放大到 11 对**；
+     *    **两处必须同改**：实测 只改第一处 ⇒ 不对称从 4 对**放大到 11 对**；
      *     两处同改 ⇒ **A-1 的 121 对全对称（0 对不对称）**。
      *
      *   ⇒ 所以本用例现在断言 **INC**（修好后的正确行为）。 */
-    /*  **R392（D-1）**：这条断言写的是**旧契约**。当 `LAM` 排在
+    /*  这条断言写的是**旧契约**。当 `LAM` 排在
      * `LZ2_CONV_GATED` 里时，`conv(Ind, lam)` 确实给 INC —— 但那是不完整：Ind 与 βη-范式的 λ
      * 头不同、不可能相等 ⇒ 真值是 **NO**。假 INC 会在 `infer.c:2704` 把一度可用的分支整个退回。
      * 审核实测：删掉 GATED 里的 LAM 后，256 格里**恰好 48 格 INC→NO、其余不变**。 */

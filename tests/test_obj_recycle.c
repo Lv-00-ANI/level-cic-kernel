@@ -133,7 +133,7 @@ int main(void)
     {
         static _Alignas(8) unsigned char tiny[512];
 
-        /*  **R739**：上限从 `obj_limits.h` 派生（旧写硬编码 `0x100000u` / `0xFFFFFu`）。
+        /*  上限从 `obj_limits.h` 派生（若硬编码 `0x100000u` / `0xFFFFFu`）。
          * 它钉的**行为不变**：超过下标空间的 cap 必须被拒（否则句柄截断 ⇒ 两个活对象共享句柄）。 */
         ck(lz2_obj_pool_init(p, tiny, sizeof tiny, (uint32_t)LZ2_OBJ_MAX_CAP + 1u) == LZ_E_BAD_REF,
            "D1: **cap beyond the index space is REFUSED** (was: OK + silent truncation "
@@ -175,7 +175,7 @@ int main(void)
          * 每槽 `LZ2_OBJ_REUSE_PER_SLOT` 代可用，而两边各自在自己的第一步发现它。判据取**下界**：
          * 旧 bug 下这个数是它的一半（每次 init 白烧一代），所以"上界减一"足以区分。
          *
-         *  **R739**：旧写硬编码 `5000` / `4094` —— 那是 12 位世代（4096）时的数。
+         *  若硬编码 `5000` / `4094` —— 那是 12 位世代（4096）时的数。
          * 现在从 `obj_limits.h` 派生，改位宽时本判据自动跟随，而它钉的**行为**不变。 */
         for (n = 0u; n < (uint32_t)LZ2_OBJ_REUSE_PER_SLOT + 64u; n += 1u) {
             lz2_handle t = LZ2_HANDLE_NONE;

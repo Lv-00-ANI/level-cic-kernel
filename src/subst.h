@@ -10,7 +10,7 @@
  *   · infer 的 App 分支（B[x := a]）
  *   · inductive 的递归子生成
  *
- * 旧实现（src/kernel）把替换写在 reduce.c 里，infer 需要时只能自己再写一遍
+ * 若（src/kernel）把替换写在 reduce.c 里，infer 需要时只能自己再写一遍
  * —— 那是"同一语义两处实现"的来源之一。
  *
  * ⇒ 本模块是**唯一的代入实现**（D-3 判据）。
@@ -82,7 +82,7 @@ lz2_err lz2_subst_var(lz2_arena *a, lz2_term body, uint32_t k,
  * 结果**仍然正确**（rewrite 对 0 位移是恒等），所以**没有任何测试会红**
  * ⇒ 这正是必须写进头文件的那种前提。
  *
- *  不要因为"已经实现了"就把这条删掉：`[实测]` 它**曾经只在** `infer.c`
+ *  不要因为"已经实现了"就把这条删掉：实测 它**曾经只在** `infer.c`
  * 的 `i == 0` 分支里（局部短路），对所有其它以 0 调用的地方不起作用。
  *
  * ## 判据（PORT-01 / A1，`tools/py/gen_a1_shortcircuit.py`）
@@ -128,7 +128,7 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out);
  * 的 `SHAPE` 表有两条）。 */
 lz2_err lz2_lower(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out);
 
-/*  **R283/R284（P2）**：该项在深度 `depth` 下是否**没有自由 Var**。
+/*  该项在深度 `depth` 下是否**没有自由 Var**。
  * 用途：闭项的 `lift` 是恒等 ⇒ 调用者可以省掉那份副本（不改 `lz2_lift` 的契约）。
  * `*budget` 是节点预算；耗尽 ⇒ 返 0（"未证明闭"），调用者退回普通路径。 */
 int lz2_term_is_closed(const lz2_arena *a, lz2_term t, uint32_t depth, uint32_t *budget);

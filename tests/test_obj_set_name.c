@@ -1,7 +1,7 @@
 /* test_obj_set_name.c - a name may not be silently shared by two objects
  *
  * ## 为什么需要*
- * `lz2_obj_set_info_term` 是**裸写入**：它不查重名。`[实测，审核]` 把同一个结构名依次
+ * `lz2_obj_set_info_term` 是**裸写入**：它不查重名。实测 把同一个结构名依次
  * 写到 h1/h2/h3，三次全部 `LZ_OK` —— 只有调用者**主动**去 `locate` 才会发现冲突。
  * 而为这个情形准备的错误码 `LZ_E_OBJ_BAD_NAME`(66) 在**全 `src/` 没有任何发射者**。
  *

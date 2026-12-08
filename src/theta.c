@@ -55,7 +55,7 @@
  *   所以本 `struct` 的定义只能出现在**本 TU**里；调用者若写 `lz2_theta th;`
  *   （而不是 `lz2_theta *`）—— 也就是只要碰 `sizeof(lz2_theta)` ——
  *   就会得到 "invalid use of incomplete typedef" 编译错误。
- *   `[实测]` 本仓库原有 7 处按值定义（`test_infer` / `test_limits` /
+ *   实测 本仓库原有 7 处按值定义（`test_infer` / `test_limits` /
  *   `test_regress_round2` / `test_soundness` / `conformance_main` ×3），
  *   全部改成了 `lz2_theta *th = 「分配入口」();`。
  *   （THETA-POOL-01 之后，那个入口是 `lz2_theta_placement_new(buf)`：存储由调用者给。
@@ -75,7 +75,7 @@ struct lz2_theta {
  *
  * ## 为什么删（不是"改写"）
  *
- * 旧实现：`static lz2_theta g_theta_pool[LZ2_THETA_SLOTS]` +
+ * 若：`static lz2_theta g_theta_pool[LZ2_THETA_SLOTS]` +
  * `static int g_theta_used[LZ2_THETA_SLOTS]`，由 `lz2_theta_new` / 「`lz2_theta_free`」
  * 认领与归还。它恰好踩在 **THREAT-MODEL R1**（无全局可变状态）上：
  *   两个线程同时 `lz2_theta_new` ⇒ 可以同时领到**同一个槽**（`if (!used)` 与
@@ -141,14 +141,14 @@ lz2_err lz2_theta_init(lz2_theta *th, lz2_term *types, uint32_t *names,
 }
 
 void lz2_theta_clear(lz2_theta *th) {
-    /*  **R434（D2）**：NULL 必须**不崩**。审核实测：传 NULL 时
+    /*  NULL 必须**不崩**。审核实测：传 NULL 时
      * 旧版直接 **0xC0000005**；而 `lookup`/`lookup_ex`/`depth` 已有守卫（A14-02）。
      * `clear` 是**空操作语义**（没有返回值）：NULL 什么也不做。 */
     if (th == NULL) return;
     th->sp = 0u;
 }
 
-/* *语义*访问器：只回答"有几层绑定"，不暴露 `types[]`。
+/* *语义*访问器：只回答"有几层绑定"，不暴露 `types`。
  * 见 infer.h 里"为什么没有 `lz2_theta_types`"的说明。
  * NULL ⇒ 0（不崩：本仓库的诊断路径会把 NULL 当空 Θ，与 lookup 的
  * "查不到就报错"不冲突——那是**查**，这是**观测**）。 */
@@ -209,7 +209,7 @@ lz2_err lz2_theta_push_ex(lz2_arena *a, lz2_theta *th, lz2_term type,
 
     /* P0-8：整个类型项 lift 1，再存。
      *
-     *  **R284（P2）**：**闭项的 lift 是恒等** ⇒ 不复制。
+     *  **闭项的 lift 是恒等** ⇒ 不复制。
      * 旧版每层 binder 都把整棵域项复制一份存进 Θ ⇒ 嵌套 Π 深度 n 时
      * 分配 Θ(n²) 个节点（审核实测：n=891 吃光 400000）。现在它是 Θ(n)。 */
     {
@@ -248,7 +248,7 @@ lz2_err lz2_theta_push(lz2_theta *th, lz2_term type, uint32_t name,
 }
 
 lz2_err lz2_theta_pop_to(lz2_theta *th, uint32_t depth) {
-    /*  **R434（D2）**：同一族契约 —— NULL ⇒ `LZ_E_INTERNAL`（"**你没给我句柄**"），
+    /*  同一族契约 —— NULL ⇒ `LZ_E_INTERNAL`（"**你没给我句柄**"），
      * **不是** `BAD_DEBRUIJN`（"这一层查不到"）。审核实测：旧版传 NULL 直接 0xC0000005。 */
     if (th == NULL) return LZ_E_INTERNAL;
     if (depth > th->sp) return LZ_E_INTERNAL;
@@ -260,8 +260,7 @@ lz2_err lz2_theta_pop_to(lz2_theta *th, uint32_t depth) {
  *  查第 i 个绑定 —— **唯一的解引用点**（P0-11 的根因修法）
  * ============================================================================
  *
- * ## 缺陷（修复前）
- *
+ * *
  *     *type_out = th->types[th->sp - 1u - i];   ← **原样返回，不 rebase**
  *
  * `th->types[j]` 是**推入时刻**写的开放项，它的自由 Var 按**推入时刻的深度**
@@ -275,7 +274,7 @@ lz2_err lz2_theta_pop_to(lz2_theta *th, uint32_t depth) {
  * ⇒ **静默错位**（不依赖 Θ 的项看不出来）：`check(x : T)` 会拿"x 的类型"
  *   与 T 比较，而那个"类型"现在指向 **x 自己** ⇒ 结构不等 ⇒ **假 NO**。
  *
- * ## 修法：读的时候把它 rebase 到当前深度
+ * 读的时候把它 rebase 到当前深度
  *
  *     存：lift(·, j+1)        —— P0-8，在 push 里
  *     取：lift(·, sp-(j+1))   —— 本条
@@ -321,11 +320,11 @@ lz2_err lz2_theta_lookup_ex(lz2_arena *a, const lz2_theta *th, uint32_t i,
  *   混用任意一对都会错位。**新调用点一律用 `_ex`**。
  *  保留它是因为 `lz2_theta` 结构里没有 arena，而 rebase 要分配。 */
 lz2_err lz2_theta_lookup(const lz2_theta *th, uint32_t i, lz2_term *type_out) {
-    /*  **A14-02（2026-11，对抗性审核 ②）**：NULL 检查。
+    /*  **A14-02（对抗性审核 ②）**：NULL 检查。
      *
      * 修前本函数**首行直接解引用 `th->sp`**，没有任何 NULL 检查。
-     * `[实测]`（**已固化为** `tests/kernel2/test_null_contract.c` 断言 A ——
-     原一次性探针 `work/a14/probe_null.c` 已按 P-79 删除；结论由该测试每次重跑）：
+     * 实测 （**已固化为** `tests/kernel2/test_null_contract.c` 断言 A ——
+     原一次性探针 探针 已按 P-79 删除；结论由该测试每次重跑）：
      *     lz2_theta_lookup(NULL, 0, NULL)  ⇒ 退出码 0xC0000005（访问违规）
      *
      * 为什么必须补：`lz2_theta` 是**不透明类型**，但它的**字节由调用方提供**
@@ -383,7 +382,7 @@ lz2_err lz2_theta_lookup_by_name(lz2_arena *a, const lz2_theta *th,
         return LZ_E_BAD_DEBRUIJN;
     }
     /*  scan from the INNERMOST outward.
-     * C names[] is append-order (names[0] = oldest) while Lean pushEx prepends
+     * C names is append-order (names[0] = oldest) while Lean pushEx prepends
      * (list head = newest), so "first match" lands on OPPOSITE ends.
      * Measured: name 7 pushed twice -> old code returns Sort0 (outer); correct is Sort1. */
     for (j = th->sp; j > 0u; j -= 1u) {

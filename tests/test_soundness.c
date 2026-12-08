@@ -37,23 +37,23 @@
  *   · Sort 5 的类型是 Sort 6 —— 不是 Prop 的居民
  *   · Sort 6 的类型是 Sort 7 —— 不是 Prop 的居民
  *   ⇒ 三项前提 (a) T : Prop 一个都不成立
- *   ⇒ 正确结果是 **NO**；旧实现给 **YES**（R-PI 分支不看 t u 的类型）
+ *   ⇒ 正确结果是 **NO**；若给 **YES**（R-PI 分支不看 t u 的类型）
  *
  *   反例 2（更狠）：`conv(Var 0, Var 1)` 在空 Θ 上
  *   · 两个变量根本没有类型（infer 失败）
  *   · 正确结果：**不是 YES**（无法判定相等）
- *   · 旧实现：只要调用者把 `isProp` 传成恒真就 YES
+ *   · 若：只要调用者把 `isProp` 传成恒真就 YES
  *
  * P0-3 反例：`(λ (x : Prop). x) (λ (y : Type 0). y)`
  *   · fn 的类型是 `Π (x : Prop). Prop`，域是 **Prop**
  *   · arg 的类型是 `Π (y : Type 0). Type 0`，与 Prop **不同**
  *   ⇒ 正确结果：infer **失败**（E_STUCK）
- *   ⇒ 旧实现：**YES**，类型是 `Sort 0`（= fn 的余域，未检查就代入）
+ *   ⇒ 若：**YES**，类型是 `Sort 0`（= fn 的余域，未检查就代入）
  *
  *   反例 2（依赖型域上的误判）：`(λ (x : Prop). x) (λ (y : Prop). y)`
  *   · arg 的类型是 `Π (y : Prop). Prop`，而 fn 的域是 `Prop`
  *   ⇒ 仍然**不匹配**（一个是 Π，一个是 Prop）
- *   ⇒ 旧实现同样给 YES ⇒ 说明它连"形态都不看一眼"
+ *   ⇒ 若同样给 YES ⇒ 说明它连"形态都不看一眼"
  *
  *   **正向对照**（修复后必须仍然 YES）：
  *   `(λ (x : Type 0). x) (Sort 0)` —— 参数类型 Sort 1，域 Type 0 的类型
@@ -347,9 +347,9 @@ static void p0_3_review_counterexample(sf_fixture *f) {
     ck_fixed(lz2_v_has_err(v) && v.err == LZ_E_STUCK,
              "**修复后**：拒绝码是 LZ_E_STUCK（复用，infer.c 注释里说明）");
 
-    /* ---- 修复前：旧实现给 YES（**R-8：这条断言现在是"证明缺陷曾存在"**）----
+    /* ---- 修复前：若给 YES（**R-8：这条断言现在是"证明缺陷曾存在"**）----
      *
-     * 修复前它断言的是"旧实现给 YES"，与上面的 `ck_fixed(!YES)` **互相矛盾**
+     * 修复前它断言的是"若给 YES"，与上面的 `ck_fixed(!YES)` **互相矛盾**
      * ⇒ 那时测试是红的。修复后两半都成立：
      *   上半：现在不是 YES（缺陷已修）
      *   下半：下面这一句**永远可读**地记录"修复前的值是 YES"
@@ -370,7 +370,7 @@ static void p0_3_review_counterexample(sf_fixture *f) {
  *   infer((λ (x : Prop). x) (λ (y : Prop). y))
  *
  * arg 的类型 = Π (y : Prop). Prop（**不是** Prop 本身）
- * ⇒ 目录不匹配。旧实现同样给 YES ⇒ 证明它连形态都不看。 */
+ * ⇒ 目录不匹配。若同样给 YES ⇒ 证明它连形态都不看。 */
 static void p0_3_shape_counterexample(sf_fixture *f) {
     lz2_term s0 = 0, v0 = 0, v1 = 0;
     lz2_term lam_prop = 0, lam_prop2 = 0, app = 0;
@@ -748,11 +748,10 @@ int main(void) {
 #endif
 
     /* ==================================================================
-     * SUBST-ERR：**arena 耗尽时 conv 不得返回 YES**（2026-11 回归判据）
+     * SUBST-ERR：**arena 耗尽时 conv 不得返回 YES**（回归判据）
      * ==================================================================
      *
-     * `[实测，改前]`
-     *     充足 arena  cap=200000  conv((λx.x)⁶⁰ S0, (λx.x)⁶⁰ S1) => NO    ✓
+     * 实测 *     充足 arena  cap=200000  conv((λx.x)⁶⁰ S0, (λx.x)⁶⁰ S1) => NO    ✓
      *     狭小 arena  cap=250     同一对                            => **YES**  ✗
      *
      * 因果链：
@@ -798,7 +797,7 @@ int main(void) {
             lz2_term dom = 0, v0 = 0;
             if (lz2_sort(&sa, 0u, &dom) != LZ_OK) built = 0;
             if (built && lz2_var(&sa, 0u, &v0) != LZ_OK) built = 0;
-            /*  **R557**：体改为 `x x`，使每一步 β **必然分配**。
+            /*  体改为 `x x`，使每一步 β **必然分配**。
              *
              * 旧体是 `x`：`(λx.x) S0` 通过 `subst_var` 把 `S0` 放进体里 —— 在“命中即复制”的实现下
              * 这会分配，于是 arena 耗尽；但那是**实现策略带来的副作用**，不是语义。
@@ -846,7 +845,7 @@ int main(void) {
 
                 /*  **加强（agent-7 的 P0-2）**：只断言 `is_inc` 钉不住"为什么"——
                  * 一个把失败统一折成 `INC + CUT_DEPTH` 的实现也能全绿。
-                 * `[实测]` 真实 verdict 是 `cut=5(RESOURCE) / err=1(ARENA_FULL)`。 */
+                 * 实测 真实 verdict 是 `cut=5(RESOURCE) / err=1(ARENA_FULL)`。 */
                 ck_fixed(v.cut == LZ2_CUT_RESOURCE,
                        "小 arena：cut 必须是 CUT_RESOURCE（不是 DEPTH/FUEL —— 那会掩盖真因）");
                 ck_fixed(v.has_err && v.err == LZ_E_ARENA_FULL,
@@ -859,7 +858,7 @@ int main(void) {
      * SUBST-ERR 的**另一半**：`lz2_lower` 也必须把回调失败传出去
      * ==================================================================
      *
-     * `[实测]` 本轮修复同时改了 `lz2_lift` 与 `lz2_lower` 的 err 传播，
+     * 实测 本轮修复同时改了 `lz2_lift` 与 `lz2_lower` 的 err 传播，
      * 而 `lz2_lower` 在 `tests/kernel2/` 下的全部测试里**调用次数为 0**
      * ⇒ 只回退 `lz2_lower` 那一处，`test_soundness` 仍 38/38 全绿
      *   （对抗性实测）。⇒ 这一段补上。

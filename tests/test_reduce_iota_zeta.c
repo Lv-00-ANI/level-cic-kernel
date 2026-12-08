@@ -219,7 +219,7 @@ int main(void) {
     printf("\n[ι]\n");
 
     /* 两个构造子：
-     *   C0 = Construct(ind, 0, [])        —— 零实参
+     *   C0 = Construct(ind, 0, )        —— 零实参
      *   C1 = Construct(ind, 1, [Z])       —— 一个实参 */
     {
         lz2_term c0 = 0, c1 = 0;

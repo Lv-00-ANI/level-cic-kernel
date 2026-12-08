@@ -147,7 +147,7 @@ static void group_a(void) {
      *     · motive/scrut 一样 ⇒ 前面的 `conv_field_pair` 直通
      *     ⇒ 只有"逐元 conv"会发现不同
      *
-     *   ↯ **反向变异实测**（2026-11）：在 `conv.c` 的 `conv_fields_conv` 里
+     *   ↯ **反向变异实测**（）：在 `conv.c` 的 `conv_fields_conv` 里
      *     CASE 的 `return conv_table_pair(...)` 之后插入 `return lz2_v_yes();`
      *     ⇒ 本行**从 NO 变成 YES** ⇒ **红**（修前该变异 38/38 全绿）。 */
     ok("A-2 conv(Case[Sort0,Sort1], Case[Const9,Sort1]) ⇒ NO（逐元不等）",

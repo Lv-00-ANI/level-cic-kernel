@@ -7,14 +7,14 @@
  * `inf_construct_residual`（`infer.c:1741`）处理**未饱和**的 `Construct`：
  * `nargs != n_sig` 时，它的类型 = 实例化后的 `ind` 再套上**剩余的 Π 链**。
  *
- * `[实测]` `AUDIT-C1` 曾报：把 `infer.c:1788` 的
+ * 实测 `AUDIT-C1` 曾报：把 `infer.c:1788` 的
  *     `lz2_theta_push_ex(c->a, c->th, cur, 0u, NULL)`
  * 改成 `1u` ⇒ `run_all_c` 仍全绿 ⇒ 判为**零判据**（MUT#8b）。
  *
- *  **该结论已被更正（2026-11，复核）**：
+ *  **该结论已被更正（复核）**：
  *   `lz2_theta_push_ex(a, th, type, **name**, depth_out)`（`infer.h:133-134`）
- *   的第 4 参是 **`name`（绑定名）**，只写进 `th->names[]`（`infer.c:182`）。
- *   而 `inf_construct_residual` **从不读 `names`**（只用 `theta_lookup_ex` 读 `types[]`）。
+ *   的第 4 参是 **`name`（绑定名）**，只写进 `th->names`（`infer.c:182`）。
+ *   而 `inf_construct_residual` **从不读 `names`**（只用 `theta_lookup_ex` 读 `types`）。
  *   ⇒ `0u → 1u` 改的是**绑定名占位值** ⇒ 语义完全等价 ⇒ 变异不变是**正确行为**。
  *   ⇒ **不是零判据，是「测错字段」。**
  *   ⇒ 原始发现**保留在此**（「审计误报」本身是有价值的记录，见 AXIOMS §6.2f）。

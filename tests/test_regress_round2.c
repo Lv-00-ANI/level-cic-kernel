@@ -444,12 +444,12 @@ static void part_xa2_03(void) {
            "(3d) ★ infer(Π(x:T).T) = Sort 1（Π-2：B:T:Type0 ⇒ max(dom_lvl=1, 0) = 1）");
     }
 
-    /* 3e/3f —— **这两条是本段第一版写错的地方**（把旧实现的过窄判据当成规范）。
+    /* 3e/3f —— **这两条是本段第一版写错的地方**（把若的过窄判据当成规范）。
      *
      * K-2.8 的 Π 规则只要求「Γ ⊢ A : Sort lA」，**不要求 `A` 本身是 `Sort`**。
      *   · `A = p`（`p : P`、`P : Prop`）⇒ `dom_ty = P`、`lA = 0` ⇒ 合法
      *   · `B = p`（`p : X`、`X : Type 0`）⇒ `cod_ty = X`、`lB = 1` ⇒ 合法
-     * 旧实现用 `whnf_to_sort(dom_ty)` / `whnf_to_sort(cod_ty)` 要求它们**本身**
+     * 若用 `whnf_to_sort(dom_ty)` / `whnf_to_sort(cod_ty)` 要求它们**本身**
      * 是 `Sort` ⇒ 这两条恰好在修前**也**是红（那是缺陷），修后**必须绿**。
      *
      * ⇒ 本节改成**正向**断言（修前红、修后绿），并保留"负向"的方向：

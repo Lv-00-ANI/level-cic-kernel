@@ -365,7 +365,7 @@ int main(void) {
         ck_err(lz2_ind_is_indexed(a, ind, &idx), LZ_OK, "⑤c is_indexed 可读");
         ck(idx == 0, "⑤d 它是 AUTO 档");
 
-        /*  **CIC-B3 的修法（2026-11-09，协调者裁定）**：AUTO 档 ⇒ **OK + 空表**
+        /*  **CIC-B3 的修法（协调者裁定）**：AUTO 档 ⇒ **OK + 空表**
          *
          * 修前这里断言的是 `LZ_E_INTERNAL`（"没有索引可算 ⇒ 不该调"）。
          * 那个契约**逼出第二份实现**：`infer(Construct)` 要给 AUTO 档另写一条
@@ -514,7 +514,7 @@ int main(void) {
      *
      * 判据：表区耗尽时 `lz2_construct_indices` 必须**返回** `LZ_E_ARENA_FULL`，
      * 而不是崩溃、也不是返回一张"填了一半"的索引表。
-     * （`[实测]` 这条在 `tools/_b2_probe3.c` 上跑过：`full => 1`。） */
+     * （实测 这条在 `tools/_b2_probe3.c` 上跑过：`full => 1`。） */
     {
         static unsigned char small_buf[1u << 23];
         lz2_arena sa;

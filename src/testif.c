@@ -3,9 +3,9 @@
  * ## 整段只在 `LZ2_TEST_BUILD` 里
  *
  *   产品构建（不带 `-DLZ2_TEST_BUILD`）下本文件预处理成**空翻译单元**
- *   ⇒ 零符号、零字节、零暴露。`[实测]` 产品 `.o` 的 `nm` 输出：0 个定义符号。
+ *   ⇒ 零符号、零字节、零暴露。实测 产品 `.o` 的 `nm` 输出：0 个定义符号。
  *
- * ##  T3（2026-11-13）：这三段原先是 `infer.c` 的末尾
+ * ##  T3（）：这三段原先是 `infer.c` 的末尾
  *
  *   搬过来的东西（**逐字**，只改了 `static` 函数的**调用名**，见下）：
  *
@@ -67,14 +67,14 @@
  *
  *   `inf_ctx`（`infer.h:87`）是**产品**结构：加一个字段会改
  *   `sizeof(struct lz2_inf_ctx)` ⇒ 产品二进制的布局变化 ⇒ 违反本轮的
- *    **2026-11 更正（，D4）**：
+ *    **2026-11 更正（D4）**：
  *      上面这条"不得改 `inf_ctx` 布局"的约束**已经被 打破了**
  *      （加了 `const lz2_resolver *res;`，`sizeof` 352→360）。
  *      ⇒ 本条**不再是约束**，改为一条**更强的**要求：
  *
  *        **CTX-ZERO**：本文件里**每一处** `inf_ctx c;` 都必须 `memset(&c,0,sizeof c);`
  *
- *      `[实测]` 本函数的兄弟 `lz2_test_case_matches` 一直有 memset（所以从没崩），
+ *      实测 本函数的兄弟 `lz2_test_case_matches` 一直有 memset（所以从没崩），
  *      而本函数与另一处漏了 ⇒ `res` 是栈上垃圾 ⇒ `inf_case` 解引用 ⇒
  *      `0xC0000005`（审核 5/5 复现）。**已修**，判据是在
  *      `-ftrivial-auto-var-init=pattern` 下 `test_fix_wf_align` 必须 16/0。
@@ -160,9 +160,9 @@ lz2_verdict lz2_test_case_matches(lz2_arena *a, lz2_theta *th,
     memset(&c, 0, sizeof c);
     c.a = a;
     c.th = th;
-    /*  **R523（D1）**：**这里必须有非 NULL 的 `c.env`**。
+    /*  **这里必须有非 NULL 的 `c.env`**。
      *
-     * 旧写只设 `c.a/c.th`，且上面那句"其余字段置 0/NULL —— `inf_case_matches` 不读它们"
+     * 若只设 `c.a/c.th`，且上面那句"其余字段置 0/NULL —— `inf_case_matches` 不读它们"
      * **是假的**：`lz2_inf_case_matches` 会把 `c->env` 传给 whnf/conv，conv 的 R-PI 回调再进 infer，
      * 那里直接 `c->env->get_type(...)` 解引用。审核实测：`idx=\u68c0下标`、`actual=Const 910` ⇒ **0xC0000005 崩溃**；
      * 两侧任一是 `Const` 都崩。产品路径不会走到这里（ctx 由 `infer_with` 构造），但测试不应该崩。 */
@@ -233,9 +233,9 @@ lz2_verdict lz2_test_fix_wf_align(lz2_arena *a, lz2_env *env,
 
     if (a == NULL || th == NULL) return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
 
-    /*  **CTX-ZERO（2026-11，对抗性D1）**：必须 `memset`。
+    /*  **CTX-ZERO（对抗性D1）**：必须 `memset`。
      *
-     * `[实测]` 修前本函数**不** memset ⇒ `inf_ctx::res` 是栈上的**垃圾指针**
+     * 实测 修前本函数**不** memset ⇒ `inf_ctx::res` 是栈上的**垃圾指针**
      * （gdb 实测 `0xfefefefefefefefe`），而 `inf_case` 会**解引用**它：
      *
      *     if (c->res != NULL && c->res->fn != NULL) { ... }   // infer.c:2789
@@ -254,8 +254,8 @@ lz2_verdict lz2_test_fix_wf_align(lz2_arena *a, lz2_env *env,
     /* 与 `lz2_test_case_matches` 逐字同形的 ctx 初始化（P-47.1）。 */
     memset(&c, 0, sizeof c);   /*  CTX-ZERO：见上一条注释（`inf_ctx::res` 不得是垃圾） */
     {
-        /*  **R523（D2）**：**不能让 `c.env` 指向块作用域的 `tmp`**。
-         * 旧写在 `{}` 内取地址，块结束后下面的 `lz2_inf_ty_eq(&c, …)` 仍在用它
+        /*  **不能让 `c.env` 指向块作用域的 `tmp`**。
+         * 若在 `{}` 内取地址，块结束后下面的 `lz2_inf_ty_eq(&c, …)` 仍在用它
          * ⇒ **use-after-scope UB**（C11 6.2.4p2）。审核：本工具链无 ASan 运行时，故无动态复现；
          * 但同文件的兄弟钩子就是正确写法（`c.env = &c.env_buf`）。这里一律改用静态存储。 */
         lz2_inf_fill_env(env, &c.env_buf);

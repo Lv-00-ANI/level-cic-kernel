@@ -135,7 +135,7 @@ typedef enum {
  *   判据：`test_cic_positivity.c` 组 G。 */
 #define LZ2_POS_SELF_ANON ((uint32_t)0xFFFFFFFFu)
 
-/*  **回填 Ind 的正性入口**（2026-11, ）。
+/*  **回填 Ind 的正性入口**（）。
  *
  * 回填的 `Ind` 用 **`Ind(ind)` 句柄**引用自己，没有 `self` 变量
  * ⇒ 旧入口的 `self` 参数对它无意义。本入口直接逐 `ind`。

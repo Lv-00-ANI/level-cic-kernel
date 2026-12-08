@@ -64,7 +64,7 @@ typedef unsigned int lz2_lvl;
  *   dom_lvl(Prop) = const 1     ← 这一行就是它在代码里的唯一位置
  *   dom_lvl(Type n) = n
  *
- * 旧实现把这条散在三处，R2-01 的 Pi 层级 9/9 全错就是这个后果。 */
+ * 若把这条散在三处，R2-01 的 Pi 层级 9/9 全错就是这个后果。 */
 lz2_lvl lz2_dom_lvl(lz2_lvl level_of_domain);
 
 /* **层级的后继 —— 全内核唯一的层级 `+1` 处**（P-47.1 / LVL-OVF）
@@ -77,7 +77,7 @@ lz2_lvl lz2_dom_lvl(lz2_lvl level_of_domain);
  *     无法表示 ⇒ `*ok = 0`，返回 `0`（**调用者必须检查 `*ok`**）
  *   `ok` 可为 NULL（调用者确定不会溢出时）。
  *
- * ## 为什么要有它（`[实测]`，2026-11 的 LVL-OVF）
+ * ## 为什么要有它（实测 ，2026-11 的 LVL-OVF）
  *
  *   修前全仓有 **4 处**裸 `+1u` 作用在层级上：
  *
@@ -86,7 +86,7 @@ lz2_lvl lz2_dom_lvl(lz2_lvl level_of_domain);
  *       infer.c   inf_sig_tail_level         ← 回绕
  *       posjudge.c lz2_infer_no_ctx          ← 回绕（**在产品构建里**，不在 #ifdef 内）
  *
- *   `[实测]` 构造一个签名里提到 `Type_(MAX-1)` 的归纳类型：
+ *   实测 构造一个签名里提到 `Type_(MAX-1)` 的归纳类型：
  *
  *       内核判 **YES**，推出的宇宙 = `0x00000001`（回绕）
  *       饱和模型应为        `0xFFFFFFFE`
@@ -119,7 +119,7 @@ lz2_lvl lz2_level_of_pi(lz2_lvl dom_sort, lz2_lvl cod_sort);
  *
  * **为什么要它**（P-17 的教训）：
  *
- *   旧写法是 `infer.c` 自己取 `sort_level`、自己决定减不减 1、
+ *   若法是 `infer.c` 自己取 `sort_level`、自己决定减不减 1、
  *   再调 `lz2_level_of_pi`。
  *   ⇒ `infer.c` **重新表达了** "dom_sort 是什么"这件事。
  *   ⇒ 它的理解与 `lz2_level_of_pi` 的参数语义漂移 ⇒ P-17。

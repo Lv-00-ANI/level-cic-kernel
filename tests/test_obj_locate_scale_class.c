@@ -1,11 +1,10 @@
 /* test_obj_locate_scale_class.c - `set_name` 的成本**不随规模翻倍**（含表的名字是退化类）
  *
- * ## 缺陷（对抗审核 M-1，R733 实测确认）
- *
+ * *
  * `obj_name_hash` 对**含表的项**（`n->c != 0`）放弃哈希（`obj.c`：`if (n->c != 0u) return 0;`）
  * ⇒ `lz2_obj_locate` 退回到**全扫活动对象**。于是"用含表的项当名字"这条路是 Θ(N²)。
  *
- * `[实测，R733]` 用 `Construct(ctor, [Sort(i)])`（结构互不相同、但节点含一张实参表）当名字，
+ * 实测 用 `Construct(ctor, [Sort(i)])`（结构互不相同、但节点含一张实参表）当名字，
  * 逐个 `set_name`（它**先问 locate**）：
  *
  *     N=250   3.02 ms   **12.07 µs/名**

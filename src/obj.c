@@ -41,7 +41,7 @@
 struct lz2_obj_ent {
     uint32_t type_id;
     uint32_t refcount;      /* 0 ⇒ 空闲槽 */
-    /*  term 载荷（2026-11）：`env_adapter` 要用它给内核提供 `Const` 的类型/体。
+    /*  term 载荷（）：`env_adapter` 要用它给内核提供 `Const` 的类型/体。
      * 0 = 无载荷。**本模块不管它的生命周期**（arena 一次性释放，池可复用）
      * ⇒ 调用者必须保证"载荷指向的项还活着"。见 `obj.h` 的契约。 */
     uint32_t payload;
@@ -51,9 +51,9 @@ struct lz2_obj_ent {
     uint8_t  flags;         /* LZ2_OBJ_FLAG_* */
     uint16_t handle_count;   /*  open handles (D-10 / INV-OM-4); 0xFFFF = full */
     uint32_t name_hash;      /*  hash of the stored NAME (0 = none/unhashed) */
-    /*  **R715（性能）**：名字下标里的**链下一节点**（槽下标，0 = 链尾）。
+    /*  名字下标里的**链下一节点**（槽下标，0 = 链尾）。
      *
-     * 旧结构用**线性探测**存同哈希的多个条目：`[实测]` 8000 个同名对象的
+     * 旧结构用**线性探测**存同哈希的多个条目：实测 8000 个同名对象的
      * `set_info_term` 要 **75 µs/次**（第 k 次插入要走 k 步 ⇒ 簇内 Θ(n²)）。
      * 现在每个哈希只占**一个**键槽（它存链头），重复者挂在这条链上 ⇒ 插入 O(1)。
      * 代价：**+4 B/条目**（实测基线 138.33 → 约 142.3 B/obj）。 */
@@ -81,12 +81,12 @@ struct lz2_obj_ent {
     /* D8 ：声明时 arena 的**世代号**。不符 ⇒ 声明不可用。 */
     uint32_t epoch;          /* = arena->gen at declare time */
     uintptr_t arena_id;      /* = the arena pointer at declare time */
-    /*  **R380（D-1）**：有多少个活声明指名本 kind。旧版用普通引用计数
+    /*  有多少个活声明指名本 kind。旧版用普通引用计数
      * 表示"声明持有"，与调用者的引用**不可区分** ⇒ 两次 `unref` 就能杀死一个活声明
      * 仍指名的 kind（实测 `invariant=255`）。 */
     uint16_t kind_pin;
     /* 世代语义是 `LZ2_OBJ_GEN_BITS`(=8) 位 ⇒ 字段就用 `uint8_t`。
-     * 旧写是 `uint16_t` 而只用低 12 位（注释还写 `0..255`）——
+     * 若`uint16_t` 而只用低 12 位（注释还写 `0..255`）——
      * "字段宽于语义"是三套约定里最容易出错的一种：读代码的人会以为能到 65535。
      * 现在字段宽度、语义宽度、句柄里的位宽**三处一致**，且由 `obj_limits.h` 一处定义。 */
     uint8_t  gen;
@@ -124,7 +124,7 @@ _Static_assert(sizeof(((struct lz2_obj_ent *)0)->info_mask) == 1,
 
 /*  **OBJ-LOOKUP-CACHE**：`find_cid_c` 是线性扫描，而 `env_adapter` 在
  * **每一步 `Const` whnf** 都要问 `decl_type`/`decl_body`。
- * `[实测]` 2000 个声明下，同一个常量查 20 万次 = **170 ms**（~850 ns/次）。
+ * 实测 2000 个声明下，同一个常量查 20 万次 = **170 ms**（~850 ns/次）。
  *
  * 缓存放在**槽区前部**（控制块不能撑大：`pool_init` 用
  * `sizeof(struct lz2_obj_pool)` 判"控制块与槽区是否重叠"），并由
@@ -138,11 +138,11 @@ _Static_assert(sizeof(((struct lz2_obj_ent *)0)->info_mask) == 1,
  * 旧版是 16 槽直接映射缓存：同一个常量的热路径解了（`170 ms -> 1 ms`），
  * 但"2000 个不同常量各查一次"仍是 O(N)。按 cap 配索引后两者都是 O(1)。 */
 #define LZ2_OBJ_IDX_MIN     8u
-/*  **R241**：上限从 4096 提到 1<<20。旧上限使 `idx_cap >= 2*cap` 在 cap>2048 时
+/*  上限从 4096 提到 1<<20。旧上限使 `idx_cap >= 2*cap` 在 cap>2048 时
  * **不成立** ⇒ 负载因子 > 0.5 ⇒ 有 cid 永远装不进索引
  * ⇒ 未命中不能被当成「不存在」，所以写路径只能回退 O(N) 扫描。
  * 现在 8 字节/槽 × ≤ 2 cap ⇒ cap=20000 时索引 ~320 KB（条目区 2.8 MB）。 */
-/*  **R287（实测 100 万对象）**：索引表大小必须能装下 `2 * cap` 才能保持设计的
+/*  索引表大小必须能装下 `2 * cap` 才能保持设计的
  * 负载因子 0.5。
  *
  *  **R739 改名**：旧名 `LZ2_OBJ_IDX_MAX` 与 `obj_limits.h` 里"句柄下标上限"撞名——
@@ -151,7 +151,7 @@ _Static_assert(sizeof(((struct lz2_obj_ent *)0)->info_mask) == 1,
  *   撞名的后果是编译期 `redefined`，但若两者恰好同值就会**静默串味**——所以改名，不改值。 */
 #define LZ2_OBJ_IDXTBL_MAX  (1u << 21)
 
-/*  **R297**：墓碑。空槽是 0（唯一的链尾），摘除写墓碑，探测跨过墓碑。 */
+/*  墓碑。空槽是 0（唯一的链尾），摘除写墓碑，探测跨过墓碑。 */
 #define LZ2_IDX_TOMB        0xFFFFFFFFu
 
 /* 条目下标 + 1；0 表示地址未被占用。靶位 0 表示空（cid 本身永不为 0）。 */
@@ -176,13 +176,13 @@ struct lz2_obj_pool {
     uint32_t live;          /* 活动对象数 */
     uint32_t free_head;     /*  free-list head (idx+1; 0 = empty) */
     uint32_t free_count;    /*  slots on the free list */
-    /*  **R332（U-2 / OM-17 S-5）**：已退役的 kind 编号位图。一个 kind 记录被释放后，
+    /*  已退役的 kind 编号位图。一个 kind 记录被释放后，
      * 它的编号**不再被分配** —— 否则同一个号可以换一套字段重新注册，读回来的记录
      * 与先前那个**同号不同义**。本仓已对 cid 采用同一纪律（墓碑，IDX_TOMB）。 */
     uint32_t retired_mask;
 };
 
-/*  **R416（的缺陷 4）**：**cid 的 home 桶 = 一个函数**。
+/*  **cid 的 home 桶 = 一个函数**。
  *
  * 旧表达式 `cid_home(cid, mask)` 在本文件里出现了 **5 处**（改一处就会不一致），
  * 且它在 **2 的幂掩码上是双射** ⇒ 同余的 cid（如 `1 + j*ic`）**全落同一个 home 桶**，
@@ -217,12 +217,12 @@ static uint32_t *obj_idx_slot(const struct lz2_obj_pool *p)
 
 /* ------------------------------------------------------------------ */
 /* 池                                                                  */
-/*  **R739（现代化第 3 步）**：位宽**派生自** `obj_limits.h`，不再硬编码。
- * 旧写 `0x000FFFFFu` / `20u` 与 `gen & 0xFFFu` 是三个互相独立的魔数，而 `obj.h` 里又有一个
+/*  位宽**派生自** `obj_limits.h`，不再硬编码。
+ * 若`0x000FFFFFu` / `20u` 与 `gen & 0xFFFu` 是三个互相独立的魔数，而 `obj.h` 里又有一个
  * `LZ2_OBJ_MAX_CAP 0xFFFFFu` —— 四个地方必须一致却没有任何东西检查它们。
  * 现在只有一个来源：`obj_limits.h`。改那个文件就改了全部。 */
 #define LZ2_H_IDX_BITS  (LZ2_OBJ_IDX_BITS)
-/*  **位移 = 下标位宽**，不是世代位宽。`[实测，R739]` 第一版把它写成 `LZ2_OBJ_GEN_BITS`（8），
+/*  **位移 = 下标位宽**，不是世代位宽。实测 第一版把它写成 `LZ2_OBJ_GEN_BITS`（8），
  * 于是 `h >> 8` 与 `gen << 8` 对不上 24 位的下标掩码 ⇒ 解码出的世代是垃圾值
  * ⇒ **每槽只复用 1–2 次就判定退役**（判据 `test_obj_churn_exhaustion` 立刻红了：
  * cap=1 只成功 2 次而不是 256 次）。这正是"派生"不等于"可以直接换个名字"的例子。 */
@@ -244,8 +244,8 @@ size_t lz2_obj_pool_bytes(uint32_t cap)
     /* 缓冲里只放 `cap` 个槽 + 64 字节对齐余量。
      * 控制块**不**在这里 —— 它走 `lz2_obj_pool_sizeof()`。
      *
-     *  **OBJ-OVF（2026-11 修）**：`cap * sizeof(ent) + 64` 在 **32 位 `size_t`**
-     *   下会回绕。`[实测]`（，`-m32 -S` 的汇编 + 算术复算）：
+     *  **OBJ-OVF（修）**：`cap * sizeof(ent) + 64` 在 **32 位 `size_t`**
+     *   下会回绕。实测 （`-m32 -S` 的汇编 + 算术复算）：
      *
      *       cap = 0x15555556 (357913942) ⇒ 真实需要 4,294,967,304 字节
      *       而 32 位下 `bytes()` 返回 **72**
@@ -291,7 +291,7 @@ lz2_obj_pool *lz2_obj_pool_placement_new(void *buf)
     p->live = 0u;
     p->free_head = 0u;
     p->free_count = 0u;
-    /*  **R350（D2）**：这个字段此前**从未被初始化** —— 脏控制块会让新池
+    /*  这个字段此前**从未被初始化** —— 脏控制块会让新池
      * 开局就认为某些 kind 已退役（审核实测：`memset(0xFF)` 后 `register(THEOREM)` 返 **75**，
      * 而新池没有任何退役历史）。 */
     p->retired_mask = 0u;
@@ -310,7 +310,7 @@ lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap)
 
     if (p == NULL || buf == NULL) return LZ_E_INTERNAL;
     if (cap == 0u) return LZ_E_INTERNAL;
-    /*  **R261（D1）**：句柄的 idx 只有 **20 位**。
+    /*  句柄的 idx 只有 **20 位**。
      *
      * 没有这个上界时，`cap = 0x100001` 会让 `(idx+1) & 0xFFFFF` 静默截断：
      *   · 两个**不同的活对象**拿到同一句柄（`unref` 一个会杀错）；
@@ -337,7 +337,7 @@ lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap)
     reuse = (p->magic == LZ2_OBJ_POOL_MAGIC) ? 1 : 0;
     if (reuse != 0 && p->used > cap) return LZ_E_BAD_REF;
     if (reuse != 0 && p->live != 0u) return LZ_E_BAD_REF;
-    /*  **R254**："耗尽"的正确形式是 **room == 0**（有回收后 `used == cap` 不再等于满）。
+    /*  "耗尽"的正确形式是 **room == 0**（有回收后 `used == cap` 不再等于满）。
      * 在**清空之前**判定，否则清完就没信号了。 */
     if (reuse != 0) {
         uint32_t spare = (cap > p->used) ? (cap - p->used) : 0u;
@@ -345,17 +345,17 @@ lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap)
         if (spare + p->free_count == 0u) return LZ_E_ARENA_FULL;
     }
 
-    /*  **R254（D3）**：`p->cap` 必须在**算表地址之前**写入。
+    /*  `p->cap` 必须在**算表地址之前**写入。
      *
      * 旧版在零表之后才写 `p->cap`，而 `obj_idx_key(p)`/`obj_name_key(p)` 都用
      * `p->cap` 推地址 ⇒ 复用降容（cap 32→8）时把新的 `ents` 当基址、用**旧的**
      * cap 算偏移 ⇒ 向**调用者缓冲区之前**写了 128 字节（审核用 canary 实测）。 */
-    /*  **R299（D4）**：几何检查必须在**提交之前**。旧版先写 cap/magic、后检查，
+    /*  几何检查必须在**提交之前**。旧版先写 cap/magic、后检查，
      * 于是被拒的池仍自称已初始化，而 `ents` 是 NULL ⇒ 随后按 cid 读**直接崩溃**（0xC0000005）。 */
     if (obj_idx_cap(cap) < 2u * cap) return LZ_E_INTERNAL;
     p->cap = cap;
     p->magic = LZ2_OBJ_POOL_MAGIC;
-    /*  **R288（1M 实测的坑）**：索引必须装得下 `2 * cap`（此处保留为同一条断言的第二道，
+    /*  索引必须装得下 `2 * cap`（此处保留为同一条断言的第二道，
      * 因为上面的检查已经保证它；写成显式检查是为了让"收紧钳位"仍然响亮）。 */
     if (obj_idx_cap(cap) < 2u * cap) {
         p->magic = 0u;
@@ -379,13 +379,13 @@ lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap)
 
     if (reuse == 0) {
         p->used = 0u;
-        /*  **R350（D2）**：**非复用**的池没有退役历史 ⇒ 必须清零。复用的池**保留**它
+        /*  **非复用**的池没有退役历史 ⇒ 必须清零。复用的池**保留**它
          * （退役是表状态，与 `used` 同一纪律）。 */
         p->retired_mask = 0u;
     }
     p->live = 0u;
 
-    /*  **R254（D5）**：全部槽清零后**重建 free-list**。
+    /*  全部槽清零后**重建 free-list**。
      * 旧版把 `free_head/free_count` 置 0 而不重建 ⇒ 复用后 `room = cap - used`
      * 永久丢掉那些空闲槽（审格 F4：cap=8、used=3 的池只能再建 5 个）。 */
     for (i = 0u; i < cap; i += 1u) {
@@ -402,14 +402,14 @@ lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap)
         p->ents[i].epoch = 0u;
         p->ents[i].arena_id = 0u;   /*  回收槽不得把上一任的 arena 带给新对象 */
         p->ents[i].arena_id = 0u;   /*  回收槽不得把上一任的 arena 带给新对象 */
-        /*  **R261（D3）**：**复用时不再加世代**。
+        /*  **复用时不再加世代**。
          *
          * 复用的前提是 `live == 0`，而每个 `refcount == 0` 的槽在**释放时**
          * 已经 `gen+1`（主槽与类型分支都是）；退役槽（`gen>=0xFFF`）反正不进链。
          * 所以这里再 `+1` 对句柄安全**零贡献**，只会把每槽的 4096 代预算
          * 按"每次 init 一代"烧掉（实测：1 个对象 + 4094 次 init 就 `room==0`；
          * create/delete/init 交替 ⇒ **2048** 轮就撞墙）。 */
-        /*  **R356（D1）**：清槽循环漏了 `name_hash` ⇒ 重新 init 后会留下
+        /*  清槽循环漏了 `name_hash` ⇒ 重新 init 后会留下
          * "幽灵活槽"（`survey` 虚增 live；活记录带着垃圾哈希时 `invariant` 看不到）。 */
         p->ents[i].name_hash = 0u;
         p->ents[i].next_free = 0u;
@@ -439,7 +439,7 @@ uint32_t lz2_obj_count(const lz2_obj_pool *p)
 
 /* ------------------------------------------------------------------ */
 /* L2：操作                                                            */
-/*  **R258（D6）**：**唯一分配器**。`create_impl` 与 `bind_const` 曾各自
+/*  **唯一分配器**。`create_impl` 与 `bind_const` 曾各自
  * 手写一份分配逻辑：后者不走 free-list、不初始化 `gen` ⇒ 常量绑定**永不回收**，
  * 而在脏缓冲上句柄一出就是死的。现在只有这一处负责"取一个槽"。 */
 /*  KIND records are validated by `invariant`, which runs earlier in the file. */
@@ -449,7 +449,7 @@ static lz2_err kind_validate(const lz2_kind_type *kt);
 
 
 
-/*  **R295（1M 规模账本的第三项）**：释放时必须**摘掉 cid 的键**，否则重新声明同一个 cid 时
+/*  释放时必须**摘掉 cid 的键**，否则重新声明同一个 cid 时
  * `find_cid` 命中一个已死条目、不能信任"不存在"、退回**全扫** ⇒ 重声明 N 个对象是 Θ(N²)
  * （实测：200k 重声明 50 s 未完）。
  *
@@ -511,7 +511,7 @@ static int obj_name_hash(const lz2_arena *a, lz2_term root, uint32_t *out)
         case LZ2_T_PI:
         case LZ2_T_LAM:
         case LZ2_T_APP:
-            /*  **R434（D1）**：**不能把 `c` 算进去**。
+            /*  **不能把 `c` 算进去**。
              *
              * `Pi`/`Lam` 的 `c` 是 **binder 名**（一个句柄），而 `struct_eq` **不比较它**（P-04）。
              * 把它哈希进去 ⇒ 两个**结构相等**的名字得到**不同的键** ⇒ `obj_name_absent`
@@ -601,7 +601,7 @@ static int obj_name_hash(const lz2_arena *a, lz2_term root, uint32_t *out)
         if (n->a != LZ2_TERM_NONE) { stack[sp] = (lz2_term)n->a; sp += 1u; }
     }
     *out = h | 1u;
-    /*  **R299（D2）**：键空间是任意 32 位，而删除标记偷了其中一个值。
+    /*  键空间是任意 32 位，而删除标记偷了其中一个值。
      * 实测：level = 0xCCF4AD79 的 SORT 算出 0xFFFFFFFF ⇒ `absent` 把它当墓碑跳过 ⇒
      * `locate` 假否定 ⇒ 重名被接受。一处归一（仍为奇数、非 0）。 */
     if (*out == LZ2_IDX_TOMB) *out ^= 2u;
@@ -630,9 +630,9 @@ static void obj_name_insert(const struct lz2_obj_pool *p, uint32_t hash, uint32_
     for (step = 0u; step < ic; step += 1u) {
         uint32_t *k = obj_name_key(p);
 
-        /*  **R715**：**一个哈希只占一个键槽**（它存链头），重复者挂链 ⇒ 插入 O(1)。
-         * 旧写对每个重复都继续线性探测下一个空槽 ⇒ 簇内第 k 次插入要走 k 步。
-         * 同时修正：复用**第一个碱碑位**（旧写只看空槽，碱碑只能被跳过）。 */
+        /*  **一个哈希只占一个键槽**（它存链头），重复者挂链 ⇒ 插入 O(1)。
+         * 若对每个重复都继续线性探测下一个空槽 ⇒ 簇内第 k 次插入要走 k 步。
+         * 同时修正：复用**第一个碱碑位**（若只看空槽，碱碑只能被跳过）。 */
         if (k[at] == hash) {
             p->ents[slot1 - 1u].name_next = obj_name_slot(p)[at];
             obj_name_slot(p)[at] = slot1;
@@ -696,7 +696,7 @@ static void obj_name_remove(const struct lz2_obj_pool *p, uint32_t hash, uint32_
  * 那个函数没了调用者。留着它就是死代码（本仓不允许）。 */
 
 
-/*  **R274（D1）**：**所有 cid 写者都必须入索引**。
+/*  **所有 cid 写者都必须入索引**。
  *
  * 写路径的 `find_cid` 在 `used*2 <= ic` 时把"探到空槽"当**权威不存在** ⇒ 一个建了 `cid`
  * 却没入索引的条目对写路径**永远不存在**，而读路径扫描时会顺手补写
@@ -720,9 +720,9 @@ static void idx_insert_cid(const struct lz2_obj_pool *p, uint32_t cid, uint32_t 
     }
 }
 
-/*  **R275（D2）**：声明对它的 kind **持有一个引用**。释放时按
+/*  声明对它的 kind **持有一个引用**。释放时按
  * `cid = kind 号` 找回那个 KindType 并 `unref`。 */
-static struct lz2_obj_ent *ent_get_mut(lz2_obj_pool *p, lz2_handle h);   /* R380 (D-1) */
+static struct lz2_obj_ent *ent_get_mut(lz2_obj_pool *p, lz2_handle h);   /* */
 
 static lz2_err decl_release_kind(lz2_obj_pool *p, uint32_t kind_no)
 {
@@ -730,12 +730,12 @@ static lz2_err decl_release_kind(lz2_obj_pool *p, uint32_t kind_no)
     lz2_err rc;
 
     if (kind_no == 0u) return LZ_OK;
-    /*  **R278（D9）**：旧版 `(void)lz2_obj_unref(...)` 丢掉被拒的释放
+    /*  旧版 `(void)lz2_obj_unref(...)` 丢掉被拒的释放
      * ⇒ 不可见的漏引用。现在把结果交回调用者：我们持有该 kind 的引用，
      * 所以释放失败本身就是不一致（除非有人绕过了 `set_decl_kind`）。 */
     rc = lz2_obj_find(p, kind_no, &h);
     if (rc != LZ_OK) return LZ_E_OBJ_NOT_FOUND;
-    /*  **R282（D7）**：若这个 kind 还有打开的句柄，`unref` 会报
+    /*  若这个 kind 还有打开的句柄，`unref` 会报
      * E-OM-ORPHAN-HANDLE（实测：同一组调用只差一个打开的句柄 ⇒ 计数 12 vs 13）。
      * 待死的对象已经指不到东西了 ⇒ 先用公开 API 把句柄排空（与 tmeta 分支同一政策），
      * 使"释放失败"变成**不可达**，而不是被 `(void)` 吞掉。 */
@@ -800,9 +800,9 @@ static lz2_err create_impl(lz2_obj_pool *p, uint32_t type_id, uint8_t info_mask,
 
     if (p == NULL || out == NULL) return LZ_E_INTERNAL;
     *out = LZ2_HANDLE_NONE;
-    /*  **R716（D5）**：**先验池魔数**。
+    /*  **先验池魔数**。
      * `declare` / `kind_register_defaults` 对"从未成功 init 的池"返 `INTERNAL`，而 `create`/`bind_const`
-     * 原来**直接往下走**（`[实测]` 同一个坏池上 `create` 返 1、`bind_const` 返 1，
+     * 原来**直接往下走**（实测 同一个坏池上 `create` 返 1、`bind_const` 返 1，
      * 而 `declare` 返 255）。同一种坏输入在几个入口上报不同的码，读代码的人无法相信其中任何一个。 */
     if (p->magic != LZ2_OBJ_POOL_MAGIC) return LZ_E_INTERNAL;
     if (!lz2_obj_layer_ok(type_id)) return LZ_E_OBJ_WRONG_LAYER;
@@ -810,9 +810,9 @@ static lz2_err create_impl(lz2_obj_pool *p, uint32_t type_id, uint8_t info_mask,
      * "`type_id >= LZ2_OBJ_TYPE_MIN` 的都是**用户定义的对象类型**"（现有测试用 20/41/77）。
      * OBJECT-MODEL §9 的 `E-OM-TYPEKEY-UNKNOWN` 指的是 NT 式的**头类型**（D-9 的六种），
      * 在本模型里**没有对应物** ⇒ 不加这个码（未被发射的码是装饰）。 */
-    /*  **R716（D4）**：`KIND` 也是保留值。
+    /*  `KIND` 也是保留值。
      *
-     * 旧写只拒 `DECL` / `BIND`，于是 `create(p, KIND, 0, &h)` **成功**，造出一个**没有 kind 号的 kind**：
+     * 若只拒 `DECL` / `BIND`，于是 `create(p, KIND, 0, &h)` **成功**，造出一个**没有 kind 号的 kind**：
      * `kind_at` 返 `NONE`、又能 `bind_instance`。 kind 号只能由 `kind_register` 分配（它走
      * `allow_reserved`）—— 公开的 `create` 拿不到号，就不应该能造出这个形状。 */
     if (!allow_reserved &&
@@ -841,7 +841,7 @@ static lz2_err create_impl(lz2_obj_pool *p, uint32_t type_id, uint8_t info_mask,
     }
     p->ents[i].info_mask = info_mask;
     p->ents[i].handle_count = 0u;
-    /*  **R308（实测）**：`name_hash` 必须清零。R292 新增该字段时漏了这里 ⇒
+    /*  `name_hash` 必须清零。R292 新增该字段时漏了这里 ⇒
      * **复用槽带着上一任的哈希**，于是一个全新对象继承了它。
      * `invariant` 的新检查（name_hash 非 0 必须有 NAME 值）把它抓了出来。 */
     p->ents[i].name_hash = 0u;
@@ -902,9 +902,9 @@ lz2_err lz2_obj_ref(lz2_obj_pool *p, lz2_handle h)
     return LZ_OK;
 }
 
-/*  **R711（D3 结构性修法）**：**条目的"死亡清理"只能有一份**。
+/*  **条目的"死亡清理"只能有一份**。
  *
- * 旧实现有**两份**：普通释放（完整）与"类型降到 0 引用"的释放（漏了名字桶键、cid 键、
+ * 若有**两份**：普通释放（完整）与"类型降到 0 引用"的释放（漏了名字桶键、cid 键、
  * `arena_id`/`kind_pin`、KIND 退役位—— `` 先按最小修法补齐）。同一语义两处实现是本仓反复治理的对象：
  * 它会让"漏清一个字段"这类缺陷**在结构上可能再发生**。
  *
@@ -960,7 +960,7 @@ lz2_err lz2_obj_unref(lz2_obj_pool *p, lz2_handle h)
     struct lz2_obj_ent *e = ent_get_mut(p, h);
 
     if (e == NULL) return LZ_E_BAD_REF;
-    /*  **R267（OBJECT-MODEL §4.4 / INV-OM-4）**：`ref_count == 0 ∧ handle_count > 0` 是
+    /*  `ref_count == 0 ∧ handle_count > 0` 是
      * **非法**状态（E-OM-ORPHAN-HANDLE）。本实现在 `refcount → 0` 时回收，所以
      * 若还有未结束的 open，**拒绝这次 unref**（宁报错不给错状态）。 */
     if (e->refcount == 1u && e->handle_count > 0u) return LZ_E_OM_ORPHAN_HANDLE;
@@ -984,7 +984,7 @@ lz2_err lz2_obj_unref(lz2_obj_pool *p, lz2_handle h)
                 p->ents[ti - 1u].gen == (uint16_t)h_gen((lz2_handle)tmeta)) {
                 struct lz2_obj_ent *t = &p->ents[ti - 1u];
                 if (t->refcount > 0u) {
-                    /*  **R278（D3）**：若这一次会把类型降到 0 而它**还有
+                    /*  若这一次会把类型降到 0 而它**还有
                      * 打开的句柄**，那就是 INV-OM-4 的非法状态。对象即将死亡，那些句柄
                      * 反正也指不到东西了 ⇒ 清零计数后再释放，而不是把它们留在空闲槽里。
                      * 之后再 `close` 会得到具名的 BAD_REF（句柄已不存在）。 */
@@ -1005,11 +1005,11 @@ lz2_err lz2_obj_set_payload(lz2_obj_pool *p, lz2_handle h, lz2_term payload)
 {
     struct lz2_obj_ent *e = ent_get_mut(p, h);
     if (e == NULL) return LZ_E_BAD_REF;
-    /*  **OBJ-RO-BIND（2026-11）**：`cid != 0` 的槽是**常量绑定**，
+    /*  **OBJ-RO-BIND（）**：`cid != 0` 的槽是**常量绑定**，
      * 它的 `payload` 是登记表的**被登记值** —— 只能由
      * `lz2_obj_bind_const` 写。
      *
-     * `[实测，对抗性]` 修前可以：
+     * 实测 修前可以：
      *
      *     bind_const(p, 901, 0x5678, &hb);   // OK
      *     set_payload(p, hb, LZ2_TERM_NONE); // OK —— 但 bind_const 自己拒绝 NONE
@@ -1040,7 +1040,7 @@ lz2_err lz2_obj_payload(const lz2_obj_pool *p, lz2_handle h, lz2_term *out)
     return LZ_OK;
 }
 
-/*  **OBJ-INDREG**（2026-11）：`Const(id) ↔ Ind` 登记表。
+/*  **OBJ-INDREG**（）：`Const(id) ↔ Ind` 登记表。
  *
  * 参数校验与边界见 `obj.h` 的契约（本片没有消费者）。 */
 lz2_err lz2_obj_bind_const(const lz2_arena *a, lz2_obj_pool *p,
@@ -1051,8 +1051,8 @@ lz2_err lz2_obj_bind_const(const lz2_arena *a, lz2_obj_pool *p,
 
     if (p == NULL || out == NULL) return LZ_E_INTERNAL;
     *out = LZ2_HANDLE_NONE;
-    if (p->magic != LZ2_OBJ_POOL_MAGIC) return LZ_E_INTERNAL;   /* R716 (audit #708 D5) */
-    /*  **R307（D1）**：cid 不得等于墓碑哨兵 0xFFFFFFFF。
+    if (p->magic != LZ2_OBJ_POOL_MAGIC) return LZ_E_INTERNAL;   /* */
+    /*  cid 不得等于墓碑哨兵 0xFFFFFFFF。
      * 实测：cap=8 时 `cid=0xFFFFFFFF` 与 `cid=31` 同桶；后者的插入把前者的键当空墓碑覆盖 ⇒
      * 活对象对 `find/undeclare` 永久不可见，而**同一个 cid 还能再次声明**（重复活 cid）。 */
     if (const_id == 0u || const_id == LZ2_IDX_TOMB) return LZ_E_BAD_REF;
@@ -1063,7 +1063,7 @@ lz2_err lz2_obj_bind_const(const lz2_arena *a, lz2_obj_pool *p,
     /* 重复绑定 ⇒ 拒绝（不静默覆盖）。走索引，不是全扫。 */
 
     {
-        /*  **R417（的缺陷 2）**：重复绑定的检查走 **cid 索引**（O(1)），
+        /*  重复绑定的检查走 **cid 索引**（O(1)），
          * 不再全扫 `p->used`（O(n)）。cid 在池内**唯一**（索引保证），所以
          * "存在同 cid 的活对象" 与"存在重复绑定"是同一件事。
          * 审核实测：旧全扫在 1M 对象下单次绑定 **5.18 ms**；整批 O(N²)。 */
@@ -1072,7 +1072,7 @@ lz2_err lz2_obj_bind_const(const lz2_arena *a, lz2_obj_pool *p,
         if (lz2_obj_find(p, const_id, &dup) == LZ_OK) return LZ_E_BAD_REF;
     }
 
-    /*  **R258**：与 `create_impl` 同一个分配器 ⇒ 回收、世代、计数全部一致。 */
+    /*  与 `create_impl` 同一个分配器 ⇒ 回收、世代、计数全部一致。 */
     rc = alloc_slot(p, &i);
     if (rc != LZ_OK) return rc;
 
@@ -1083,7 +1083,7 @@ lz2_err lz2_obj_bind_const(const lz2_arena *a, lz2_obj_pool *p,
     p->ents[i].height = 0u;
     p->ents[i].meta = 0u;
     p->ents[i].epoch = 0u;
-    p->ents[i].name_hash = 0u;   /*  **R356（D1）**：与 `create_impl` 同一纪律 —— 新建记录不得继承槽里的旧名字哈希 */
+    p->ents[i].name_hash = 0u;   /*  与 `create_impl` 同一纪律 —— 新建记录不得继承槽里的旧名字哈希 */
     p->ents[i].arena_id = 0u;
     p->ents[i].flags = 0u;
     {
@@ -1094,7 +1094,7 @@ lz2_err lz2_obj_bind_const(const lz2_arena *a, lz2_obj_pool *p,
     p->ents[i].cid = const_id;
     p->ents[i].info_mask = 0u;
     p->ents[i].handle_count = 0u;
-    idx_insert_cid(p, const_id, i + 1u);   /* R274 (D1) */
+    idx_insert_cid(p, const_id, i + 1u);   /* */
     p->live += 1u;
     *out = h_make((uint32_t)p->ents[i].gen, i + 1u);
     return LZ_OK;
@@ -1106,15 +1106,15 @@ lz2_err lz2_obj_resolve_const(const lz2_obj_pool *p, uint32_t const_id,
 
     if (p == NULL || out_ind == NULL) return LZ_E_INTERNAL;
     /*  **X-19**：失败时写**明显错值**（不留上一次的旧值）。
-     * `[实测]` 修前未命中时 `*out_ind` 保持哨兵（调用者若只看
+     * 实测 修前未命中时 `*out_ind` 保持哨兵（调用者若只看
      * kind/忽略 err，会拿到上一次的旧 ind）。 */
     *out_ind = LZ2_TERM_NONE;
-    /*  **R307（D1）**：cid 不得等于墓碑哨兵 0xFFFFFFFF。
+    /*  cid 不得等于墓碑哨兵 0xFFFFFFFF。
      * 实测：cap=8 时 `cid=0xFFFFFFFF` 与 `cid=31` 同桶；后者的插入把前者的键当空墓碑覆盖 ⇒
      * 活对象对 `find/undeclare` 永久不可见，而**同一个 cid 还能再次声明**（重复活 cid）。 */
     if (const_id == 0u || const_id == LZ2_IDX_TOMB) return LZ_E_BAD_REF;
     {
-        /*  **R417（的缺陷 3）**：同上，走索引。D3 的"只认 BIND"仍然成立 ——
+        /*  同上，走索引。D3 的"只认 BIND"仍然成立 ——
          * cid 唯一 ⇒ 命中后看 `type_id` 就够，不需要扫。 */
         lz2_handle h = LZ2_HANDLE_NONE;
 
@@ -1132,7 +1132,7 @@ lz2_err lz2_obj_resolve_const(const lz2_obj_pool *p, uint32_t const_id,
     return LZ_E_OBJ_NOT_FOUND;
 }
 
-/*  **R354（D4）**：**一条**空闲槽判据，`invariant` 与 `survey` 共用。
+/*  **一条**空闲槽判据，`invariant` 与 `survey` 共用。
  *
  * 旧版两处各写一份：`invariant` 要求**全字段**为空（含 cid/payload/ty/height/meta/flags/info_*），
  * 而 `survey` 只看四个字段 ⇒ 带残留的槽被一方当"垃圾"、另一方当"活对象"
@@ -1167,7 +1167,7 @@ lz2_err lz2_obj_invariant(const lz2_obj_pool *p)
     uint32_t live = 0u;
 
     if (p == NULL || p->ents == NULL) return LZ_E_INTERNAL;
-    /*  **OBJ-MAGIC（2026-11）**：先确认这是**一个初始化过的池**。
+    /*  **OBJ-MAGIC（）**：先确认这是**一个初始化过的池**。
      * 修前直接读 `p->cap`/`p->ents` ⇒ 一块被踩坏的内存会让自检本身崩掉。 */
     if (p->magic != LZ2_OBJ_POOL_MAGIC) return LZ_E_INTERNAL;
     if (p->used > p->cap) return LZ_E_INTERNAL;
@@ -1211,9 +1211,9 @@ lz2_err lz2_obj_invariant(const lz2_obj_pool *p)
                     if (e->info_termv[bi] != 0u) return LZ_E_INTERNAL;
                 }
             }
-            /*  **OBJ-INV-CID（2026-11）**：常量绑定的两个不变量。
+            /*  **OBJ-INV-CID（）**：常量绑定的两个不变量。
              *
-             * `[实测，对抗性]` 修前 `invariant` 对
+             * 实测 修前 `invariant` 对
              * `cid`/`payload` **零覆盖** ⇒ 被原始写入 `cid` 的活动槽
              * 会变出一个 `resolve_const` 能命中的**鬼绑定**，而本函数报 OK：
              *
@@ -1259,7 +1259,7 @@ lz2_err lz2_obj_invariant(const lz2_obj_pool *p)
                     if (e->ty != 0u) return LZ_E_INTERNAL;      /* 绑定不得伪装声明 */
                     if (e->payload == 0u) return LZ_E_INTERNAL; /* 绑定必须有 Ind */
                 } else if (e->type_id == LZ2_OBJ_TYPE_KIND) {
-                    /*  **R266**：kind 是对象（OBJECT-MODEL §16），它的形状是
+                    /*  kind 是对象（OBJECT-MODEL §16），它的形状是
                      * "cid = kind 号 + payload = 九个字段的打包 + ty == 0"。
                      * ⇒ 它不是声明、也不是绑定，而是第三种合法形状。 */
                     lz2_kind_type kt;
@@ -1283,7 +1283,7 @@ lz2_err lz2_obj_invariant(const lz2_obj_pool *p)
                  e->type_id == LZ2_OBJ_TYPE_DECL)) {
                 return LZ_E_INTERNAL;
             }
-            /*  **R308（的账）**：名字与它的索引记账必须一致。
+            /*  名字与它的索引记账必须一致。
              *
              * 方向是**单向**的：`name_hash != 0` ⇒ 必须有 NAME 位且已存值。反方向
              * （有值必须有哈希）需要 arena 重算，而本函数没有 arena；而且
@@ -1300,7 +1300,7 @@ lz2_err lz2_obj_invariant(const lz2_obj_pool *p)
                 return LZ_E_INTERNAL;
             }
         } else if (!slot_is_free(e)) {
-            /*  **R357（D1 后半）**：这里原本是 `slot_is_free` 的**手写副本**；
+            /*  这里原本是 `slot_is_free` 的**手写副本**；
              * R354 的注释却已声称"两处共用" —— 实际上 `survey` 是它唯一的调用点。
              * 副本比共用判据**少查** `epoch`/`arena_id`/`name_hash` ⇒ 新增字段只在一处清时它静默通过
              * （审核实测：重新 init 后 `survey` live=1 而 `count`=0）。现在**真的**共用。 */
@@ -1322,10 +1322,10 @@ static struct lz2_obj_ent *find_cid(lz2_obj_pool *p, uint32_t const_id)
 
     if (p == NULL || p->magic != LZ2_OBJ_POOL_MAGIC || const_id == 0u) return NULL;
 
-    /*  **R241（尺度）**：写路径也走索引。
+    /*  写路径也走索引。
 "
      * 旧版每次 `declare` 都线性扫 `used` 项 ⇒ 声明 N 个对象是 **O(N²)**。
-     * `[实测]` 20000 次 declare = 252 ms（12.6 µs/次）。现在：先查索引，并在**负载 ≤ 0.5**
+     * 实测 20000 次 declare = 252 ms（12.6 µs/次）。现在：先查索引，并在**负载 ≤ 0.5**
      * 时把"空槽"当作**权威的不存在**（因为此时每个 cid 都能装进索引）。
      * 条目数组仍然权威：命中仍要校验 `refcount != 0 && cid 匹配`。 */
     {
@@ -1422,7 +1422,7 @@ static const struct lz2_obj_ent *find_cid_c(const lz2_obj_pool *p,
 #endif
     }
 
-    /*  **R296（实测到的第三个悬崖）**：这里一直缺一条“**权威不存在**”的提前返回，于是每一次
+    /*  这里一直缺一条“**权威不存在**”的提前返回，于是每一次
      * miss 都要扫 Θ(used)；重声明 N 个已释放的 cid 就是 Θ(N²)（实测：2 万重声明 19.6 us/次，
      * 新声明 0.05；20 万时 55 s 跑不完）。
      *
@@ -1448,7 +1448,7 @@ static const struct lz2_obj_ent *find_cid_c(const lz2_obj_pool *p,
                     break;
                 }
                 if (keys[at] == const_id) {
-                    /*  **R237（F1）**：键已存在但它指向的条目已死
+                    /*  键已存在但它指向的条目已死
                      * （undeclare → declare 同一个 cid）。旧版这里直接 `break` 而**不刷新** ⇒
                      * 下一次查询又命中旧 slot、又回退线性扫描 ⇒ **永不自愈**。
                      * 实测：两个池 used 相同（4000），毒化后 5150 ns/次 vs 对照 50 ns/次。 */
@@ -1469,7 +1469,7 @@ static lz2_err decl_validate(const lz2_arena *a, lz2_obj_pool *p,
                              uint32_t const_id, lz2_term type, lz2_term body,
                              int transparent)
 {
-    /*  **R307（D1）**：cid 不得等于墓碑哨兵 0xFFFFFFFF。
+    /*  cid 不得等于墓碑哨兵 0xFFFFFFFF。
      * 实测：cap=8 时 `cid=0xFFFFFFFF` 与 `cid=31` 同桶；后者的插入把前者的键当空墓碑覆盖 ⇒
      * 活对象对 `find/undeclare` 永久不可见，而**同一个 cid 还能再次声明**（重复活 cid）。 */
     if (const_id == 0u || const_id == LZ2_IDX_TOMB) return LZ_E_BAD_REF;
@@ -1500,7 +1500,7 @@ lz2_err lz2_obj_declare_check(const lz2_arena *a, const lz2_obj_pool *p,
                       transparent);
     if (e != LZ_OK) return e;
 
-    /*  **R237（F4）**：容量条款必须在**预检**里。
+    /*  容量条款必须在**预检**里。
      * `` 自己写着"预检说可以、真实声明却拒绝"比没有预检更坏，
      * 而实测正是那个形状：池满时 check=0、declare=ARENA_FULL。原因是容量拒绝发生在
      * 后一步 `create_impl`。⇒ 在这里补上，使"预检 OK ⇒ 单条 declare OK"成立。
@@ -1599,7 +1599,7 @@ lz2_err lz2_obj_next(const lz2_obj_pool *p, lz2_handle from, lz2_handle *out)
     return LZ_E_OBJ_NOT_FOUND;
 }
 
-/*  **R252**：`used == cap` 不再等于"满"。room = (cap - used) + free_count。
+/*  `used == cap` 不再等于"满"。room = (cap - used) + free_count。
  * 这是 R231 那条契约（预检与真实声明同答案）在 free-list 下的正确形式。 */
 uint32_t lz2_obj_room(const lz2_obj_pool *p)
 {
@@ -1656,7 +1656,7 @@ lz2_err lz2_obj_declare(const lz2_arena *a, lz2_obj_pool *p,
     /*  the index must be filled at DECLARATION time, otherwise a miss in it could
      * never be trusted (the write path would have to keep scanning).
      *
-     *  **R282（D6）**：这里曾是**第四份**手写的插入循环（与 `idx_insert_cid`
+     *  这里曾是**第四份**手写的插入循环（与 `idx_insert_cid`
      * 同事不同写法）。R280 的注释说"四个写者共用一个函数"，在它还在时不成立。
      * 现在四个写者（declare / load / kind_register / bind_const）真的只用一个实现。 */
     idx_insert_cid(p, const_id, h_idx(h));
@@ -1820,16 +1820,16 @@ lz2_err lz2_obj_set_info_term(const lz2_arena *a, lz2_obj_pool *p,
     e = live_ent(p, h);
     if (e == NULL) return LZ_E_BAD_REF;
     if ((e->info_mask & bit) == 0u) return LZ_E_OBJ_NOT_FOUND;
-    /*  **R240（F6）**：这个对象的项必须来自**它被声明时的那个
+    /*  这个对象的项必须来自**它被声明时的那个
      * arena 与那个世代**。否则一次 `lz2_arena_init` 会让
      * 已存的句柄静默指向**另一个项** —— 审核实测：`set_name` 的判决随之翻转，而唯一性
      * 静默失效。
      *
-     *  **R730（对抗审核 H-1，高严重度）**：上面那条"纯 `create` 的条目**豁免**"是**错的**。
+     *  上面那条"纯 `create` 的条目**豁免**"是**错的**。
      *
-     * `[实测]` `create(p, NAME, ...)` 造一个对象、`set_info_term(a, p, h, NAME, Sort(5))`、
+     * 实测 `create(p, NAME, ...)` 造一个对象、`set_info_term(a, p, h, NAME, Sort(5))`、
      * 然后 `lz2_arena_init` 重新初始化同一个 arena（gen 1→2）：
-     * 旧写因为 `e->arena_id == 0` 整条跳过守卫 ⇒ `get_info_term` 返回 **OK** 且给出
+     * 若因为 `e->arena_id == 0` 整条跳过守卫 ⇒ `get_info_term` 返回 **OK** 且给出
      * 那个**已经不属于这个世代**的句柄（实测 out=1，指向 re-init 之后另一个项）。
      * 同一场景若走 `declare` 则正确返回 `LZ_E_BAD_REF`。
      *
@@ -1876,7 +1876,7 @@ lz2_err lz2_obj_get_info_term(const lz2_arena *a, const lz2_obj_pool *p,
     if (e == NULL) return LZ_E_BAD_REF;
     if ((e->info_mask & bit) == 0u) return LZ_E_OBJ_NOT_FOUND;
     if (e->info_termv[term_pos(bit)] == 0u) return LZ_E_OBJ_NOT_FOUND;
-    /*  **R240（F6）**：世代不对 ⇒ 存着的那个句柄**不是**当年写进去的项（另一个世代里
+    /*  世代不对 ⇒ 存着的那个句柄**不是**当年写进去的项（另一个世代里
      * 它可能指向完全无关的东西）。宁报错不给错。 */
     if (e->arena_id != 0u &&
         (e->arena_id != (uintptr_t)a || e->epoch != lz2_arena_gen(a))) {
@@ -1917,7 +1917,7 @@ lz2_err lz2_obj_get_info_term(const lz2_arena *a, const lz2_obj_pool *p,
 
 
 /* 入口：`limit` 既是**节点上界**也是**栈容量**。成功 ⇒ 1 并写 `*n`。 */
-/*  **R717（D6）**：**私有副本已删**。这里曾经有一份 `node_count_bounded`，
+/*  **私有副本已删**。这里曾经有一份 `node_count_bounded`，
  * 与 `term.c` 的 `lz2_struct_size_bounded` **逐字对应**（同样的表元处理、同样的 `cnt > limit`、同样的栈上界）。
  *
  * `term.h` 一直声称它是"一份实现、对象层与 `whnf` 共用"—— 那句话**现在才是真的**。
@@ -1927,7 +1927,7 @@ lz2_err lz2_obj_get_info_term(const lz2_arena *a, const lz2_obj_pool *p,
 
 
 
-/*  **R715**：**单个候选**的判定（从 `lz2_obj_locate` 的循环体抽出，逻辑一字未改）。
+/*  **单个候选**的判定（从 `lz2_obj_locate` 的循环体抽出，逻辑一字未改）。
  *
  * 每一个分支都是一次历史修复：死条目 / 自己 / 无 NAME 位 / NAME 值为 0 ⇒ 跳过；
  * 世代不对 ⇒ 跳过；悬空的已存 NAME ⇒ `BAD_REF`（D7/R192）；
@@ -1992,8 +1992,8 @@ lz2_err lz2_obj_locate(const lz2_arena *a, const lz2_obj_pool *p, lz2_term name,
 
     name_counted = lz2_struct_size_bounded(a, name, LZ2_OBJ_LOCATE_NODES, &n_name);
 
-    /*  **R715**：沿**哈希链**走。结构相等的名字必定同哈希 ⇒ 不同哈希的条目**不可能**是冲突。
-     * 旧写扫 `p->used`（每次调用 O(活条目)）。不可哈希的名字（它不在表里）回退全扫。 */
+    /*  沿**哈希链**走。结构相等的名字必定同哈希 ⇒ 不同哈希的条目**不可能**是冲突。
+     * 若扫 `p->used`（每次调用 O(活条目)）。不可哈希的名字（它不在表里）回退全扫。 */
     {
         uint32_t nh = 0u;
 
@@ -2177,7 +2177,7 @@ lz2_err lz2_obj_bind_instance(lz2_obj_pool *p, lz2_handle inst,
  */
 
 #define LZ2_OBJ_IO_MAGIC 0x4F325A4Cu   /* "LZ2O" \u5c0f\u7aef */
-/*  **R352（D3）**：**3** —— 多了一个 `retired_mask`。退役集是**表状态**：
+/*  **3** —— 多了一个 `retired_mask`。退役集是**表状态**：
  * 它不存在就意味着"裁入后同号可以重新使用"，那是一个静默的语义强化。
  * v2 流由版本比对**具名拒绝**（`LZ_E_BAD_REF`），而不是误读。 */
 #define LZ2_OBJ_IO_VERSION 4u
@@ -2205,7 +2205,7 @@ static int io_get(const lz2_obj_io *io, uint32_t *out)
     return 1;
 }
 
-/*  **R337（U-9）**：只读转储。只度量、不修改 —— 池是 `const`，回调不能反向改它。 */
+/*  只读转储。只度量、不修改 —— 池是 `const`，回调不能反向改它。 */
 lz2_err lz2_obj_survey(const lz2_obj_pool *p, lz2_obj_survey_cb cb, void *ctx,
                        uint32_t *out_live, uint32_t *out_anomalies)
 {
@@ -2252,7 +2252,7 @@ lz2_err lz2_obj_save(const lz2_obj_pool *p, const lz2_obj_io *io)
     for (i = 0u; i < p->used; i += 1u) {
         if (p->ents[i].refcount == 0u) continue;
         n_live += 1u;
-        /*  **R259（D13）**：流**只承载声明**。
+        /*  流**只承载声明**。
          * 类型对象（`cid == 0`）与常量绑定无法用这个格式表达
          * （它们靠 `meta`/`payload` 相互引用）。旧版会把它们**静默丢弄**。
          * 宁报错不给错：直接拒绝保存。 */
@@ -2267,7 +2267,7 @@ lz2_err lz2_obj_save(const lz2_obj_pool *p, const lz2_obj_io *io)
     if (!io_put(io, p->used)) return LZ_E_INTERNAL;
     if (!io_put(io, p->live)) return LZ_E_INTERNAL;
     if (!io_put(io, n_live)) return LZ_E_INTERNAL;
-    if (!io_put(io, p->retired_mask)) return LZ_E_INTERNAL;   /* R352（D3） */
+    if (!io_put(io, p->retired_mask)) return LZ_E_INTERNAL;   /* */
 
     for (i = 0u; i < p->used; i += 1u) {
         const struct lz2_obj_ent *e = &p->ents[i];
@@ -2342,7 +2342,7 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
     }
     if (n_entries != live) return LZ_E_BAD_REF;
     {
-        /*  **R352（D3）**：退役集必须被读回并**取证**：
+        /*  退役集必须被读回并**取证**：
          * 只允许位在 `[0, LZ2_KIND_LAST]` 范围内（越界位是损坏的流）。 */
         uint32_t retired = 0u;
         uint32_t legal = (1u << ((uint32_t)LZ2_KIND_LAST + 1u)) - 1u;
@@ -2404,17 +2404,17 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
         }
         if (meta != 0u) return LZ_E_BAD_REF;           /* 声明不得带 meta */
         if ((fl & (uint8_t)0x80u) != 0u) return LZ_E_BAD_REF;   /*  bit 7 closed */
-        /*  **R274（D3）**：流里的 `mod`/`kind` 也要受域检查。旧版只查 bit7，
+        /*  流里的 `mod`/`kind` 也要受域检查。旧版只查 bit7，
          * 于是 `mod=3`、`kind=15` 被原样装进来 —— 而写路径会拒绝它们。 */
         if ((((uint32_t)fl & 0x06u) >> 1) > 2u) return LZ_E_BAD_REF;
         if ((((uint32_t)fl & 0x78u) >> 3) > (uint32_t)LZ2_KIND_LAST) return LZ_E_BAD_REF;
-        /*  **R687（D1 剩余半）**：`epoch` 是**信息**，**不是可搬运性的闸门**。
+        /*  `epoch` 是**信息**，**不是可搬运性的闸门**。
          *
-         * 旧写要求 `epoch == gen_now`，而 `epoch` 是**源 arena**在声明时的世代。于是：一个
+         * 若要求 `epoch == gen_now`，而 `epoch` 是**源 arena**在声明时的世代。于是：一个
          * **被复用过**的源 arena（gen=2）产的流，**永远**装不进任何新进程（新 arena 一律 gen=1）
          * ⇒ "编译一次、多次加载"在那种情形下**永久失败**（审核实测：`17 BAD_REF`）。
          *
-         * 而这条检查**已经不能保护任何东西**：自 R684（流 v4）起 `ty`/`payload`/`info_termv` 都以
+         * 而这条检查**已经不能保护任何东西**：自 起 `ty`/`payload`/`info_termv` 都以
          * **term id** 传输，由调用者的 `term_of` 解析进**载入侧** arena —— 源的世代与那些项无关。
          * ⇒ 载入条目属于**载入侧 arena 的当前世代**，因此盖章 `gen_now`（读者用 `arena_id`+`epoch`
          * 做陈旧检查，盖章错了就会把刚载入的条目当陈旧）。流里的 `epoch` 保留作诊断信息。 */
@@ -2437,7 +2437,7 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
         e->info_mask = mask;
         e->epoch = gen_now;            /*  the entry belongs to the LOADING arena's generation */
         e->arena_id = (uintptr_t)io->arena;           /* D8 */
-        /*  **R278（D1）**：流里的 `kind` 位不能只是一个数字。
+        /*  流里的 `kind` 位不能只是一个数字。
          * 旧版直接 `e->flags = fl` ⇒ `load` 刚完成 `invariant` 就是 255（未注册的 kind），
          * 而且删一条声明就能把那个 KindType 杀掉，重注册后投影静默换行。
          * ⇒ 与 `set_decl_kind` 同规则：必须已注册、是 KIND、并**加一个引用**。 */
@@ -2461,7 +2461,7 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
             uint32_t sv = 0u;
 
             if (!io_get(io, &sv)) return LZ_E_BAD_REF;
-            /*  **R278（D6）**：与 term 通道同规则 —— 掩码位不在时值必须为 0，
+            /*  与 term 通道同规则 —— 掩码位不在时值必须为 0，
              * 否则 `load` 成功而 `invariant` 报 INTERNAL（实测：scalar[0]=99 & mask=0）。 */
             if ((mask & g_scalar_bits[k]) == 0u && sv != 0u) return LZ_E_BAD_REF;
             e->info_scalar[k] = sv;
@@ -2474,7 +2474,7 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
 
             if (!io_get(io, &tid)) return LZ_E_BAD_REF;
             if (tid == 0u) {
-                /*  **R399（的缺陷 1）**：**掩码在而值为 0 是合法的**。
+                /*  **掩码在而值为 0 是合法的**。
                  *
                  * `invariant` 明文写着（本文件 `:1090-1092`）："值不得在掩码之外存在；
                  * **（值为 0 是合法的：头在但值尚未设置）**"。旧版 `load` 却在这里
@@ -2490,7 +2490,7 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
             if (io->term_of(io->ctx, tid, &t) != 0 || t == LZ2_TERM_NONE) return LZ_E_BAD_REF;
             if (lz2_get(io->arena, t) == NULL) return LZ_E_BAD_REF;
             e->info_termv[k] = (uint32_t)t;
-            /*  **R307（D2）**：`load` 是名字的**第四个写者**。R299 实际上**没有**
+            /*  `load` 是名字的**第四个写者**。R299 实际上**没有**
              * 落地这一段（我当时的自检命中了 `set_info_term` 里的同名调用 ⇒ 假阳性）。
              * 后果：载入的名字对 `locate` 不可见 ⇒ **重名可以被建出来**（审核实测）。 */
             if (bit == (uint8_t)LZ2_OBJ_INFO_NAME) {
@@ -2501,7 +2501,7 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
             }
         }
         /* D2 -- 每条记录都要进 cid 索引，否则后续 declare 会重复通过 */
-        /*  **R280（D8）**：这里曾有一份**手写的**索引插入副本
+        /*  这里曾有一份**手写的**索引插入副本
          * （与 `idx_insert_cid` 同事但不同写法）。"同一语义两处实现"是下一个 bug 的床。
          * 现在四个 cid 写者（declare / load / kind_register / bind_const）共用**一个**函数。 */
         idx_insert_cid(p, cid, h_idx(h));
@@ -2521,7 +2521,7 @@ lz2_err lz2_obj_load(lz2_obj_pool *p, const lz2_obj_io *io)
         return LZ_E_INTERNAL;
     }
     if (p->live != 0u || p->used != 0u) return LZ_E_BAD_REF;
-    /*  **R261（D2）**：**零字节被消费的拒绝不得作废池**。
+    /*  **零字节被消费的拒绝不得作废池**。
      *
      * 旧版对 `load(p, NULL)`、"池非空"这类**参数/前提性**拒绝也把 `magic` 清零；
      * 而 `pool_init` 用 `magic` 兼作"同一身份"的标志 ⇒ 复活走 fresh 分支 ⇒ `used` 归零、
@@ -2637,7 +2637,7 @@ lz2_err lz2_obj_kind_register(lz2_obj_pool *p, const lz2_kind_type *kt, lz2_hand
     rc = kind_validate(kt);
     if (rc != LZ_OK) return rc;
 
-    /*  **R332（U-2）**：已退役的号永不回收。审核实测（修前）：
+    /*  已退役的号永不回收。审核实测（修前）：
      * register(ctor) → unref → 同号注册**另一套字段** ⇒ `LZ_OK`，且读回的记录已变。 */
     if ((uint32_t)kt->k < 32u &&
         (p->retired_mask & (1u << (uint32_t)kt->k)) != 0u) {
@@ -2652,7 +2652,7 @@ lz2_err lz2_obj_kind_register(lz2_obj_pool *p, const lz2_kind_type *kt, lz2_hand
     e = &p->ents[h_idx(h) - 1u];
     e->cid = (uint32_t)kt->k;
     e->payload = kind_pack(kt);
-    idx_insert_cid(p, e->cid, h_idx(h));   /* R274 (D1) */
+    idx_insert_cid(p, e->cid, h_idx(h));   /* */
     *out = h;
     return LZ_OK;
 }
@@ -2970,7 +2970,7 @@ lz2_err lz2_obj_kind_register_defaults(lz2_obj_pool *p)
     if (p == NULL || p->magic != LZ2_OBJ_POOL_MAGIC) return LZ_E_INTERNAL;
 
 #ifdef LZ2_OM_NO_KIND_DEFAULTS
-    /*  **R341（U-8 / OM-21.1 / ACC-OM-10）**：**删除实验的开关**。
+    /*  **删除实验的开关**。
      *
      * 设计的强判据是"加/删一个 kind **不改内核**"。审核实测说现状**支持**它（判定层
      * 对 kind 零消费），但那一点**没有可跑的实验**。打开本宏后，默认表
@@ -2981,7 +2981,7 @@ lz2_err lz2_obj_kind_register_defaults(lz2_obj_pool *p)
     return LZ_OK;
 #endif
 
-    /*  **R278（D2）**：**先全量预检，再安装**。
+    /*  **先全量预检，再安装**。
      *
      * 旧版逐行安装、首个失败即返回 ⇒ cid 撞车时留下**半张表**（实测 4/13），
      * 而那个池此后**无法补装**（重跑会在已装的那几行上再次撞车）。
@@ -2993,9 +2993,9 @@ lz2_err lz2_obj_kind_register_defaults(lz2_obj_pool *p)
         if (find_cid(p, dk) != NULL) {
             return LZ_E_OM_KIND_FIELD;      /* a cid collision: install NOTHING */
         }
-        /*  **R357（D3）**：预检也必须查**退役位** —— 否则 `kind_register` 逐行安装时
+        /*  预检也必须查**退役位** —— 否则 `kind_register` 逐行安装时
          * 才在退役号上返回 75，留下**半张表**（审核实测：255 / 装了 4 个 / 重试永远 73）。
-         * 这条路径因 R352（退役集跨 save/load）才可达。 */
+         * 这条路径因 才可达。 */
         if (dk < 32u && (p->retired_mask & (1u << dk)) != 0u) {
             return LZ_E_OM_KIND_FIELD;      /* a retired number: install NOTHING */
         }

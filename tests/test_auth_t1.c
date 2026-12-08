@@ -6,7 +6,7 @@
  *
  * 2026-11-08 一天里出现过三次同一形态的静默失效：
  *
- *   ① work/mem01 的探针加了 `if (of_steps > 300) return 0;`
+ *   ① 探针 的探针加了 `if (of_steps > 300) return 0;`
  *      ⇒ **改变了被测量的行为** ⇒ "depth 100 挂死"是假象（P-32 第 1 例）
  *
  *   ② VIS-01 的 `v_get_body` 第一版写 `(void)o;`
@@ -342,7 +342,7 @@ int main(void) {
              *   `lz2_delta_clear` 的**全部实现**是 `d->n = 0u;`
              *   ⇒ 只 clear 不 init ⇒ `ids` 与 `cap` **保持原值**（可能是野的）
              *   ⇒ 判据必须判它**不可用**。
-             *  修前这里写的是 "modelled with ids = NULL"，于是 `clear` 之后
+             *  若"modelled with ids = NULL"，于是 `clear` 之后
              *   `ids` 仍是 NULL、判据仍红 —— 断言**恰好为真但不是因为判据，
              *   而是因为我先把它置成了 NULL**（这是**本任务要消灭的那类测试**：
              *   输入已经被污染，测出来的东西不说明任何事）。

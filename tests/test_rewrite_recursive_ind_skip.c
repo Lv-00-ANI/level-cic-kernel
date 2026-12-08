@@ -1,8 +1,7 @@
 /* test_rewrite_recursive_ind_skip.c - CHARACTERISATION of audit #694 D3: a recursive Ind's ctor table is
  *                                        NOT traversed, so `lift`/`subst`/`for_each` silently do nothing there
  *
- * ## 缺陷（D3，实测）
- *
+ * *
  * `rewrite.c` 的 `rw_ind` 对"表元提及本节点"（`v == e` 或 `mentions(a,v,e,64)`）那一支**不递归**，而是
  * `nv = v` \u21d2 `struct_eq(nv,v)` \u21d2 \u586b\u56de**\u539f\u53e5\u67c4** \u21d2 `changed=0` \u21d2 \u6574\u4e2a `Ind` \u539f\u6837\u8fd4\u56de\u3002
  *

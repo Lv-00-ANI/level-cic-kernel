@@ -39,7 +39,7 @@
  *        「A fake hook can only make conv NARROWER, never wider」
  *    ⇒ NULL 回调**不会产生假 YES**（这是唯一关乎可靠性的方向）。
  *
- *     **但"更严格"这个说法是错的**（`[实测]`，对抗性D4）：
+ *     **但"更严格"这个说法是错的**（实测 ，对抗性D4）：
  *      在**同一预算**下，NULL 回调在 `conv.c:1027` 就返回（**0 消耗**），
  *      而完整 hooks 会先扣 3–4 单位、可能因此给 `INC/CUT_FUEL`。
  *      实测：`conv(Pi^12 相等对, fuel=1)` ⇒ NULL 给 **YES**、完整给 **INC**。
@@ -58,7 +58,7 @@
  *    消它们要重构 `infer.c`（把 hooks 装配收进一个 `static` helper），
  *    那是**行为等价的重构**，本轮不做（避免与进行中的其它改动互相干扰）。
  *
- * ③ `check_flow_purity.py` **已存在**（2026-11）并注册进 CHECKS。
+ * ③ `check_flow_purity.py` **已存在**（）并注册进 CHECKS。
  *    但它有**已知的根本盲区**（对抗性审核实测，40 个探针 22 个绕过）：
  *      · 把 `switch` 搬进另一个 TU（非 `*_flow.c`）⇒ 完全绕过
  *      · `term.h` 把 `struct lz2_tnode` **完全公开** ⇒ `a->terms[t].tag`
@@ -106,7 +106,7 @@ lz2_kernel *lz2_kernel_placement_new(void *buf);
  *   `a`        项 arena（调用者拥有；本文件**不**分配项）
  *   `env`      Γ 的四回调（调用者装配；可为 NULL ⇒ "空环境"）
  *   `th_buf`   Θ 的存储（**`LZ2_THETA_MAX_BYTES` 字节**，8 对齐）。
- *              旧写「用 `lz2_theta_sizeof()` 量」—— 那个符号**只在测试构建里存在**，
+ *              若「用 `lz2_theta_sizeof()` 量」—— 那个符号**只在测试构建里存在**，
  *             产品调用者照着做会得 `undefined reference`。产品侧用前定义宏。
  *   `th_types` / `th_names` / `th_cap`  Θ 的两张表
  *
@@ -169,7 +169,7 @@ uint32_t lz2_kernel_delta_depth(const lz2_kernel *k);
 
 #endif /* LZ2_KERNEL_FLOW_H */
 
-/*  **R504（D-2 契约修正）**：`spent` 的**适用范围只有 infer 与 check**。
+/*  `spent` 的**适用范围只有 infer 与 check**。
  *
  * 审核实测：`conv` 的 `spent` **恒 0**，而本头文件原来写的是"三个入口都能报"。
  * 原因不是漏写一行：**`lz2_conv` 没有"剩余燃料"出参**（它只把 `*hooks->fuel` 读进局部），

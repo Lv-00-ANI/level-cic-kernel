@@ -26,11 +26,11 @@ struct lz2_kernel {
     lz2_theta       *th;
     lz2_delta        dl;
     uint32_t         dbuf[LZ2_KERNEL_DELTA_CAP];
-    /*  **D1（2026-11 修）**：初值与"本次剩余"是**两个**字段。
+    /*  **D1（修）**：初值与"本次剩余"是**两个**字段。
      *
      * 修前只有一个 `fuel`，而 `lz2_kernel_infer` 把下层交回的剩余量
      * **写回**它 ⇒ 预算跨调用累积消耗：
-     *     `[实测]` `set_fuel(red=4)` 之后连调 4 次 `infer` 就永久 INC，
+     *     实测 `set_fuel(red=4)` 之后连调 4 次 `infer` 就永久 INC，
      *     连 `check` 一起被毒化。而头文件说的是"每次调用的初值"。
      * ⇒ 初值（`fuel`）只由 `set_fuel` 改；剩余量放 `last_fuel`。 */
     lz2_fuel         fuel;          /* **初值**，入口永不写回 */
@@ -95,11 +95,11 @@ lz2_err lz2_kernel_init(lz2_kernel *k, lz2_arena *a, const lz2_env *env,
     k->spent = 0u;
     k->env = env;                    /* 可为 NULL —— 空环境语义，见头文件 */
 
-    /*  **KF-THETA（2026-11 修）**：**不要**用 `lz2_theta_placement_new`。
+    /*  **KF-THETA（修）**：**不要**用 `lz2_theta_placement_new`。
      *
      *   它在 `theta.c` 的 `#ifdef LZ2_TEST_BUILD` 里（那是**测试专用**设施 ——
      *   `theta.c` 的注释逐字写着「这条设施只有测试在用（`src/` 里 0 处 `new`）」）。
-     *   `[实测]` 用它 ⇒ 产品构建链接失败：
+     *   实测 用它 ⇒ 产品构建链接失败：
      *       kernel_flow.o: undefined reference to `lz2_theta_placement_new'
      *
      *   ⇒ 而 `lz2_theta_init` 自己就把四个字段全赋了（`theta.c:136-139`）
@@ -111,16 +111,16 @@ lz2_err lz2_kernel_init(lz2_kernel *k, lz2_arena *a, const lz2_env *env,
      *    **要求 8，不是 `_Alignof(max_align_t)`**：
      *     `lz2_theta` 只含两个指针 + 两个 `uint32_t` ⇒ **alignof = 8**。
      *     写成 `max_align_t`（x86-64 上是 16）会把调用者的要求抬高
-     *     `[实测]` 一次：`test_kernel_flow` 的 `_Alignas(8)` 缓冲被判 ALIGN
+     *     实测 一次：`test_kernel_flow` 的 `_Alignas(8)` 缓冲被判 ALIGN
      *     ⇒ 35/35 掉到 23/35。
      *     ⇒ 对齐要求应当是"这个类型**真正需要**的"，不是"最保守的全局上界"。
      *       过度要求会让合法调用失败 —— 与"太松导致 UB"是同一类错误的两个方向。 */
     if (((uintptr_t)th_buf & (uintptr_t)7u) != 0u) {
         return LZ_E_ARENA_ALIGN;
     }
-    /*  **R508（D-5）**：**只在 `theta_init` 成功后发布 `k->th`**。
+    /*  **只在 `theta_init` 成功后发布 `k->th`**。
      *
-     * 旧写先 `k->th = th_buf` 再 `init`，`init` 失败时直接 `return` ⇒ 内核处于**半装配**状态：
+     * 若先 `k->th = th_buf` 再 `init`，`init` 失败时直接 `return` ⇒ 内核处于**半装配**状态：
      * `k->th` 指向调用者的缓冲而 `lz2_theta` 字段未初始化。审核在 0xFF 填充的缓冲上实测：
      *     `theta_depth = 4294967295`（读未初始化内存 —— **UB**）；`infer(Sort0)` 仍回 YES。
      * ⇒ 失败路径上把 `k->th` 置 NULL（`lz2_theta_depth(NULL)` 安全返 0），成功才发布。 */
@@ -155,10 +155,10 @@ static void call_begin(lz2_kernel *k)
 
 static void call_end(lz2_kernel *k)
 {
-    /*  **D5（2026-11 修）**：K-3.5 要求 Δ"调用结束即丢弃，不跨调用"。
+    /*  **D5（修）**：K-3.5 要求 Δ"调用结束即丢弃，不跨调用"。
      *
      * 修前只有 `call_begin` 清 Δ ⇒ 调用**返回后** Δ 仍留在 `k` 里
-     * （`[实测]` 一次 `conv(Const4, Sort0)` 之后 `dl.n == 1`）。
+     * （实测 一次 `conv(Const4, Sort0)` 之后 `dl.n == 1`）。
      * 行为上暂不可见（下一次 `call_begin` 会清），但那是"靠下一个入口兜住"；
      * 任一入口忘了 `call_begin` 就是 P-67 类的跨调用 Δ 泄漏。
      * ⇒ **入口与出口都清** ⇒ 无论从哪条路径返回都不残留。 */
@@ -211,8 +211,8 @@ lz2_verdict lz2_kernel_conv(lz2_kernel *k, lz2_term u, lz2_term v)
     hooks.type_of = NULL;
     hooks.is_prop = NULL;
     hooks.ctx = NULL;
-    /*  **R504（D-2）**：**不能把"初值"字段的可写指针交出去**。
-     * 旧写 `&k->fuel` 有两个后果：
+    /*  **不能把"初值"字段的可写指针交出去**。
+     * 若`&k->fuel` 有两个后果：
      *   ① `lz2_conv` 只把 `*hooks->fuel` 读进局部、**从不写回** ⇒ `spent` 恒 0，
      *      而 `kernel_flow.h` 写的是"三个入口都能报"；
      *   ② 下层若在任何一条路径上写 `hooks->fuel->red -= 1`，就直接改了**初值**

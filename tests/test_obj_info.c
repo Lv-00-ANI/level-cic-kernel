@@ -111,7 +111,7 @@ int main(void)
     /* ---- 3: header absent from the mask ---- */
     ck(lz2_obj_get_info_scalar(p, h, (uint8_t)LZ2_OBJ_INFO_HANDLE, &v) ==
        LZ_E_OBJ_NOT_FOUND, "3: **absent header => OBJ_NOT_FOUND** (read)");
-    /*  **R263（OBJ-SCALAR32）**：标量存储是 32 位 ⇒ 超 32 位的值**拒绝**，
+    /*  标量存储是 32 位 ⇒ 超 32 位的值**拒绝**，
      * 而不是截断。此前它们是 `uint64_t[6]`（48 字节）；现在 24 字节。 */
     ck(lz2_obj_set_info_scalar(p, h, (uint8_t)LZ2_OBJ_INFO_CREATOR,
                                (uint64_t)0xFFFFFFFFu) == LZ_OK,

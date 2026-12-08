@@ -1,7 +1,6 @@
 /* test_struct_eq_validity.c - invalid handles are NOT equal to themselves (audit #699 C-1)
  *
- * ## 缺陷（C-1，实测）
- *
+ * *
  * `lz2_struct_eq` 的 **identity 快路径在最前面**，先于有效性检查。于是：
  *
  *     `struct_eq(a, NONE, NONE) == 1`\u3001`struct_eq(a, \u8d8a\u754c, \u8d8a\u754c) == 1`\u3001`struct_eq(NULL, 5, 5) == 1`

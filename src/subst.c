@@ -19,14 +19,14 @@
 
 /* lift：把项里所有自由 Var 的索引加 d
  *
- *  **SUBST-ERR（2026-11 修）：回调必须能把失败带出去**
+ *  **SUBST-ERR（修）：回调必须能把失败带出去**
  *
  *   `lz2_rewrite_fn` 的返回类型是 `lz2_rewrite_result { has_result, out }` ——
  *   **没有错误通道**。于是回调里任何分配失败（`LZ_E_ARENA_FULL` 等）
  *   只能被"静默放弃"：`has_result` 留 0 ⇒ 引擎理解成"这个节点不用改"
  *   ⇒ **保留未替换的 Var** ⇒ 产出一个**错误但自洽**的项。
  *
- *   `[实测，改前]` arena 缩小到 250 个节点时：
+ *   实测 arena 缩小到 250 个节点时：
  *       conv((λx.x)⁶⁰ Sort0, (λx.x)⁶⁰ Sort1) => **YES**
  *   两侧代入都静默失败、都坏成同一个残骸 ⇒ `struct_eq` 判相等
  *   ⇒ **Sort 0 ≡ Sort 1**（K-3.8「超预算不得乐观返回 YES」被违反）。
@@ -88,9 +88,9 @@ static lz2_rewrite_result sub_cb(void *c, const lz2_arena *a, lz2_term e,
             lift_ctx lc;
             lz2_err e2;
 
-            /*  **R558（D-2）**：**`offset == 0` 是恒等（返同一句柄，不重建）**。
+            /*  **`offset == 0` 是恒等（返同一句柄，不重建）**。
              *
-             * 旧写无条件调 `lz2_rewrite(…)`，而 `lz2_rewrite` **会重建整个子树**（含 `Fix` 的
+             * 若无条件调 `lz2_rewrite(…)`，而 `lz2_rewrite` **会重建整个子树**（含 `Fix` 的
              * `refs` 五字段与新表）⇒ `fix F = F (fix F)` 每次展开都把递归那个 `Fix` **重建成新句柄**（实测 +6/+86 nterms）。
              * `lz2_lift(t, 0)` 自己有 `d == 0` 早退；本路径直接调 `lz2_rewrite` 而**绕过了它**，
              * 而 `whnf.c` 正是基于"那个早退会生效"写了注释。
@@ -178,7 +178,7 @@ lz2_err lz2_subst_var(lz2_arena *a, lz2_term body, uint32_t k,
  * 资源不足（arena 满 / 深度超限）**必须**把错误传出去 ——
  * 静默返回未 lift 的项正是 P0-8 的形态，不允许在这里复发。 */
 
-/*  **R283（P2）**：**闭项的 lift 是恒等**，不应该复制。
+/*  **闭项的 lift 是恒等**，不应该复制。
  *
  * `lift` 只改**自由** `Var i`（`i >= depth`）。一个没有自由 Var 的项 ⇒ 结果与原项**逐节点相同**，
  * 所以可以直接返回同一个句柄。
@@ -216,7 +216,7 @@ int lz2_term_is_closed(const lz2_arena *a, lz2_term t, uint32_t depth, uint32_t 
                lz2_term_is_closed(a, (lz2_term)n->b, depth + 1u, budget);
 
     case LZ2_T_APP:
-        /*  **R307（D4）**：缺这一条 ⇒ **所有含应用的闭项**都被判“未证明”
+        /*  缺这一条 ⇒ **所有含应用的闭项**都被判“未证明”
          * （实测 500 个随机项里 19 个假开）⇒ theta 对 `List A` / `Vec A n` 这类现实类型
          * **每层都复制**，捷径完全失效。方向安全，但性能上等于没有捷径。 */
         return lz2_term_is_closed(a, (lz2_term)n->a, depth, budget) &&
@@ -250,18 +250,18 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
     lift_ctx lc;
     if (a == NULL || out == NULL) return LZ_E_INTERNAL;
     if (d == 0u) { *out = t; return LZ_OK; }
-    /* 旧写在这里说「闭项短路**不在这里**，因为改写方法靠**句柄**区分改没改」——
+    /* 若在这里说「闭项短路**不在这里**，因为改写方法靠**句柄**区分改没改」——
      * 那条理由是**错的**，已在下面的 R748 块里逐条更正（`rewrite.c:617` 明写必须用结构相等）。
      * 保留本行只为让 grep 能找到"这里曾经有过一条旧约束"。 */
-    /*  **LIFT-FAST（2026-11-14，实测）**：叶子项的快路径。
+    /*  **LIFT-FAST（实测）**：叶子项的快路径。
      *
      * ## 为什么需要
      * 走 `lz2_rewrite` 的通路即使在去掉 `memset` 之后仍有 **~50 ns** 固定开销
      * （栈帧 + 回调 + 结果栈 的建立）。而 `lz2_lift` 的**绝大多数调用**是
      * 对**类型项**做的，其中 `Sort` / `Const` 占很大比例。
      *
-     * `[实测]`（`work/bench/`，`-O2`，lift 1）：
-     *   · `Sort 1`       改前 1600 ns → **改后 50 ns**
+     * 实测 （探针，`-O2`，lift 1）：
+     *   · `Sort 1`       改前 1600 ns → **现为 50 ns**
      *   · `Const 7`      ——
      *   · `Pi(s0,s0)`    1250 ns → 50 ns
      * ⇒ 本快路径再省掉那 50 ns。
@@ -281,7 +281,7 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
      *   `lz2_var(a, i + d, out)` —— 不是"等价"，是同一段代码
      *   ⇒ 回绕行为自然一致。
      *
-     *   `[实测]`（对抗性审核 2026-11-14，跨二进制等价）：
+     *   实测 （对抗性审核 2026-11-14，跨二进制等价）：
      *       i=0xFFFFFFFF d=1  ⇒ fast err=0 idx=0 | slow err=0 idx=0
      *       i=0x80000000 d=0x80000000 ⇒ fast err=0 idx=0 | slow err=0 idx=0
      *       i=0xFFFFFFF0 d=0x20      ⇒ fast err=0 idx=16| slow err=0 idx=16
@@ -302,15 +302,15 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
             }
         }
     }
-    /*  **R748（审核 R743 的 #3，本轮更正了它的理由）**：**闭项短路**。
-     * `lift` 对一个**闭项**是恒等（没有自由 `Var` ⇒ 没有东西可提），旧写仍整棵复制进 arena。
-     * `[实测，审核]` 闭 Π 链 815×（17 节点）→ 9 449×（257 节点）。
+    /*  **闭项短路**。
+     * `lift` 对一个**闭项**是恒等（没有自由 `Var` ⇒ 没有东西可提），若仍整棵复制进 arena。
+     * 实测 闭 Π 链 815×（17 节点）→ 9 449×（257 节点）。
      *
      * ## 这里原来有一条**过时注释**，已删除并更正
      *
-     * 旧写："闭项短路**不在这里**，`test_rewrite_ind_fix` 钉住了'lift 的结果是一个新节点'，
+     * 若："闭项短路**不在这里**，`test_rewrite_ind_fix` 钉住了'lift 的结果是一个新节点'，
      * 因为改写方法靠**句柄**区分'没改'与'改了'"。**那条理由是错的**：
-     *   · `rewrite.c:617-635` 逐字写着「判'改没改'必须用**结构相等**，不是句柄相等（[实测]）」，
+     *   · `rewrite.c:617-635` 逐字写着「判'改没改'必须用**结构相等**，不是句柄相等（实测 ）」，
      *     并记了实测失效：用 `nv != v` 会让**恒等回调**被误判成"ctor 被改了" ⇒ `INTERNAL`。
      *   · `test_rewrite_ind_fix` 里唯一关于句柄的断言是「③c `lift 0` 是恒等（句柄相同）」，
      *     而 `d == 0` 在上一行就返回了 —— 与闭项无关。
@@ -397,9 +397,9 @@ lz2_err lz2_lower(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
     lift_ctx lc;
     if (a == NULL || out == NULL) return LZ_E_INTERNAL;
     if (d == 0u) { *out = t; return LZ_OK; }
-    /*  **LOWER-FAST（2026-11-14）**：与 `lz2_lift` 的 LIFT-FAST 对称的叶子快路径。
+    /*  **LOWER-FAST（）**：与 `lz2_lift` 的 LIFT-FAST 对称的叶子快路径。
      *
-     * `[实测]`（`work/bench/bench_fixed_cost.py`，`-O2`，最小输入）：
+     * 实测 （探针，`-O2`，最小输入）：
      *   · `lz2_lift(Sort1, 1)`  = **0 ns**（已有 LIFT-FAST）
      *   · `lz2_lower(Sort1, 1)` = **45 ns**（**没有**对应快路径）
      * ⇒ **不对称是遗漏，不是设计**。
@@ -438,7 +438,7 @@ lz2_err lz2_lower(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
     }
 }
 
-/*  **R420（的 #1 的前置）**：**binder-aware 的"是否提到 Var k"**。
+/*  **binder-aware 的"是否提到 Var k"**。
  *
  * 为什么需要它：`inf_app` 对宽脊柱是 O(n²)，因为每层都把**剩余整条 codomain**
  * 代入一遍。若 codomain **不**提到被绑变量，代入是恒等式 ⇒ 可以直接跳过。
@@ -456,7 +456,7 @@ int lz2_mentions_var(const lz2_arena *a, lz2_term t, uint32_t k) {
     if (a == NULL || t == LZ2_TERM_NONE) return 0;
     n = lz2_get(a, t);
     if (n == NULL) return 1;                    /* 不可读 ⇒ 保守地说"提到" */
-    /*  **R482**：**O(1) 快路径**。`free_min` 非 0 表示子树里自由变量的最小索引已知；
+    /*  **O(1) 快路径**。`free_min` 非 0 表示子树里自由变量的最小索引已知；
      * 若它 > k，则 **Var k 不可能出现** ⇒ 直接答 0，不用遍历。
      * `free_min == 0`（未知）时下面照旧遍历 ⇒ **只会少优化，不会错**。 */
     if (k < (uint32_t)LZ2_FREE_NONE && n->free_min != 0u &&
@@ -478,7 +478,7 @@ int lz2_mentions_var(const lz2_arena *a, lz2_term t, uint32_t k) {
         case LZ2_T_APP:
             return lz2_mentions_var(a, (lz2_term)n->a, k) ||
                    lz2_mentions_var(a, (lz2_term)n->b, k);
-        /*  **R426（W5）**：把保守兜底写成**显式分支**，并用哨兵把"新 tag"交给编译器。
+        /*  把保守兜底写成**显式分支**，并用哨兵把"新 tag"交给编译器。
          *
          * 旧版 `default: return 1;` 同时表达：① 这五个 tag 带表/未枚举 ⇒ **保守地说"提到"**；
          * ② 任何新 tag 也算"提到"。第 ② 条是对的方向（保守），但它**不应该是默认的**：

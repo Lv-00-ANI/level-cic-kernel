@@ -1,4 +1,4 @@
-/* test_diff_22_inf_lam_domain.c --  第 22 处差异的钉子（2026-11，随机语料差分发现）
+/* test_diff_22_inf_lam_domain.c --  第 22 处差异的钉子（随机语料差分发现）
  *
  * ============================================================================
  * 本文件钉的是什么
@@ -46,7 +46,7 @@
  * 本文件取最简的一类（域是**光秃的** `Var 0`）作为判据。
  *
  * ============================================================================
- *  自我预言（学 `test_cic_conv_ctors.c` 的 A-1b 模式）—— **已应验（2026-11）**
+ *  自我预言（学 `test_cic_conv_ctors.c` 的 A-1b 模式）—— **已应验（）**
  * ============================================================================
  *
  * 本文件原先断言 C 侧**当时**的行为（INC + `BAD_DEBRUIJN`）—— 那是**已知缺陷**，
@@ -70,7 +70,7 @@
 
 #include "term.h"
 #include "infer.h"
-/*  `lz2_theta_*` 的声明在 **`infer.h`**，没有 `theta.h`（`[实测]`：include 它报
+/*  `lz2_theta_*` 的声明在 **`infer.h`**，没有 `theta.h`（实测 ：include 它报
  *    `fatal error: theta.h: No such file or directory`）。
  *    权威：`infer.h:107`（`lz2_theta_init`）/ `infer.h:198`（`lz2_theta_placement_new`）。 */
 
@@ -80,9 +80,9 @@
  * λ(x : Var 0). Sort 1 在空 Θ 下应当给 **YES**（类型 Π(Var 0, Sort 1)）。
  * ⇒ 那时本常量改成 0，下面的断言自动切到新口径。
  *
- * ##  **自我预言已应验（2026-11）**
+ * ##  **自我预言已应验（）**
  *
- *   `[实测]` 修前：`infer(λ(x : Var 0). Sort 1)` = **INC / BAD_DEBRUIJN**
+ *   实测 修前：`infer(λ(x : Var 0). Sort 1)` = **INC / BAD_DEBRUIJN**
  *             （本文件当时断言 INC，**绿**）
  *   修后（`infer.c` 的 `inf_lam` 删掉域推断）：**YES**
  *   ⇒ ⇒ **本常量已按预言从 1 改成 0**，断言切到"应给 YES"。
@@ -126,7 +126,7 @@ static lam_obs infer_lam_domain_var(void)
 
     if (lz2_arena_init(&g_a, g_buf, sizeof g_buf, 4096) != LZ_OK) return o;
 
-    /* Θ = []（深度 0）—— 与 `snapshot_c.tsv` 的文件头 `#theta empty(depth=0)` 同一口径。
+    /* Θ = （深度 0）—— 与 `snapshot_c.tsv` 的文件头 `#theta empty(depth=0)` 同一口径。
      *  `lz2_infer` 把 `th == NULL` 当不变量破坏 ⇒ 必须构造一个**真的**空 Θ。 */
     th = lz2_theta_placement_new(th_buf);
     if (th == NULL) return o;

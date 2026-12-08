@@ -166,7 +166,7 @@ int main(void)
 
     /* ---------------- D1：预算**不跨调用**累积 ----------------
      *
-     * `[实测，改前]` `set_fuel(red=4)` 之后连调 6 次 `infer(Sort0)`：
+     * 实测 `set_fuel(red=4)` 之后连调 6 次 `infer(Sort0)`：
      *     #1..4 => YES   fuel.red = 3,2,1,0
      *     #5    => INC cut=FUEL      ← 只活 4 次
      *     #6    => INC cut=FUEL
@@ -288,7 +288,7 @@ int main(void)
      * 它的 NO 是"这条析取项没证出来"，**不是**"确定不等"。
      * 而 `lz2_conv` / `lz2_conv_tristate` 是**判定过程**，它们的 NO 才是不等。
      *
-     * `[实测]` 一次对抗性审核把这两者混了，把
+     * 实测 一次对抗性审核把这两者混了，把
      * 「conv_rpi(NULL hooks, Sort0, Sort0) => NO」判成"公开 API 撒谎"。
      * 本段把"两者是**不同**的东西"钉住：
      *   · conv_rpi 在缺 hook 时给 NO（规则不适用）

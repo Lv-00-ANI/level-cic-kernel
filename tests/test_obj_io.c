@@ -192,7 +192,7 @@ int main(void)
         ck(lz2_obj_load(pb, &io) == LZ_E_BAD_REF, "5a: bad magic => BAD_REF");
         g_stream[0] ^= 0xFFu;
 
-        /* f)  **R681**：**版本错**必须被拒。
+        /* f)  **版本错**必须被拒。
          *
          *    `obj.h` 的契约明写"version-1 流由版本检查断言拒绝，而不是被误读"，本文件头部
          *    注释第 2 条也声称覆盖了"魔数错 / **版本错** / …" —— 但 5a..5e 里**从来没有这一条**。
@@ -215,7 +215,7 @@ int main(void)
             memcpy(g_stream + 4, v3, 4u);
         }
 
-        /* g)  **R681**：`retired_mask` 的**越界位**是损坏的流，必须被拒。
+        /* g)  `retired_mask` 的**越界位**是损坏的流，必须被拒。
          *
          *    实现有 `(retired & ~legal) != 0u ⇒ BAD_REF`，`legal = (1 << (KIND_LAST+1)) - 1`；
          *    但没有任何判据看着它 ⇒ 把那条检查删掉，测试仍然全绿。
@@ -236,7 +236,7 @@ int main(void)
             memcpy(g_stream + 24, rm, 4u);
         }
 
-        /* h)  **R682（D2）**：**cid 不得是墓碑哨兵 `0xFFFFFFFF`**。
+        /* h)  **cid 不得是墓碑哨兵 `0xFFFFFFFF`**。
          *
          *    写路径早就拒绝它（`decl_validate`，R307）；而 `load` 旧版只查 `cid == 0`
          *    ⇒ 一条带墓碑 cid 的流造出**活着但 `find` 找不到**的声明（同桶后续插入会覆盖它的键），
@@ -272,7 +272,7 @@ int main(void)
             (void)io.read(io.ctx, &v, 4u);   /* cap */
             (void)io.read(io.ctx, &v, 4u);   /* used */
             (void)io.read(io.ctx, &v, 4u);   /* live */
-            /* corrupt n_entries (bytes 20..23).  **R356（D8）**：旧版从不恢复这四个
+            /* corrupt n_entries (bytes 20..23).  旧版从不恢复这四个
              * 字节，于是 5c 的 load 在**头部**就被拒 ⇒ 5c 对"n_entries 太大"反复断言，
              * 它想测的"重复 cid"从未被测。现在 5c 自己**重新 save** 一份干净流。 */
             g_nent[0] = g_stream[20];

@@ -2,8 +2,8 @@
  *
  * ## The defect this pins (audit R183, D1 + D6 + D7 -- all introduced by R180-R182)
  *
- * `lz2_obj_ent` grew fields (`ty`, `height`, `flags`, `meta`, `info_scalar[]`,
- * `info_termv[]`) but only `create` cleared them. Both other allocation paths
+ * `lz2_obj_ent` grew fields (`ty`, `height`, `flags`, `meta`, `info_scalar`,
+ * `info_termv`) but only `create` cleared them. Both other allocation paths
  * left garbage behind:
  *
  *     lz2_obj_pool_init   only cleared the 7 old fields
@@ -191,7 +191,7 @@ int main(void)
 
         ck(q5 != NULL && lz2_obj_pool_init(q5, sb5, sizeof sb5, 4u) == LZ_OK,
            "R198: pool with cap=4");
-        /*  **R255（D4/D5）**：有回收之后，"历史数量上限"不再限制创建。
+        /*  有回收之后，"历史数量上限"不再限制创建。
          * 旧断言（建满 cap 个后 `pool_init` 报 ARENA_FULL）钉的是无回收的年代。
          * 现在的真相是反过来的：一个 cap=4 的池能建**远超 4 个**（每次释放都被回收）。 */
         for (k5 = 0u; k5 < 100u; k5 += 1u) {

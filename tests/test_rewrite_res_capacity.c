@@ -2,10 +2,10 @@
  *
  * ## 为什么有这个文件*
  * 在 `rewrite.c` 里发现：`push_res` 的容量判据是 `lz2_rem_short(rp, 0u, cap)`，即"`rp + 0 > cap`"
- * ⇒ **放行 `rp == cap`**，然后写 `res[cap]`。而 `res[]` 当时只有 `LZ2_MAX_STRUCT_DEPTH * 3u` = 384，
+ * ⇒ **放行 `rp == cap`**，然后写 `res[cap]`。而 `res` 当时只有 `LZ2_MAX_STRUCT_DEPTH * 3u` = 384，
  * `Fix` 每层却留 **4** 个待定结果（`A`/`R`/`wf`/`P`）⇒ 96 层就要 384 个。
  *
- * 更糟的是 `res[]` 在 `rw_state` 里**紧接 `stk[]`**，`res[384]` **就是 `sp` 字段** ⇒ "越界写"把机器自己的
+ * 更糟的是 `res` 在 `rw_state` 里**紧接 `stk`**，`res[384]` **就是 `sp` 字段** ⇒ "越界写"把机器自己的
  * 栈指针覆盖成被压入的句柄，随后 `stk[sp-1]` 就是任意越界读写。`-O0` 直接 `0xC0000005`，而 `-O2` 返回 OK。
  *
  * ⇒ 修复：`limits.h` 加 `LZ2_RES_PER_LEVEL = 4u`；`res[LZ2_MAX_STRUCT_DEPTH * LZ2_RES_PER_LEVEL + 1u]`
@@ -17,7 +17,7 @@
  * ## 判据
  *
  *   1  96 层 `Fix`（每层 4 个待定结果 = 384）：`rewrite` ⇒ **LZ_OK**，`out != 0`，arena `invariant` 仍 OK
- *      （修前：`res[]` 容量不足 ⇒ 确定性 `DEPTH_EXCEEDED`；若连 `need` 的差一也没修 ⇒ 可能直接崩）
+ *      （修前：`res` 容量不足 ⇒ 确定性 `DEPTH_EXCEEDED`；若连 `need` 的差一也没修 ⇒ 可能直接崩）
  *   2  126 层（4×126 = 504 < 513）：**仍应成功** —— 逼近文档上限的一侧，证明容量不是"刚好够 96"
  *   3  超出容量/帧数的深形状（200 层）：必须是**具名错误**，绝不崩
  *   4  `lz2_for_each`（同一引擎）在同一形状上也不崩

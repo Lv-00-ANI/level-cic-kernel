@@ -80,7 +80,7 @@ static lz2_err pi_chain_bod(const lz2_arena *a, lz2_term t, uint32_t n_cap,
  *   而 `args == NULL` / `cap == 0` 时它**立刻**返回 OVERFLOW
  *   （`term.c:1124`：`n >= cap` 对 `0 >= 0` 成立）。
  *   ⇒ 那样写会把**每一个**应用串都判成"溢出"。
- *   `[实测]` 我第一版就是这样写的，结果 `nil` / `cons` 全被拒
+ *   实测 我第一版就是这样写的，结果 `nil` / `cons` 全被拒
  *   （`lz2_ind_indexed` 恒返回 `BAD_REF`）—— 这就是为什么探针里
  *   "形状明明对、却还是 17"。
  *   ⇒ 数个数只有一种写法：自己沿 `a` 走一边。 */
@@ -143,7 +143,7 @@ static lz2_err table_n(const lz2_arena *a, lz2_table t, uint32_t *out) {
  *
  * ##  链的**层数 k** 与"位置数 m+n"是**两件事**（这一条我写错过）
  *
- *   `[实测]` 我第一版把链的上限写成 `n_params + n_indices + 1`
+ *   实测 我第一版把链的上限写成 `n_params + n_indices + 1`
  *   （以为"绑定数只受位置数约束"）。**那是错的**：
  *
  *       cons : Pi(A:Type). Pi(n:Nat). Pi(x:A). Pi(xs:Vec A n). Vec A (S n)
@@ -287,7 +287,7 @@ static lz2_err shape_core(const lz2_arena *a, lz2_table params,
      * 对抗性审核的 S-1 残留：`Ind(ctors = [ Π(_:Prop). Sort1 ])` 被判 **OK**，
      * 而 Coq 的 W-Ind 侧条件要求 `C_i` 是 `I` 的 *type of constructor*。
      *
-     * `[实测]` 我在本函数里加了一条"构造子的**余域**头部必须是 `Ind` 或 `Const`"
+     * 实测 我在本函数里加了一条"构造子的**余域**头部必须是 `Ind` 或 `Const`"
      * 的检查（对所有归纳生效），结果 `test_indexed` **37/5**：
      *
      *     ⑤a AUTO 档：形态 A **照样**进得了 arena（零回归）  want=0 got=17
@@ -307,7 +307,7 @@ static lz2_err shape_core(const lz2_arena *a, lz2_table params,
      *
      * ⇒ 与 `infer.c` 的 `inf_case` 注释同一结论：**表示层是共同前置**。
      *   本条登记为"想做但被同一个根挡住"，不是"没想到"。 */
-    /*  **R238（D2）**：`params` / `indices` 的元素也要拒 `NONE(0)`。
+    /*  `params` / `indices` 的元素也要拒 `NONE(0)`。
      *
      * `[审核实测]` 旧版对 **ctors** 拒 0（`elem_term` 路径），对 **params** 不拒
      * （`table_pre_ok_ex` 只拒 `v >= self`）⇒ 同一个入口一个拒、一个放。
@@ -327,7 +327,7 @@ static lz2_err shape_core(const lz2_arena *a, lz2_table params,
         if (ie == LZ2_TERM_NONE) return LZ_E_BAD_REF;
     }
 
-    /*  **R434（D3）**：**ctors 的载荷检查必须在早返回之前**。
+    /*  **ctors 的载荷检查必须在早返回之前**。
      *
      * 旧版在 `n_indices == 0` 时直接 `LZ_OK`，而 ctors 的 `elem_term`（拒 `NONE`）在循环里
      * ⇒ AUTO 档的 `Ind[ctors=[NONE]]` 能过 P-59 的闸，而库自己的 `lz2_ind_wellformed`
@@ -348,8 +348,8 @@ static lz2_err shape_core(const lz2_arena *a, lz2_table params,
         lz2_term ctor = LZ2_TERM_NONE;
         if (elem_term(a, ctors, i, &ctor) != LZ_OK) return LZ_E_BAD_REF;
         {
-            /*  **R238（D3）**：`ctor_shape_ok` 的**资源错**（`ARENA_FULL）
-             * 不能被塌成 `BAD_REF`（"你的形状错"）。`[实测]` `n_pos = 66 > 64` 时原版说
+            /*  `ctor_shape_ok` 的**资源错**（`ARENA_FULL）
+             * 不能被塌成 `BAD_REF`（"你的形状错"）。实测 `n_pos = 66 > 64` 时原版说
              * BAD_REF，而真正原因是缓冲不够 ⇒ 两种座位不同的错误被混为一谈。 */
             lz2_err e2 = ctor_shape_ok(a, ctor, n_params, n_indices);
 
@@ -389,7 +389,7 @@ lz2_err lz2_ind_indexed(lz2_arena *a, lz2_table params, lz2_table indices,
     /* **先校验，后建节点**（`lz2_ind` 自己也是这个顺序：见 term.c 的注释
      * "若先分配再检查，失败时 arena 里会留下一个孤儿表头"）。 */
     {
-        /*  **R434（D4）**：原样传出。`shape_core` 的 `ARENA_FULL`（缓冲不够）
+        /*  原样传出。`shape_core` 的 `ARENA_FULL`（缓冲不够）
          * 不能被折成 `BAD_REF`（"你的形状错"）—— 那正是 R238 D3 裁定过的二元分界。
          * 审核实测：`n_pos = 66` 时 `lz2_ind_indexed` 说 BAD_REF，而 `lz2_ind` 说得对、
          * `check_inductive_sig` 说 ARENA_FULL。 */
@@ -508,9 +508,9 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
 
     /* ---- 前置 ①：`ind` 必须是 `Ind` ---------------------------------
      *
-     * ##  CIC-B3（2026-11-09）：AUTO 档从 `LZ_E_INTERNAL` 改成 **OK + 空表**
+     * ##  CIC-B3（）：AUTO 档从 `LZ_E_INTERNAL` 改成 **OK + 空表**
      *
-     * 修前这里写的是：
+     * 若：
      *
      *     if (indexed == 0) return LZ_E_INTERNAL;   ← "AUTO 档根本不要调本函数"
      *
@@ -548,7 +548,7 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
      * 明写"infer 才拒绝越界"）。⇒ 走到这里还越界，不是调用者的输入错，
      * 是某个上游把它弄坏了。X-19：两者用**不同**错误码。
      *
-     *  **R203（S1）**：这一条**必须在 AUTO 早返回之前**。修前
+     *  这一条**必须在 AUTO 早返回之前**。修前
      *     `indexed == 0` 直接返回空表 ⇒ 一个 `idx = 999` 的坏 `Construct`
      *     拿到 `LZ_OK`。`idx` 的合法性**不依赖签名形状**（它只与 `ctors` 的
      *     长度有关），所以 AUTO 档没有任何理由跳过它。 */
@@ -653,7 +653,7 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
 
 
 /* ==================================================================== */
-/*  **R444（规划 P1-10）**：**受检的声明路径** —— 本内核之前**没有**它       */
+/*  **受检的声明路径** —— 本内核之前**没有**它       */
 /* ==================================================================== */
 /*
  * ## 实测的现状*
@@ -679,7 +679,7 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
 
 /*  **R489 契约澄清：失败声明的 arena 泄露是设计使然，不是未想到。**
  *
- * [实测] 每次失败 +4 nterms / +1 ntbl。为什么不回滚？本 arena 的原语**刻意**
+ * 实测 每次失败 +4 nterms / +1 ntbl。为什么不回滚？本 arena 的原语**刻意**
  * 只回收**未填**的最后一节点（见 `term.c` 的尾部撤销函数：`if (cn->a != 0u …) return LZ_E_BAD_REF;`
  * —— "已填的是已发布的类型"）。而本函数失败时，回填的 `Ind` **已经填好了**。
  *
@@ -746,7 +746,7 @@ static lz2_err declare_inductive_body(lz2_arena *a, lz2_term ind, uint32_t self,
     return LZ_OK;
 }
 
-/*  **R565（的泄露主题）**：**失败的声明不留垃圾**。
+/*  **失败的声明不留垃圾**。
  *
  * 审核实测：每次失败 +4 nterms / +1 ntbl。原因不是忘了清理：`lz2_table_discard` 只回退表区，
  * 而 `nterms` 的已有撤销函数**刻意拒绝已填节点**，偏偏本函数失败时回填的 `Ind` 已填好。
@@ -770,7 +770,7 @@ lz2_err lz2_declare_inductive(lz2_arena *a, lz2_term ind, uint32_t self, lz2_ter
 
 
 
-/*  **R467（ADR-001 C 的窄版：声明路径）**：`Const(cid)` 自引用的声明。
+/*  `Const(cid)` 自引用的声明。
  *
  * 两步：① `lz2_check_positivity_c`（只接受 `Sort`/`Const(cid)`/本归纳句柄）；② 形状/良构闸。
  * `ctor_shape_ok` **不**要求返回头 == ind（它的注释明写"头部可以经 `Const` 解析"）⇒ 形状侧无需改动。
@@ -798,7 +798,7 @@ lz2_err lz2_declare_inductive_c(const lz2_arena *a, lz2_term ind, uint32_t cid, 
     return LZ_OK;
 }
 
-/*  **R470（的严重项）**：**深度无关地替换自由变量 #vidx**。
+/*  **深度无关地替换自由变量 #vidx**。
  *
  * 为什么不能用 `lz2_subst_var(a, t, vidx + 1u, &ind, &out)`：
  *   它的语义是"把**最内层 k 个绑定**的引用平移并取 `args[vidx - offset]`"，

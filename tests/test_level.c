@@ -1,6 +1,6 @@
 /* LevelZero 内核 v2 · level 测试
  *
- * 重点：K-2.8 的两分支规则（旧实现 R2-01 在这里 9/9 全错）
+ * 重点：K-2.8 的两分支规则（若R2-01 在这里 9/9 全错）
  */
 #include "level.h"
 
@@ -63,15 +63,15 @@ int main(void) {
     /* A = Type 6 ⇒ 层级 6；B : Type 6 ⇒ cod_ty_lvl = 7, w = 6 */
     ck_lvl(lz2_level_of_pi(6u, 7u), 7u, "Π(Type 6, Type 6) = Sort 7（max(6,7)）");
 
-    /* ---------------- 对照旧实现的错误 ---------------- */
+    /* ---------------- 对照若的错误 ---------------- */
     printf("\n[对照 R2-01：旧实现 9/9 全错]\n");
-    /* 旧实现 infer(Pi(S0,S0)) 给出 Sort 2，应 Sort 0 */
+    /* 若infer(Pi(S0,S0)) 给出 Sort 2，应 Sort 0 */
     ck_lvl(lz2_level_of_pi(0u, 0u), 0u,
            "infer(Π(Prop,Prop)) 的层级是 0（旧实现给 2）");
-    /* 旧实现 infer(Pi(S1,S1)) 给出 Sort 3，应 Sort 1 */
+    /* 若infer(Pi(S1,S1)) 给出 Sort 3，应 Sort 1 */
     ck_lvl(lz2_level_of_pi(1u, 1u), 1u,
            "infer(Π(Type0,Type0)) 的层级是 1（旧实现给 3）");
-    /* 旧实现 infer(Pi(S0,S1)) 给出 Sort 2，应 Sort 1 */
+    /* 若infer(Pi(S0,S1)) 给出 Sort 2，应 Sort 1 */
     ck_lvl(lz2_level_of_pi(0u, 1u), 1u,
            "infer(Π(Prop,Type0)) 的层级是 1（旧实现给 2）");
 
@@ -87,7 +87,7 @@ int main(void) {
 
     /* ---------------- LVL-OVF：层级的唯一后继 ----------------
      *
-     * `[实测，改前]` 全仓有 4 处裸 `+1u` 作用在层级上（infer.c ×3、posjudge.c ×1），
+     * 实测 全仓有 4 处裸 `+1u` 作用在层级上（infer.c ×3、posjudge.c ×1），
      * 构造一个签名里提到 `Type_(MAX-1)` 的归纳类型时：
      *     内核判 YES，推出宇宙 `0x00000001`（回绕）
      *     饱和模型应为        `0xFFFFFFFE`

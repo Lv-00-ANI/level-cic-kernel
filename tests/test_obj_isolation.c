@@ -3,8 +3,8 @@
  * ## 这份文件的来历（必须写明）
  *
  * 它在 R272 被**误覆盖**（未跟踪文件、git 无副本）。原内容从它的编译产物
- * `work/audit-r189obj/test_obj_isolation.exe` 里恢复的**断言消息**重建
- * （见 `work/recovered-test-obj-isolation-messages.txt`）。
+ * 探针 里恢复的**断言消息**重建
+ * （见 探针）。
  * 覆盖我的那份新测试已改名为 `test_obj_no_semantic_heads.c`（主题不同）。
  *
  * ## 主题

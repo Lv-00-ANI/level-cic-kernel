@@ -67,7 +67,7 @@
 /* 一个槽在退役前可被复用的次数 = 世代空间的**大小**（gen 从 0 走到 GEN_MAX 都算可用，
  * 走满后再 +1 才退役）⇒ 是 `GEN_MAX + 1`，不是 `GEN_MAX`。
  *
- *  `[实测，R739]` 第一版写成了 `LZ2_OBJ_GEN_MAX`（255），而 `test_obj_recycle` 实测到
+ *  实测 第一版写成了 `LZ2_OBJ_GEN_MAX`（255），而 `test_obj_recycle` 实测到
  * **256** 次才退役 —— 判据立刻抓出了这个差一。这就是"判据比推导可靠"的现场：
  * 若没有那条测试，255 这个错值会被沿用下去，并在每次容量估算里少算 0.4%。 */
 #define LZ2_OBJ_REUSE_PER_SLOT ((uint64_t)LZ2_OBJ_GEN_MAX + 1u)

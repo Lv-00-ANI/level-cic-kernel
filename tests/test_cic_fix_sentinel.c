@@ -37,7 +37,7 @@ static lz2_term g_tt[64], g_nn[64];
 static unsigned char g_thbuf[256];
 static uint32_t g_dbuf[64];
 static int g_fail = 0;
-/*  F-2（2026-11）：**判据行**的计数器。
+/*  F-2（）：**判据行**的计数器。
  *
  * 修前本文件有 6 条断言、6 条都在跑，但**不打印 `PASS n/n`**
  * ⇒ `tools/run_all_c.py` 的 summary 是空串

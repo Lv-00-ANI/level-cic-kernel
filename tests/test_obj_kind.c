@@ -310,7 +310,7 @@ int main(void)
 
         /* the kind is now referenced by the declaration */
         ck(lz2_obj_find(p, (uint32_t)LZ2_KIND_ABBREV, &kh8) == LZ_OK, "8: the kind object");
-        /*  **R380（D-1）**：旧断言写的是**引用**契约（refcount 2）——那个契约正是
+        /*  旧断言写的是**引用**契约（refcount 2）——那个契约正是
          * 缺陷本身：声明的持有与调用者的引用不可区分 ⇒ 两次 `unref` 就能杀死一个活声明
          * 仍指名的 kind（实测 `invariant=255`）。现在声明持有的是 **pin**：refcount 仍为 1。 */
         ck(lz2_obj_refcount(p, kh8) == 1u,
@@ -336,7 +336,7 @@ int main(void)
         ck(lz2_obj_invariant(p) == LZ_OK, "8: the invariant holds (nothing names a dead kind)");
     }
 
-    /*  **R355（D5）**：对**全部 13 个默认**逐一验证三列是**派生量**而非任意值：
+    /*  对**全部 13 个默认**逐一验证三列是**派生量**而非任意值：
      * `assume_like + trusted_base == 1`（trust 只有两个取值）、`opaque_like == (down != YES)`、
      * 三列都只能是 0/1。`opaque_like` 在此以前**一条行为判据都没有**。 */
     {
@@ -359,7 +359,7 @@ int main(void)
         ck(all_ok, "**9: the three trust columns are DERIVED, for every kind**");
     }
 
-    /*  **R358（D6）**：上面那条对 13 个默认**没有鉴别力**（它们在 trust
+    /*  上面那条对 13 个默认**没有鉴别力**（它们在 trust
      * 三列上完全同值）。这里用一条**不同**的合法记录（`trust=EVIDENCE`、`down=NO_ALL`）
      * 把映射钉住：期望 `(assume_like, opaque_like, trusted_base) == (0, 1, 1)`。
      * 若 `opaque_like` 或 `trusted_base` 被改成常量，这一条会红。 */

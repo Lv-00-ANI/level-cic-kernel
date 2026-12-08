@@ -1,13 +1,12 @@
 /* test_rewrite_width_not_depth.c - table WIDTH is not structural DEPTH (audit #694 D4)
  *
- * ## 缺陷（D4，实测）
- *
+ * *
  * `rewrite.c` 有两处把**表宽**当**结构深度**拒：
  *
  *     `len[s] > LZ2_MAX_STRUCT_DEPTH`   （`Ind` 的三张表）
  *     `na    > LZ2_MAX_STRUCT_DEPTH`   （`Construct` 的实参）
  *
- * `[实测]` 一个 **129 元**的 `Ind`（结构深度才 **2**）返回 `LZ_E_DEPTH_EXCEEDED` —— **名字在撒谎**；
+ * 实测 一个 **129 元**的 `Ind`（结构深度才 **2**）返回 `LZ_E_DEPTH_EXCEEDED` —— **名字在撒谎**；
  * 而同一引擎的 129 分支 `Case` **没有**这道闸；仓内另处还明确构造 2100 参数的宽 `Ind`。
  *
  * \u5bbd\u5ea6\u672c\u6765\u5c31\u6709\u754c\uff0c\u4f46\u754c\u5728**\u8868\u533a\u5bb9\u91cf**\u4e0e `lz2_table_len_ex` \u7684\u8fed\u4ee3\u4e0a\u754c\uff08\u5df2\u62d2\u73af\uff09\u4e0a\uff0c

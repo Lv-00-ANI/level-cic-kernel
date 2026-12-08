@@ -1,8 +1,8 @@
 /* LevelZero 内核 v2 · infer（M5-lite）测试
  *
  * 重点：
- *   1  Pi 的层级（K-2.8，旧实现 R2-01 的错法）
- *   2  Θ 必须真的被用（旧实现引用 0 次）
+ *   1  Pi 的层级（K-2.8，若R2-01 的错法）
+ *   2  Θ 必须真的被用（若引用 0 次）
  *   3  lz2_is_prop 判 infer(T) 而非 T（S-04）
  *   4  check 不恒 Yes（F-3）
  */
@@ -87,7 +87,7 @@ int main(void) {
         lz2_pi(a, s0, s0, 0u, &pi);          /* Π (x : Prop). Prop */
         v = infer_t(a, th, pi, &ty);
         ck(lz2_v_is_yes(v), "infer(Π(Prop,Prop)) 成功");
-        /* **关键断言**：旧实现给 Sort 2，正确是 Sort 0 */
+        /* **关键断言**：若给 Sort 2，正确是 Sort 0 */
         /* **A 补法**：期望由 K-2.8 的公式算，不手算。
          * A = Sort 0（Prop），B = Sort 0（Prop） */
         ck(is_sort_n(a, ty, lz2t_expect_pi(0u, 0u)),
@@ -438,7 +438,7 @@ int main(void) {
              *  两个 T 句柄的区别**只有索引**：Var 1 与 Var 0 指同一层绑定，
              *   但 inf_lam 把 `dom` 原样交给 `theta_push_ex`，而后者会再 lift 1
              *   ⇒ `dom` 必须按**推入时刻**写（`Var 0`）。
-             *   写成 `Var 1` ⇒ 变成 Var 2 ⇒ 越界（实测，见 build/_diag5 的表）。 */
+             *   写成 `Var 1` ⇒ 变成 Var 2 ⇒ 越界（见 build/_diag5 的表）。 */
             printf("    [P0-11 门禁] nterms=%u vT_out=%u vT_in=%u vZ=%u sp=%u\n",
                    (unsigned)a->nterms, (unsigned)vT_out, (unsigned)vT_in,
                    (unsigned)vZ, (unsigned)lz2_theta_depth(th));
@@ -692,9 +692,9 @@ int main(void) {
         lz2_theta_clear(th);
     }
 
-    /* ---------------- LVL-OVF：level 溢出（2026-11 回归判据）----------------
+    /* ---------------- LVL-OVF：level 溢出（回归判据）----------------
      *
-     * `[实测，改前]`：
+     * 实测 ：
      *     lz2_infer(Sort 4294967295)         = YES，推出的类型层级 = **0**
      *     lz2_check(Sort 4294967295 : Prop)  = **YES**
      * 根因：`inf_sort` 里的 `l + 1u` 在 `l == UINT32_MAX` 时**回绕成 0**

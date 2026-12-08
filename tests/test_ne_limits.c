@@ -15,7 +15,7 @@
  *   ① `NE_MAX_DELTA` < 16      ⇒ `lz2_delta_init(&d, dbuf, 16u)` 的**硬编码 16**
  *                                让 Δ 写越界 ⇒ **段错误**（0xC0000005）
  *   ② `NE_MAX_TRACKED_CONSTS`  ⇒ `ne_const_body` 的**硬编码 `c->n < 64u`**
- *                                让常量缓存写越界，砸坏相邻的 `delta[]`
+ *                                让常量缓存写越界，砸坏相邻的 `delta`
  *   ③ `NE_MAX_APP_ARGS`        ⇒ `ne_spine` 超限时**静默返回 0 个参数**，
  *                                最终报成 `LZ_E_INTERNAL`（不可恢复）
  *
@@ -51,14 +51,14 @@
  *   NE_MAX_APPLY_BINDS        ne_whnf_ex (name_eval.c)           LZ_E_DEPTH_EXCEEDED
  *   NE_MAX_DELTA              ne_delta_add (name_eval.c)         LZ_E_ARENA_FULL   ①
  *   NE_MAX_TRACKED_CONSTS     ne_const_body (name_eval.c)        （无错误：只停止缓存）
- *   NE_MAX_FV_DIGITS          conv_to_ne 的 rev[]/bind[] 检查    LZ_E_DEPTH_EXCEEDED ④
+ *   NE_MAX_FV_DIGITS          conv_to_ne 的 rev/bind 检查    LZ_E_DEPTH_EXCEEDED ④
  *
  * ============================================================================
  * 关于 `NE_MAX_TRACKED_CONSTS` 的特殊说明
  * ============================================================================
  *
  * 它是五个里**唯一一个"超限不该报错"**的：
- *   `objs[]`/`vers[]` 只是**缓存**（已转换的常量体）。
+ *   `objs`/`vers` 只是**缓存**（已转换的常量体）。
  *   缓存满 ⇒ 停止缓存 ⇒ **每次都重新转换** ⇒ 结果**仍然正确**，只是慢。
  *
  * ⇒ 所以它的判据不是"边界外侧报错"，而是：
@@ -697,9 +697,9 @@ static void test_delta(void)
 /* ================================================================== */
 /* 检查点：`ne_const_body` 的缓存（`if (c->n < NE_MAX_TRACKED_CONSTS)`）。
  *
- * **② 修复点**：修前写的是 `if (c->n < 64u)` —— 硬编码 64，
- * 而 `objs[]`/`vers[]` 的维度是 `[NE_MAX_TRACKED_CONSTS]`
- * ⇒ 缓存写越界，砸坏紧随其后的 `delta[]` / `ndelta`。
+ * **② 修复点**：若`if (c->n < 64u)` —— 硬编码 64，
+ * 而 `objs`/`vers` 的维度是 `[NE_MAX_TRACKED_CONSTS]`
+ * ⇒ 缓存写越界，砸坏紧随其后的 `delta` / `ndelta`。
  *
  * ## 本组的判据与其它四组**不同**
  *
@@ -825,7 +825,7 @@ static void test_tracked_consts(void)
 /* ================================================================== */
 /* 组 E：NE_MAX_FV_DIGITS                                             */
 /* ================================================================== */
-/* 检查点：`conv_to_ne` 的 `rev[]` / `bind[]` 边界（**④ 修复点**）。
+/* 检查点：`conv_to_ne` 的 `rev` / `bind` 边界（**④ 修复点**）。
  *
  * ## 为什么这一组在默认值下**不触发**任何东西
  *
@@ -838,7 +838,7 @@ static void test_tracked_consts(void)
  *   2. **报告**这个常数的可达性结论（把"不可达"写在测试里，
  *      而不是让它变成"永远绿着的假测试"）
  *
- * 为什么 1 有意义：`rev[]` 的实现是"倒序写、再倒序读"。
+ * 为什么 1 有意义：`rev` 的实现是"倒序写、再倒序读"。
  * 若位数进位那一步写错（比如 `v=10` 时少写一位），
  * **两个不同的 `sp` 会生成同一个名字** ⇒ `lookup_name` 命中错误的层
  * ⇒ 静默算错。而默认 16 位意味着"远没有越界"，所以这个错误

@@ -1,8 +1,7 @@
 /* test_obj_type_release_cleanup.c - a legal create/bind/unref sequence must leave the pool consistent
  *                                    (audit #708 D3)
  *
- * ## 缺陷（D3，实测）
- *
+ * *
  * `lz2_obj_unref` 有一条"**类型被降到 0 引用**"的分支。它清了字段，但比普通释放路径**漏了四件事**：
  *
  *     `obj_name_remove` \u21d2 \u540d\u5b57\u6876\u952e**\u6c38\u4e45\u7559\u7740**\uff08\u800c `name_hash` \u5b57\u6bb5\u88ab\u6e05\u96f6 \u21d2 \u90a3\u6761\u952e\u518d\u4e5f\u6ca1\u4eba\u80fd\u6458\uff09

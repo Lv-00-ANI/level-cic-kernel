@@ -3,8 +3,7 @@
  * ## 本文件钉住什么
  *
  * `rewrite.c` 修前对 `Ind` / `Fix` 在白名单里**明确拒绝**（`LZ_E_BAD_REF`）。
- * `[实测，work/cic_b7/probe_current.c]`
- *
+ * 实测 *
  *     lz2_rewrite(Ind, cb)  err=17 visits=0      ← 没进去
  *     lz2_lift(Ind, 1)      err=17
  *     lz2_subst_var(Ind,1,..) err=17
@@ -168,7 +167,7 @@ int main(void) {
          * 体 `Var 2`（越过 2 个 binder）。
          * lift 1 之后：**域里的 Var 2 在 offset=1 层被处理 ⇒ Var 3**；
          * 体里的 `Var 2` 在 offset=2 层仍然自由 ⇒ 也变 Var 3。
-         * `[实测]` 用 `for_each` 量过 offset：Pi 的域 0、体 1；再一层域 1、体 2。 */
+         * 实测 用 `for_each` 量过 offset：Pi 的域 0、体 1；再一层域 1、体 2。 */
         lz2_term inner = 0, ctor = 0, ind = 0, out = 0;
         lz2_term got = 0, gdom = 0, gbod = 0;
         lz2_table par, idc, cts;
@@ -187,7 +186,7 @@ int main(void) {
         e = lz2_lift(a, ind, 1u, &out);
         if (e == LZ_OK) {
             ck_flow(ind_elem0(a, out, 2, &got), "③ 读 ctors[0]");
-            /*  **R395（D-2，并排对照的结果）**：这里原写 `binding_bod(a, **gdom**, ...)`
+            /*  这里原写 `binding_bod(a, **gdom**, ...)`
              * —— 把 `got` 的**域**当成了项。而且整段在 `if (e == LZ_OK)` 里，修前 `e` 恒为 255
              * （rewrite 拒绝重建 ctors）⇒ **这两条断言从未执行过**（死代码）。
              * D-2 修好后它们第一次真跑，且立刻暴露了这个 typo。 */
@@ -203,14 +202,14 @@ int main(void) {
                    "③ 内层域 Var 2 ⇒ **Var 3**（offset 1 层 + lift 1）");
             }
         }
-        /*  **R395**：旧版在这里断言 `LZ_E_INTERNAL`（"H-B7-1：ctor 表装不下新句柄"）。
+        /*  旧版在这里断言 `LZ_E_INTERNAL`（"H-B7-1：ctor 表装不下新句柄"）。
          * 实测该理由**在代码顺序上不成立**（`lz2_fill` 在 `lz2_ind` 之前），
          * 并且修好后 ctor 表确实被正确重建（并排探针：`Pi(S0, Pi(Var 3, Var 3))`）。
          * ⇒ 断言改成"被改写且结果不是原项"。 */
         ck(e == LZ_OK && out != ind,
            "**③b ctor 链含自由 Var ⇒ 成功改写**（D-2：ctors 表不是“装不下”）");
 
-        /* ③b2 **offset 层数的决定性判据**（[实测] 反证法）
+        /* ③b2 **offset 层数的决定性判据**（实测 反证法）
          *
          * ctor = Pi(Sort 0) . Pi(Sort 0) . **Var 1**
          *
@@ -223,7 +222,7 @@ int main(void) {
          *   ⇒ 走 ③b 的失败分支（`LZ_E_INTERNAL`）。
          *
          * ⇒ **③b2 绿 且 ③b 红/绿之分明确**，就钉住了"ctor 链的体在 offset+1"。
-         *   `[实测] work/cic_b7/probe_q2_final.c`：err=0，且 `out == ind`。 */
+         *   实测 探针：err=0，且 `out == ind`。 */
         {
             lz2_term in2 = 0, ct2 = 0, ind2 = 0, o2 = 0;
             lz2_table p2, i2, c2;
@@ -300,7 +299,7 @@ int main(void) {
          *   `i >= depth` ⇒ `0 >= 1` 为假 ⇒ **不动**。
          *   这正是 de Bruijn：外层 lift 不该动受内层 binder 绑住的变量。
          *
-         * `[实测]` 校准（work/cic_b7/probe_offset.c）：
+         * 实测 校准（探针）：
          *   `Lam(dom=Var0, bod=Var1)` 经 lift 1 得 `Lam(dom=Var1, bod=Var2)`
          *   ⇒ 域的 Var0 是**自由**的（被提）、体的 Var1 也是自由的（被提）。
          *   而这里体的 Var **0** < offset 1 ⇒ 受绑 ⇒ 不动。 */

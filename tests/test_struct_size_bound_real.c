@@ -1,7 +1,6 @@
 /* test_struct_size_bound_real.c - `limit` is the SIZE bound, not the stack budget (audit #699 C-2)
  *
- * ## 缺陷（C-2，实测）
- *
+ * *
  * `lz2_struct_size_bounded` 里写着 `if (limit == 0u || limit > LZ2_STRUCT_SIZE_MAX) return 0;`。
  * `[\u5b9e\u6d4b]` \u4e8e\u662f\u95ee"\u8fd9\u4e2a **3 \u8282\u70b9**\u7684\u9879\u662f\u5426 \u2264 **5000**\uff1f"\u5f97\u5230 **0** \u2014\u2014 \u4e00\u4e2a**\u672a\u6587\u6863\u5316\u7684\u524d\u7f6e\u6761\u4ef6**\uff1a
  * `limit > 1024` \u65f6\u5bf9**\u4efb\u4f55**\u9879\u90fd\u62a5"\u4e0d\u80fd\u6d4b"\u3002\u5728\u6811\u8c03\u7528\u70b9\u6070\u597d\u90fd\u4f20 1024\uff08\u4eca\u5929\u65e0\u5bb3\uff09\uff0c\u4f46\u90a3\u662f**\u5de7\u5408**\u3002

@@ -725,7 +725,7 @@ static void group_h(void) {
      *   不证明：**"索引比参数更严"**。因为 `pos_param_ty` 把 POS 与 NONPOS
      *         **都**映射成 NOT_POSITIVE（`posjudge.c:1919`）\u21d2 把索引项的
      *         角色从 `OC_CTX_ARG` 改成 `OC_CTX_UNIFORM`，本组**依然全绿**
-     *         （`[实测]` 2026-11-09，`work/cic_b11_idxmatrix.c` 8 格全同）。
+     *         （实测 2026-11-09，探针 8 格全同）。
      *         \u21d2 那个差异**在本仓的外部可观测面上不可见**。
      *
      *   \u21d2 诚实边界 H-B11-1 登记在 `design/kernel/CIC-B1-INDEXED-DESIGN.md` §11.2。
@@ -854,7 +854,7 @@ static void group_e(void) {
      *         **实得一直是 OK**。
      *   ⇒ 换句话说：**这一条此前是假绿**，它并没有钉住 K-5.10A 的代价。
      *
-     * ## 修法：把 T 写成 `Var(self)`（**唯一能被认出来的写法**，见文件头）
+     * 把 T 写成 `Var(self)`（**唯一能被认出来的写法**，见文件头）
      *
      * 输入（新）：表元 = `App(Const(701), Var(7))`，`self = 7`。
      *

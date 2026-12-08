@@ -59,7 +59,7 @@
  * Q2  既然实参是外部项 ⇒ ② `infer(args[j])` 必须在**调用时刻的 Θ** 下做
  *     （= `saved = lz2_theta_depth(th)` 那个深度），**不是**扩展后的 Θ。
  *
- *     现状（② 用扩展后 Θ）的后果在 `[实测]` 里已经钉死：
+ *     现状（② 用扩展后 Θ）的后果在 实测 里已经钉死：
  *
  *          Θ = [Q : Type 0, P : Prop]        Var0 = P, Var1 = Q
  *          sig = Pi(_:Prop). Pi(_:Prop). Prop
@@ -85,12 +85,12 @@
  *     一个"重推前缀"助手）。â‚  R529 已删除那个助手（它没有读者）。
  *
  *  **上面 Q3 的论证**已过期** —— 它的前提是 ④ 里那个
- * **`lift(Tj, j)`**，而 R205（A1）已把 ④ 改成**直接代、不 lift**（见下方 ④ 的长注释）。
+ * **`lift(Tj, j)`**，而 已把 ④ 改成**直接代、不 lift**（见下方 ④ 的长注释）。
  * ④ 不再 lift ⇒ `Tj` 不需要"@x̄ 都在"的视囒 ⇒ **②' 重推与 ③ push 已经没有任何读者**。
  *
  * 实测（审核）：
  *     · 循环里每轮只用 `dom`（做 `subst(args, j)`）与 **saved 视囒** 的 `infer(args[j])`；
- *       ②' 重推的 `tys[]` 与 ③ 推入的 `arg_ty` 只被"下一次 pop"消费。
+ *       ②' 重推的 `tys` 与 ③ 推入的 `arg_ty` 只被"下一次 pop"消费。
  *     · 删掉它们的**镜像变异体**与真模块在 7 个夹具上**逐格同判**，且 94 条断言全过。
  *     · 唯一差异：Θ **恰好满**时，现在会把"能判的"报成 `INC/CUT_DEPTH`
  *       （实测：cap=0 配 1 实参 → `INC/CUT_DEPTH`，而答案是 YES）。
@@ -101,7 +101,7 @@
  * ⇒ 两个**错误**方向（本文件曾各写过一段，现已删除，只留这一套解释）：
  *     · "lift 实参 + 用扩展 Θ"：`lift` 让实参的 Var **+j**，而实参的编号
  *       **本来就**是外部的 ⇒ 双重 +j ⇒ 指向外部环境里**不存在**的层
- *       （`[实测]`：扩展夹具 `[Var0, Var2]` 在 SAV 下给 `BAD_DEBRUIJN`）。
+ *       （实测 ：扩展夹具 `[Var0, Var2]` 在 SAV 下给 `BAD_DEBRUIJN`）。
  *     · "不 lift + 用扩展 Θ"：实参的编号对，但**读的 Θ 错** ⇒ 取到 Θ' 的
  *       `Var (i)`，而它现在是**刚 push 的上一层实参类型** ⇒ 假 YES。
  *   ⇒ 正确答案是**第三种**：编号不动、Θ 回到 `saved`。两者都错，缺一不可地错。
@@ -175,7 +175,7 @@
  *
  *   其余 ⇒ 同一类别 ⇒ YES，交给 `conv_core` 判等。
  *
- * ## `[实测]` 这一格踩过的三次
+ * ## 实测 这一格踩过的三次
  *
  *   · 第一版把 ①②③ 全写成 INC ⇒ 组 A-9（第 1 层放宇宙，期望 STUCK）失败。
  *     B3 的 H-B3-4 说"直接比较让**每个** cons 判成 STUCK"，那句话对的是 ②③。
@@ -216,7 +216,7 @@ static lz2_verdict ac_kind_guard(lz2_arena *a, const lz2_env *env,
     v = lz2_whnf_typing(a, env, delta, b, dom_l, &wdom, fuel);
     if (!lz2_v_is_yes(v)) return v;
 
-    /* 归类。三个前提的**精确形态**（`[实测]` 调出来的一版）：
+    /* 归类。三个前提的**精确形态**（实测 调出来的一版）：
      *
      * 设 `wty` = `infer(args[j])` 的 whnf、`warg` = `args[j]` 的 whnf、
      * `wdom` = 第 j 层域的 whnf。
@@ -243,7 +243,7 @@ static lz2_verdict ac_kind_guard(lz2_arena *a, const lz2_env *env,
         if (!dom_univ && ty_univ && arg_tyish) {
             return lz2_v_err(LZ_E_STUCK, at);
         }
-        /*  **R238（D1）**：只看**实参自身**是不是类型。
+        /*  只看**实参自身**是不是类型。
          *
          * 旧版还看 `lz2_is_app(a, wty)`（实参的**类型**是应用串）。那是概念错误：
          * `infer` 的返回值**永远是类型**，`xs : Vec A n` 的类型是应用串，只说明
@@ -379,19 +379,19 @@ lz2_verdict lz2_check_args_against_sig(lz2_arena      *a,
         out = lz2_infer(a, env, th, delta, fuel, arg, &arg_ty, &fuel);
         if (!lz2_v_is_yes(out)) break;
 
-        /*  **R529（D-3）**：**②' 重推与 ③ push 已删除** —— 它们**没有读者**。
+        /*  **②' 重推与 ③ push 已删除** —— 它们**没有读者**。
      *
      * 为什么它们以前看起来必要：旧 ④ 做 `lift(Tj, j)` 再代，那确实需要"x̄ 都在"的视囒。
-     * R205（A1）把 ④ 改成**直接代、不 lift** 之后，循环里只剩两个读者：
+     * 把 ④ 改成**直接代、不 lift** 之后，循环里只剩两个读者：
      *   · `dom`（做 `ac_subst_prefix`），
      *   · **saved 视囒** 的 `infer(args[j])`。
-     * ⇒ 推进去的 `arg_ty` 与重推的 `tys[]` 只被下一次 `pop_to` 消费。
+     * ⇒ 推进去的 `arg_ty` 与重推的 `tys` 只被下一次 `pop_to` 消费。
      *
      * 实测后果：它们只能在 Θ **恰好满** 时把**能判的**输入报成 `INC/CUT_DEPTH`
      * （审核：cap=0 配 1 实参 → 资源错，而答案是 YES）。删除后那一格变 YES。
      *
      * 安全性：本函数只有**一个出口**（循环后无条件 `pop_to(saved)`）⇒ 循环内的 push
-     * 从来不影响调用者。`tys[]` 与 `ac_repush_prefix` 也随之删除。
+     * 从来不影响调用者。`tys` 与 `ac_repush_prefix` 也随之删除。
      *
      * 代价：一个**字典序对齐的测试夹具**（Θ 恰好满 + 有实参）从此走到与以前不同的结论。
      */
@@ -430,7 +430,7 @@ lz2_verdict lz2_check_args_against_sig(lz2_arena      *a,
          * `hooks.type_of == NULL` 时返回 **NO**（`conv.c:304`）；且 `conv_core`
          * 的 Π 分支与每个域的递归都走 `conv_entry = conv_rpi || core`
          * ⇒ 两个 `Pi` 的比较会落到 `conv_rpi` ⇒ **NO**。
-         * `[实测]` 第一版用 `lz2_conv`：`Pi(_ : Prop). Prop` 与它自己比给 **NO**。
+         * 实测 第一版用 `lz2_conv`：`Pi(_ : Prop). Prop` 与它自己比给 **NO**。
          *
          * ⇒ 这里比的本来就是**类型**，R-PI 的"用两边的类型再判一次"只会**放宽**，
          *   而放宽的方向在类型检查里是错的方向 ⇒ 结构比较才是正确且更窄的判据。
@@ -460,7 +460,7 @@ lz2_verdict lz2_check_args_against_sig(lz2_arena      *a,
          * 但 `T_j` 是在**它自己的 binder 之外**求值的 —— 它**永远不可能**引用 `x_j`；
          * `lhs` 里残留的 `Var 0` 只可能是**调用者 Θ 的最内层变量**。
          *
-         * `[实测]` 夹具 `Θ = [f : ∀y:Type 0. y, V : Type 0]`、`sig = Π(_ : Var 0). Sort 0`、
+         * 实测 夹具 `Θ = [f : ∀y:Type 0. y, V : Type 0]`、`sig = Π(_ : Var 0). Sort 0`、
          * `args = [f V]`（内核自己接受这个 Π 形状）：修前 `INC/LEVEL`、`used = 0`；
          * 手算 `conv(V, V) = YES` ⇒ 应为 `YES/used = 1`。
          *

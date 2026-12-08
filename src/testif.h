@@ -122,7 +122,7 @@ lz2_verdict lz2_test_case_matches(lz2_arena *a, lz2_theta *th,
  *    `wf_arg` : `wf` 的类型里那个 `App(c, R')` 的 `R'`（即 ③ 抽出的实参）
  *    `fr`     : `Fix` 的 `R` 字段
  *    ⇒ YES 表示"对齐"；**INC 表示"不对齐"**。
- *     **R525（D-4）**：旧写作"NO/INC 表示不是关于同一个 `R`" —— **实测这个钩子只返回
+ *     若作"NO/INC 表示不是关于同一个 `R`" —— **实测这个钩子只返回
  *    YES/INC**：`lz2_inf_ty_eq` 会把它自己的 NO **映成** `INC + STUCK`，调用方永远看不到 NO。
  *    按旧契约写 `v.verdict == LZ2_V_NO` 的断言今天**必红**。
  */

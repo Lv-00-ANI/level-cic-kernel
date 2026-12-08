@@ -1,7 +1,7 @@
 /* test_obj_reuse.c - reusing released slots must stay cheap AND correct *
  * ## Why a criterion
  *
- * `work/probe_reuse_ab.c` measured the cliff: re-declaring 20 000 already-used cids took 435 ms
+ * 探针 measured the cliff: re-declaring 20 000 already-used cids took 435 ms
  * (21.75 us each) against 0.05 us for never-seen cids -- a full scan per declaration, because the
  * index key of a dead entry was left behind (the scan answered correctly, so only the cost showed).
  * R297 replaced the removal with tombstones: now A == B.

@@ -7,7 +7,7 @@
  *     ① `ctors` 非空                          （L1016）
  *     ② 每张表的每个元素都**严格先于**本节点   （L1018-1026，走 table_pre_ok）
  *
- * 而 `[实测]` `test_cic_terms.c` 的 4 条 `lz2_ind_wellformed` 断言
+ * 而 实测 `test_cic_terms.c` 的 4 条 `lz2_ind_wellformed` 断言
  * （L119 / L279 / L376 / L377）**全部碰不到不变量 ②**：
  *   · L119/376/377 只验"合法"（正向）
  *   · L279 的负例是 **LetIn** ⇒ `node_of_tag` 标签检查直接返回
@@ -31,7 +31,7 @@
  *   ② 表元 `== t`（自引用）          ⇒ BAD_REF        【**会变**，见下】
  *   ③ 表元 `> t`（前向引用）         ⇒ BAD_REF        【**永久**】
  *   ④ `LetIn`                        ⇒ BAD_REF        【永久，标签检查】
- *   ⑤ 篡改后恢复原值 ⇒ 重新合法       【永久，证明 ②③ 的失败来自篡改】
+ *   ⑤ 篡现为 恢复原值 ⇒ 重新合法       【永久，证明 ②③ 的失败来自篡改】
  *
  *  **② 的永久性说明**：
  *   回填（可变槽）落地后，`== t` 对**已完成的回填 `Ind`** 会变成**允许**
@@ -95,7 +95,7 @@ int main(void)
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 60000u);
     ty = srt(1u);
 
-    /* 一个合法 Ind：`Ind(Type0, [], [], [Type0])` */
+    /* 一个合法 Ind：`Ind(Type0, , , [Type0])` */
     ct = ty;
     cv[0] = ct;
     {

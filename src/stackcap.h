@@ -50,7 +50,7 @@
  *
  * ##  为什么 `occurs_free` 用 1×D 而其它用 2×D —— **不是笔误**
  *
- * 实测（`work/merge_stack/measure_occ.py`）：lam 链 n 层，sp 峰值**严格 = n + 1**
+ * 实测（探针）：lam 链 n 层，sp 峰值**严格 = n + 1**
  *
  *     n=100 ⇒ peak=101 (1.010)
  *     n=500 ⇒ peak=501 (1.002)
@@ -83,7 +83,7 @@
  *   ⇒ 返回 1 = 够；0 = 不够（调用者必须转成 `LZ_E_DEPTH_EXCEEDED` 或它自己的保守值） */
 static inline int lz2_rem_ok(uint32_t used, uint32_t need, uint32_t cap)
 {
-    /*  **R628（）**：**防回绕式**。旧式 `used + need <= cap` 在 uint32 上会回绕
+    /*  **防回绕式**。旧式 `used + need <= cap` 在 uint32 上会回绕
      * （`used=0xFFFFFFF0, need=0x20` 得 **1 = 够**，而正确答案是不够）—— H3"容量折成成功"。 */
     return (used <= cap) && (need <= cap - used);
 }

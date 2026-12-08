@@ -304,7 +304,7 @@ int main(void)
             ck(vA.kind == vC.kind && vA.err == vC.err && lz2_struct_eq(&g_a, oA, oC),
                "**I-1: a CLOSED term is unaffected by the pool state**");
         }
-        /*  **R385（写变异证明时发现的缺口）**：上面三条全是“池与池”的相对比较 ——
+        /*  上面三条全是“池与池”的相对比较 ——
          * 若一个缺陷让**所有池都错成一样**（例如 `ea_get_body` 返回了另一个对象的体），
          * 相对比较**全部通过**。所以还需一条**真值锚**：reduct 必须等于**声明里的体**。 */
         {

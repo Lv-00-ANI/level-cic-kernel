@@ -80,7 +80,7 @@ typedef enum {
     LZ_E_OBJ_NOT_FOUND   = 64,
     LZ_E_OBJ_READONLY    = 65,
     LZ_E_OBJ_BAD_NAME    = 66,
-    /*  **K-7.5 的专用码（2026-11 加回）**：v1 有它（`src/kernel/term.h:54-55`），
+    /*  **K-7.5 的专用码（加回）**：v1 有它（`src/kernel/term.h:54-55`），
      * v2 曾经丢掉 ⇒ 层违规被报成 `LZ_E_BAD_REF`（把"你对象化了底座"
      * 说成"你的句柄坏了"）。`KERNEL.md` 的 K-8.1 闭集表与 K-7.5 都写着
      * `E-OM-WRONG-LAYER` ⇒ 这是实现与规范不一致，不是命名偏好。 */
@@ -157,7 +157,7 @@ typedef uint32_t lz2_term;
 #define LZ2_TERM_NONE ((lz2_term)0)
 
 /* **全内核唯一的深/栈上限**。
- * 旧实现有四个（4096 / 1024 / 1024 / 256），8 个 bug 里 4 个来自多套栈协议。
+ * 若有四个（4096 / 1024 / 1024 / 256），8 个 bug 里 4 个来自多套栈协议。
  * ⇒ 新实现只有这一个常量，所有遍历/比较/归约共用。 */
 /* **所有非逻辑常量已集中到 config.h**（P-51.5）。
  * 这里不再定义任何数值常量。
@@ -214,7 +214,7 @@ int lz2_v_has_err(lz2_verdict v);
 struct lz2_tnode {
     uint8_t  tag;      /* lz2_tag */
     uint8_t  flags;    /* lz2_flags：目前只有 LZ2_F_HDR */
-    /*  **R482**：这两字节原来是 `_pad`（永远写 0），现用作 `free_min`：
+    /*  这两字节原来是 `_pad`（永远写 0），现用作 `free_min`：
      *   本子树里**自由变量的最小 de Bruijn 索引**（相对于本节点自己的 binder）。
      *   0      = **未知**（保守：任何使用处都必须退回遍历）
      *   0xFFFF = **没有自由变量**
@@ -350,12 +350,12 @@ lz2_err lz2_app(lz2_arena *a, lz2_term fn, lz2_term arg, lz2_term *out);
 typedef struct lz2_table {
     size_t   mark;     /* 建表时的 `a->ntbl`；`mark == SIZE_MAX` ⇒ 未初始化 */
     uint32_t head;     /* 最新元素的表句柄（0 = 空表） */
-    /*  **R706（D-2）**：这张表是哪个 arena 开的。
+    /*  这张表是哪个 arena 开的。
      *
      * ## 为什么非得有这个字段
      *
-     * 旧实现把 `mark` 当作"由本 arena 开出的表"的凭据（见 `lz2_fill` 的注释），但 `mark`
-     * 只是**应用侧建表时的 `ntbl` 快照** —— **它不携带 arena 身份**。`[实测]` 两个新 arena
+     * 若把 `mark` 当作"由本 arena 开出的表"的凭据（见 `lz2_fill` 的注释），但 `mark`
+     * 只是**应用侧建表时的 `ntbl` 快照** —— **它不携带 arena 身份**。实测 两个新 arena
      * 都给 `mark=0`，于是把 Y 建的表填进 X 返回 **`LZ_OK`**，且新表元的 `next=1`
      * 被当成 **X** 的下标解释 ⇒ 混链（`len_ex` 报长度 2 却跨越两个 arena）。
      *
@@ -431,7 +431,7 @@ lz2_table lz2_table_view(const lz2_arena *a, uint32_t head);
  * **\u5df2\u53d1\u5e03\u7684 `Ind` \u7684\u6784\u9020\u5b50\u8868\u201c\u91ca\u653e\u201d**\uff0c\u968f\u540e\u7684 `lz2_fill` \u4f1a\u590d\u7528\u90a3\u4e9b\u69fd\u4f4d
  * \u21d2 **\u9759\u9ed8\u6539\u5199\u5df2\u53d1\u5e03\u7684\u7c7b\u578b**\u3002
  *
- * `[\u5b9e\u6d4b]` `work/probe_d5b.c`\uff1a`ctors[0]` \u4ece `1 (Sort1)` \u53d8\u6210 `3 (Sort0)`\u3002
+ * `[\u5b9e\u6d4b]` 探针\uff1a`ctors[0]` \u4ece `1 (Sort1)` \u53d8\u6210 `3 (Sort0)`\u3002
  *
  * `[\u4e3a\u4ec0\u4e48\u201c\u590d\u5236\u8868\u201d\u6551\u4e0d\u4e86]` \u590d\u5236\u54c1\u5728**\u66f4\u9ad8**\u7684\u69fd\u4f4d\uff0c\u800c\u56de\u9000\u662f\u5168\u5c40\u7684
  * \u21d2 `discard` \u8fde\u590d\u5236\u54c1\u4e00\u8d77\u56de\u6536 \u21d2 \u53ea\u8ba9\u8868\u533a\u7ffb\u500d\uff0c**\u4e0d\u4fee\u7f3a\u9677**\u3002
@@ -634,7 +634,7 @@ lz2_err lz2_try_ind_ctors(const lz2_arena *a, lz2_term t, lz2_table *out);
 lz2_err lz2_ind_is_indexed(const lz2_arena *a, lz2_term t, int *out);
 lz2_err lz2_ind_wellformed(const lz2_arena *a, lz2_term t);
 
-/*  **BACKFILL（2026-11）**：可变槽回填 —— 让 `Ind` 能引用自己（递归归纳）。
+/*  **BACKFILL（）**：可变槽回填 —— 让 `Ind` 能引用自己（递归归纳）。
  *
  * 为什么：`table_pre_ok` 要求表元**严格先于**本节点 ⇒ 还未分配的
  * `Ind` 不可能出现在自己的构造子表里 ⇒ 递归归纳不可表达。
@@ -787,14 +787,14 @@ uint32_t lz2_get_app_num_args(const lz2_arena *a, lz2_term e);
 
 int lz2_struct_eq(const lz2_arena *a, lz2_term x, lz2_term y);
 
-/*  **R751**：与 `lz2_struct_eq` 同结果，**另**告诉你这一次是"比完了"还是"没比完"。
+/*  与 `lz2_struct_eq` 同结果，**另**告诉你这一次是"比完了"还是"没比完"。
  *
  *   · 返回 1                    ⇒ 结构相等（`*decided` 保持 1）
  *   · 返回 0 且 `*decided == 1` ⇒ **确实不相等**（比出了差异：tag / 索引 / 表长 / 字段）
  *   · 返回 0 且 `*decided == 0` ⇒ **没比完**（槽栈满 / 步数预算耗尽 / 坏句柄 / 空 arena）
  *
  * 为什么需要它：判定层（`conv`）对 `Ind` 判 NO 依据的正是"结构不等"，而 `lz2_struct_eq`
- * 的 0 有两个含义。旧写用**节点数 ≤ 255** 这个代理量猜"这一侧能不能比完"——
+ * 的 0 有两个含义。若用**节点数 ≤ 255** 这个代理量猜"这一侧能不能比完"——
  * 那个代理**猜错过两次**（`conv.h` R720、`whnf.h` R747 各一次）。
  * 现在直接把"是否比完"作为**事实**报出来，代理量可以删掉。
  *
@@ -830,7 +830,7 @@ int lz2_struct_eq_slow(const lz2_arena *a, lz2_term x, lz2_term y);
  *        stack) cannot be exhausted at that size. Everything else is UNKNOWN.
  
  *
- *  **R717（D6）**：上面那句「一份实现、对象层与 `whnf` 共用」
+ *  上面那句「一份实现、对象层与 `whnf` 共用」
  * **曾经是假的**：对象层有一份逐字对应的私有副本（`node_count_bounded` + 两个 `nc_push_*`），
  * 而且它们**各自演化**了：R708 把这里的 `limit` 前置条件改成钳制，副本仍在「超限 ⇒ 返 0」。
  * R717 已删掉副本，三个调用点改用本函数 ⇒ **现在这句话才是真的**。
@@ -843,7 +843,7 @@ int lz2_struct_size_bounded(const lz2_arena *a, lz2_term t, uint32_t limit,
 /* ------------------------------------------------------------------ */
 lz2_err lz2_arena_invariant(const lz2_arena *a);
 
-/*  **R564**：把两个计数器**回退到一个已记下的值**（本会话的泄露主题）。
+/*  把两个计数器**回退到一个已记下的值**（本会话的泄露主题）。
  *
  * **只能小能不能大**：任一引参大于当前值 ⇒ **什么都不做**（回退不能“发明”已发布的节点）。
  * 调用者的义务：**只在能证明弃弃的节点没有外部引用时**才调它（例如失败的声明：

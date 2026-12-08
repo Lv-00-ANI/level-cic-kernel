@@ -1,6 +1,6 @@
 /* LevelZero 内核 v2 · whnf 测试
  *
- * 重点：旧实现（src/kernel）在这里出过两个错
+ * 重点：若（src/kernel）在这里出过两个错
  *   S-01(a)  代入时 Var(k) 无条件降 1，每层 Lam/Pi 都当命中层
  *   S-01(b)  step_head 只处理 App(Lam,_)，遇 App(App(Lam,_),_) 返回 0
  *
@@ -135,12 +135,12 @@ int main(void) {
 
     /* ---------------- β：**过度应用**（m < num_args）----------------
      *
-     *  **BETA-ARGSLICE（2026-11）的回归判据**
+     *  **BETA-ARGSLICE（）的回归判据**
      *
      * 上面三个 β 用例**全部是 m == num_args**（几个 λ 就几个实参），
      * 而那个 bug 只在 m < num_args 时出现 ⇒ 42/42 全绿却漏掉了它。
      *
-     * `[实测，改前]` 修前三格分别是：
+     * 实测 修前三格分别是：
      *     ((λx.x) X) Y       => (Y X)    应为 (X Y)    ← 整体反序
      *     (λx.λy.x) X Y Z    => (Z X)    应为 (X Z)
      *     (λx.S2) X Y        => (S2 X)   应为 (S2 Y)   ← 连留哪个都错
@@ -362,7 +362,7 @@ int main(void) {
      * `((λx.λy.λz.x) Var5) Var7` 归约到 `λz. Var6` —— 自由 Var5 被代到 λz 之下，必须**提升 1**。
      * 去掉 lift（`lc.d = 0`）得到 `λz. Var5` ⇒ 索引少 1 ⇒ 捕获了错误的变量。
      *
-     * 实测（work/probe_no_lift.c）：verdict YES，out 是 Lam，其体是 Var 6。 */
+     * 实测（探针）：verdict YES，out 是 Lam，其体是 Var 6。 */
     printf("\n[lift：自由变量跨过存活 binder]\n");
     {
         lz2_term v2b = 0, inner2 = 0, mid2 = 0, big2 = 0, t2 = 0, out2 = 0;
