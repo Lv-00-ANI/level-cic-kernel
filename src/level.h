@@ -59,10 +59,21 @@ typedef unsigned int lz2_lvl;
  *   dom_lvl(Prop)   = 1
  *   dom_lvl(Type n) = n
  *
- * Prop is treated as Type 1 rather than as level 0 because the second branch of the Pi
- * rule takes a maximum. With 0, `Pi (x : Prop). B` would compute a result one level too
- * small whenever the codomain is a type; with 1, the impredicative domain does not
- * lower the result. This is the only place where the special case exists. */
+ * ⚠ The Prop case has **no effect on the Pi rule**, and must not be justified by one.
+ *
+ *   The Pi rule early-returns when the codomain is `Type 0`; in every other case it
+ *   takes `max(dom_lvl, cod)` with `cod >= 1`, so `max(1, cod)` and `max(0, cod)` agree.
+ *   The special case is therefore unobservable there, and removing it changes no Pi
+ *   result. (Verified by exhausting a 96x96 grid of domain/codomain levels: both
+ *   versions produce identical output.)
+ *
+ *   What it does affect is `lz2_dom_lvl` itself: the mapping above is the function's
+ *   contract, and a criterion pins it directly. That is the only reason it exists.
+ *
+ *   An earlier version of this comment claimed that without the special case
+ *   `Pi (x : Prop). B` would come out one level too small. That is false, for the reason
+ *   given above -- the codomain-is-Type-0 case never reaches the maximum. A wrong
+ *   justification is worse than none: it makes a removable line look load-bearing. */
 lz2_lvl lz2_dom_lvl(lz2_lvl level_of_domain);
 
 /* The successor of a level, with an explicit overflow report.
