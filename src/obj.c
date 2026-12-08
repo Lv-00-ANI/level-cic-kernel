@@ -2655,8 +2655,13 @@ lz2_err lz2_obj_kind_register(lz2_obj_pool *p, const lz2_kind_type *kt, lz2_hand
     rc = kind_validate(kt);
     if (rc != LZ_OK) return rc;
 
-    /*  已退役的号永不回收。审核实测（修前）：
-     * register(ctor) → unref → 同号注册**另一套字段** ⇒ `LZ_OK`，且读回的记录已变。 */
+    /*  已退役的号永不回收。
+     *
+     *  若回收：先用一个号注册一套字段，释放，再用**同一个号**注册另一套字段，
+     *  注册会成功，而之后读回的记录已是新的一套。任何在此之前取得的、
+     *  声称描述旧记录的信息都会在无提示的情况下指向新记录。
+     *
+     *  ⇒ 退役号在此处被拒绝（`LZ_E_OM_KIND_RETIRED`），而不是被允许重新占用。 */
     if ((uint32_t)kt->k < 32u &&
         (p->retired_mask & (1u << (uint32_t)kt->k)) != 0u) {
         return LZ_E_OM_KIND_RETIRED;
