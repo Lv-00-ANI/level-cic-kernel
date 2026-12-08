@@ -1185,21 +1185,17 @@ lz2_err lz2_try_binding_name(const lz2_arena *a, lz2_term t, uint32_t *out) {
  *   它不是为了 `lz2_fill`（读者不该往别人的表里填），而是为了让
  *   `lz2_fill` 的 `mark` 检查对"偷来的表"也成立（纵深防御）。
  *
- * ##  这是**公开**的（CIC-A4：P-47.1 收敛，取代两处私有副本）
+ *  这个函数是公开的，因为表视图的构造是一条**契约**，而契约只能有一个写法。
+ *  此前它有两份私有副本（重建 `Case` 时贴回 `branches` 表头；读
+ *  `branches[idx]` 与 `Construct.args` 时取元素），加上本体共三份。
  *
- * 修前它是 `static`，于是**两个内部读者各写了一份 4 行副本**：
- *   · `rewrite.c` 的 `case_branches_view`（重建 `Case` 时把 `branches` 表头贴回）
- *   · `whnf.c` 的 `arg_at`（读 `branches[idx]` / `Construct.args`）
- * ⇒ 三份同一语义。
+ *  为什么三份会出问题，而不是"多写几行"：
+ *  `mark` 的选择是契约本身（"mark = 当前 ntbl"）。三份里任何一份把 `mark`
+ *  写成 0，都会让 `lz2_fill` 对"偷来的表"的防护失效 —— 而那个失效是**静默**的，
+ *  因为 `{0, 0}` 恰好是一个合法的空表。
  *
- * ⇒ 公开它，销掉那两份。**理由不是"少写几行"**：
- *   表视图的 `mark` 选择是一条**契约**（"mark = 当前 ntbl"），三份副本里
- *   任何一份把 `mark` 写成 `0` 都会让 `lz2_fill` 的防护对"偷来的表"失效
- *   —— 而那是**静默**的（`{0,0}` 恰好是一个合法的空表，见下方访问器的注释）。
- *   ⇒ "同一契约只有一个写法"（P-47.1）。
- *
- *  **不分配、不校验**：调用者必须先从节点里取到 `head`。
- *   校验表本身（坏链 / 越界）是 `lz2_table_len_ex` / `lz2_table_get` 的事。 */
+ *  不分配、不校验：调用者必须先从节点里取到 `head`。
+ *  校验表本身（坏链 / 越界）是 `lz2_table_len_ex` / `lz2_table_get` 的事。 */
 lz2_table lz2_table_view(const lz2_arena *a, uint32_t head) {
     lz2_table t;
     t.mark = (a != NULL) ? (size_t)a->ntbl : (size_t)-1;
