@@ -1,55 +1,55 @@
-/* posjudge.c -- 严格正性判定（sp
+/* posjudge.c -- strict positivity of inductive declarations.
  *
- * ============================================================================
- * 对照物
- * ============================================================================
- *   Lean 规范：design/kernel/lean-spec/Positivity.lean
- *              §2 的 spSpine / sp
- *   条文：K-5.2（SP-1..SP-5）、K-5.3（R-INV）、K-5.4（正性不读体）、
- *         K-5.5（结构判据）
+ * WHAT THIS MODULE DECIDES
  *
- * ============================================================================
- * R-INV 在**类型上**成立，不是靠纪律
- * ============================================================================
- * 本文件的两个函数签名里**没有** Env：
+ *   Given a declaration, decides whether every constructor argument satisfies strict
+ *   positivity: the type being declared must not occur in a negative position, and must
+ *   not occur as an argument to a type constructor unless that occurrence is itself an
+ *   accepted nested form.
  *
- *     lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t);
+ *   Rejecting a declaration that is not strictly positive is what keeps the calculus
+ *   from admitting a paradox through its own inductive types. That is the whole purpose
+ *   of the check, and it is the reason the check errs on the side of rejection.
  *
- *   · 没有 Env 参数     ⇒ 查不到任何常量的体
- *   · 没 include whnf.h ⇒ 调不到 lz2_whnf
- *   · 输入只有 Term     ⇒ 判定只依赖项本身
+ * THE RESULT IS FOUR-VALUED, NOT A BOOLEAN
  *
- * ⇒ K-5.5 的结构判据（grep 该模块，whnf / delta / unfold 命中数 == 0）
- *   在本文件里**天然成立**，因为那些词根本不在作用域里。
+ *   The check reports one of: accepted, rejected, undecided, or a named error. The
+ *   distinction between "rejected" and "undecided" is load-bearing for the same reason
+ *   it is elsewhere in the kernel: folding undecided into rejected makes the declaration
+ *   language refuse legal declarations, and folding it into accepted admits illegal ones.
+ *   When the budget runs out, the answer is undecided.
  *
- * ============================================================================
- * 与 Lean 的遍历顺序必须一致
- * ============================================================================
- * 为什么这很重要（而它不是显然的）：
+ * STRICT POSITIVITY IS A PROPERTY OF THE TYPE, NOT OF ITS BODY
  *
- *   `Pol.plus` 是**不可交换的**吗？—— 是交换的（T-P-1..T-P-3 没给交换律，
- *   但 K-5.7 说 ⊕ 满足交换）。**但仍不能依赖它**：
+ *   The check never reads a constant's body. It reads the declared type and the shapes
+ *   inside it. A check that consulted bodies would answer differently depending on how
+ *   much of the environment happened to be loaded, so the same declaration could be
+ *   accepted in one session and rejected in another. Reading only the type makes the
+ *   answer a function of the declaration alone.
  *
- *     · `plus` 在冲突时取 neg，而 neg 是"吸收"的
- *     · 若某天把冲突改成别的处理，顺序就重要了
- *     · 更根本：**对拍要能区分"顺序对"与"顺序错"**
+ *   This constraint is enforced by the shape of the interface: no environment callback
+ *   is threaded through this module, so a body is not reachable from here even by
+ *   accident.
  *
- *   ⇒ 所以本文件的遍历顺序**逐行对照 Lean**：
- *      `args.foldl (fun acc a => Pol.plus acc p) .absent`
- *      ⇒ 从**左到右**，acc 在**左**。
+ * POSITION, NOT OCCURRENCE
  *
- * ============================================================================
- * 一个诚实项：C 侧没有"名字"，用对象 id 代替
- * ============================================================================
- * Lean 的 `X` 是 `Name`（= Nat），C 的变量是 de Bruijn 索引，
- * 而**自由变量**在 kernel2 里是一个特殊编码（见 name_eval.h 的说明）。
+ *   The question is not "does the type appear" but "in what position". A type appearing
+ *   as a constructor's argument in a positive position is the normal case -- that is what
+ *   an inductive type is for. The same type appearing to the left of an arrow, in the
+ *   domain of an argument's type, is what admits the paradox.
  *
- * ⇒ 本实现把 `X` 当作**对象 id 那样的一一标识**来比较：
- *     Lean: `y = X`（Name 相等）
- *     C:    `y == X`（uint32_t 相等）
- *   ⇒ 在"同一个名字编到同一个数"的约定下，两者一致。
- *   ⇒ 这个约定**由表示层负责**，不在本文件里。
+ *   The distinction is carried in the traversal state, not recovered afterwards, because
+ *   by the time the traversal finishes the information needed to recover it has been
+ *   discarded.
+ *
+ * NESTED FORMS
+ *
+ *   An occurrence inside another type constructor is accepted only when that occurrence
+ *   is itself strictly positive and the enclosing constructor is applied uniformly. The
+ *   rule is stricter than "positive inside positive", because that composition is not
+ *   sound in general.
  */
+
 #include "pos.h"
 
 #include "stackcap.h"
