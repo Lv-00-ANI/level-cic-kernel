@@ -71,7 +71,7 @@ int main(void)
     uint32_t live = 0u, anomalies = 99u;
     lz2_err e;
 
-    printf("LevelZero kernel v2 - the object table can be surveyed (INV-OM-5)\n");
+    printf("the object table can be surveyed (INV-OM-5)\n");
     printf("==============================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

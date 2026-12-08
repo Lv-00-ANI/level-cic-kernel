@@ -50,7 +50,7 @@ int main(void)
     lz2_verdict v;
     uint32_t i;
 
-    printf("LevelZero kernel v2 - object layer composition root\n");
+    printf("object layer composition root\n");
     printf("===================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 60000u) == LZ_OK, "setup: arena");

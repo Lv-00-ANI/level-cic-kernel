@@ -108,7 +108,7 @@ int main(void) {
     lz2_term X = 0, Y = 0, Z = 0;      /* 三个可区分的具体项（不同层级） */
     lz2_term ind = 0;                  /* 给 Construct 用的"归纳类型"引用 */
 
-    printf("LevelZero 内核 v2 · ι / ζ 归约测试\n");
+    printf("ι / ζ 归约测试\n");
     printf("==================================\n\n");
 
     e = lz2_arena_init(a, g_buf, sizeof g_buf, 120000u);

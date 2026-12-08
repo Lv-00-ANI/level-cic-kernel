@@ -255,7 +255,7 @@ int main(void) {
     world w;
     lz2_term one[1];
 
-    printf("LevelZero 内核 v2 · 构造子实参的逐位检查（CIC-B4）\n");
+    printf("构造子实参的逐位检查（CIC-B4）\n");
     printf("==========================================================\n\n");
 
     e = lz2_arena_init(&ar, g_buf, sizeof g_buf, 200000u);

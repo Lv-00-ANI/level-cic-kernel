@@ -41,7 +41,7 @@ int main(void)
     uint32_t i;
     int ok = 1;
 
-    printf("LevelZero kernel v2 - recycling for bind_const and locate's self check\n");
+    printf("recycling for bind_const and locate's self check\n");
     printf("=====================================================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u);

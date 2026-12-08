@@ -121,7 +121,7 @@ static void sentinel_alias(void)
 
 int main(void)
 {
-    printf("LevelZero kernel v2 - the index at its edges (history saturation, sentinel alias)\n");
+    printf("the index at its edges (history saturation, sentinel alias)\n");
     printf("=================================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 40000u) == LZ_OK, "setup: arena");

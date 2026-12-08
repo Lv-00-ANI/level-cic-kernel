@@ -83,7 +83,7 @@ int main(void)
     lz2_err e;
     lz2_term s0 = 0, s1 = 0, t = 0;
 
-    printf("LevelZero 内核 v2 · kernel_flow 测试\n");
+    printf("kernel_flow 测试\n");
     printf("====================================\n\n");
 
     e = lz2_arena_init(&a, g_abuf, sizeof g_abuf, 20000u);

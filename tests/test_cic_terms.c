@@ -75,7 +75,7 @@ int main(void) {
     lz2_err e;
     lz2_term s0 = 0, s1 = 0, v0 = 0, c7 = 0;
 
-    printf("LevelZero 内核 v2 · CIC 扩展（11 构造子）数据结构测试\n");
+    printf("CIC 扩展（11 构造子）数据结构测试\n");
     printf("=====================================================\n\n");
 
     e = lz2_arena_init(a, g_buf, sizeof g_buf, 40000u);

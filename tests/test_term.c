@@ -70,7 +70,7 @@ int main(void) {
     lz2_err e;
     lz2_term s0 = 0, s1 = 0, s7 = 0, v0 = 0, v1 = 0;
 
-    printf("LevelZero 内核 v2 · term + rewrite 测试\n");
+    printf("term + rewrite 测试\n");
     printf("========================================\n\n");
 
     e = lz2_arena_init(a, g_buf, sizeof g_buf, 40000u);

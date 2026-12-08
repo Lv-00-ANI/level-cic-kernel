@@ -82,7 +82,7 @@ int main(void)
     uint32_t i, hits = 0u;
     size_t need;
 
-    printf("LevelZero kernel v2 - the object stream at scale\n");
+    printf("the object stream at scale\n");
     printf("===============================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 40000u) == LZ_OK, "setup: arena");

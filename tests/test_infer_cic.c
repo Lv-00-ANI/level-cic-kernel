@@ -310,7 +310,7 @@ int main(void) {
     lz2_err e;
     world w;
 
-    printf("LevelZero 内核 v2 · infer(Ind) / infer(Construct)（CIC-B3）\n");
+    printf("infer(Ind) / infer(Construct)（CIC-B3）\n");
     printf("==========================================================\n\n");
 
     e = lz2_arena_init(a, g_buf, sizeof g_buf, 150000u);

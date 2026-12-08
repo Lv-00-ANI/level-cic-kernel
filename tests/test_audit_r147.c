@@ -86,7 +86,7 @@ int main(void)
     lz2_verdict v;
     lz2_term out = 0;
 
-    printf("LevelZero 内核 v2 · 审核 R147 修复回归\n");
+    printf("审核 R147 修复回归\n");
     printf("=====================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 80000u);

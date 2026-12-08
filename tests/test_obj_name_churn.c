@@ -65,7 +65,7 @@ int main(void)
     uint32_t i;
     int all_free = 1, all_taken = 1, all_dups_refused = 1, all_dead_free = 1;
 
-    printf("LevelZero kernel v2 - naming: overwrite and death REMOVE the key\n");
+    printf("naming: overwrite and death REMOVE the key\n");
     printf("=============================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 40000u) == LZ_OK, "setup: arena");

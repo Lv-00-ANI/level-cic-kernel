@@ -72,7 +72,7 @@ int main(void)
     uint8_t M = (uint8_t)(LZ2_OBJ_INFO_CREATOR | LZ2_OBJ_INFO_NAME |
                           LZ2_OBJ_INFO_QUOTA | LZ2_OBJ_INFO_EXTENDED);
 
-    printf("LevelZero kernel v2 - optional-header values + K-7.4 locate\n");
+    printf("optional-header values + K-7.4 locate\n");
     printf("===========================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 80000u) == LZ_OK, "setup: arena");

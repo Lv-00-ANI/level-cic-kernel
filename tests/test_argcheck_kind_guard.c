@@ -116,7 +116,7 @@ int main(void)
     lz2_verdict v;
     uint32_t used, d0;
 
-    printf("LevelZero kernel v2 - the kind guard must not reject legal layers\n");
+    printf("the kind guard must not reject legal layers\n");
     printf("=================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_buf, sizeof g_buf, ACAP) == LZ_OK, "setup: arena");

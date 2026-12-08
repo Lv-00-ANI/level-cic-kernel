@@ -91,7 +91,7 @@ int main(void)
     const uint32_t D = 100u;
     lz2_term t1, t2, t3, s0;
 
-    printf("LevelZero kernel v2 - judgment contracts (the shortcut is a rule; fuel charges work)\n");
+    printf("judgment contracts (the shortcut is a rule; fuel charges work)\n");
     printf("==================================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 200000u) == LZ_OK, "setup: arena");

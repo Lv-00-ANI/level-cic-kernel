@@ -35,7 +35,7 @@ int main(void) {
     uint32_t dbuf[64];
     lz2_fuel fuel;
 
-    printf("LevelZero 内核 v2 · whnf 测试\n");
+    printf("whnf 测试\n");
     printf("==============================\n\n");
 
     e = lz2_arena_init(a, g_buf, sizeof g_buf, 60000u);

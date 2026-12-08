@@ -58,7 +58,7 @@ int main(void)
     lz2_err e;
     uint32_t d = 0u;
 
-    printf("LevelZero 内核 v2 · 零参数归纳的 Case（D3 的判据）\n");
+    printf("零参数归纳的 Case（D3 的判据）\n");
     printf("==============================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 60000u);

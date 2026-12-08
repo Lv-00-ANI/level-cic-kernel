@@ -1,4 +1,4 @@
-/* LevelZero kernel v2 - decidable equality (conv).
+/* conv.c -- decidable equality (the three-valued conversion judgment).
  *
  * Per-constructor translation of design/kernel/lean-spec/Conv.lean.
  * Every branch below names the Conv.lean line it mirrors (P-47.1).

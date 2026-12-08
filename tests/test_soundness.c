@@ -724,7 +724,7 @@ static void p0_7_fake_ctx_cannot_widen(sf_fixture *f) {
 int main(void) {
     sf_fixture f;
 
-    printf("LevelZero 内核 v2 · soundness 缺陷钉住测试（SF-01）\n");
+    printf("soundness 缺陷钉住测试（SF-01）\n");
     printf("=================================================\n");
     printf("对治：EXTERNAL-REVIEW.md 的 P0-2 / P0-3\n");
 

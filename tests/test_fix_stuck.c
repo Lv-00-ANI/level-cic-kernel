@@ -100,7 +100,7 @@ int main(void)
     lz2_fuel fo;
     lz2_verdict v;
 
-    printf("LevelZero \u5185\u6838 v2 \u00b7 Fix \u5f52\u7ea6\u7f3a\u53e3\uff08\u9489\u4f4f\uff09\n");
+    printf("Fix \u5f52\u7ea6\u7f3a\u53e3\uff08\u9489\u4f4f\uff09\n");
     printf("=========================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 80000u);

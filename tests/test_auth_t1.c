@@ -254,7 +254,7 @@ int main(void) {
     lz2_term s_prop = 0, junk = 0, v0 = 0, lamA = 0, lamB = 0, cA = 0, cB = 0;
     lz2_term apA = 0, apB = 0;
 
-    printf("LevelZero 内核 v2 · 测试装置审计（TESTAUD-01 / P-35）\n");
+    printf("测试装置审计（TESTAUD-01 / P-35）\n");
     printf("====================================================\n\n");
 
     e = lz2_arena_init(a, g_buf, sizeof g_buf, 60000u);

@@ -68,7 +68,7 @@ int main(void)
     lz2_table emp;
     lz2_term nat = 0, spi = 0, bad = 0, bl = 0, fa = 0;
 
-    printf("LevelZero 内核 v2 · 形态 B 的正性判定\n");
+    printf("形态 B 的正性判定\n");
     printf("====================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 80000u);

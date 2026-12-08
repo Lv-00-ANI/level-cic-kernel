@@ -89,7 +89,7 @@ int main(void)
     uint32_t head;
     uint32_t saved;
 
-    printf("LevelZero 内核 v2 · `lz2_ind_wellformed` 的不变量 ②\n");
+    printf("`lz2_ind_wellformed` 的不变量 ②\n");
     printf("================================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 60000u);

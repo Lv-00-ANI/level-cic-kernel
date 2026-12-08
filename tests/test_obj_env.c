@@ -80,7 +80,7 @@ int main(void)
     lz2_verdict v;
     lz2_term out = 0;
 
-    printf("LevelZero \u5185\u6838 v2 \u00b7 \u5bf9\u8c61\u7cfb\u7edf\u9a71\u52a8\u5185\u6838\uff08\u96f6\u524d\u7aef\uff09\n");
+    printf("\u5bf9\u8c61\u7cfb\u7edf\u9a71\u52a8\u5185\u6838\uff08\u96f6\u524d\u7aef\uff09\n");
     printf("=================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 80000u) == LZ_OK, "setup: arena");

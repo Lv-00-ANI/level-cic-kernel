@@ -45,7 +45,7 @@ int main(void) {
     lz2_theta *th;
     lz2_err e;
 
-    printf("LevelZero 内核 v2 · infer (M5-lite) 测试\n");
+    printf("infer (M5-lite) 测试\n");
     printf("=========================================\n\n");
 
     e = lz2_arena_init(a, g_buf, sizeof g_buf, 60000u);

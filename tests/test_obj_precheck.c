@@ -58,7 +58,7 @@ int main(void)
     lz2_err e_check, e_decl;
     uint32_t used0;
 
-    printf("LevelZero kernel v2 - declare_check must agree with declare\n");
+    printf("declare_check must agree with declare\n");
     printf("===========================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

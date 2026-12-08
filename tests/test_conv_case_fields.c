@@ -77,7 +77,7 @@ int main(void)
     lz2_term cab = 0, cba = 0, cac = 0;
     lz2_verdict v;
 
-    printf("LevelZero kernel v2 - conv must separate a Case's motive from its scrutinee\n");
+    printf("conv must separate a Case's motive from its scrutinee\n");
     printf("==========================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_buf, sizeof g_buf, CCAP) == LZ_OK, "setup: arena");

@@ -61,7 +61,7 @@ int main(void)
     clock_t t0;
     double ms;
 
-    printf("LevelZero kernel v2 - naming is cheap and sound at scale\n");
+    printf("naming is cheap and sound at scale\n");
     printf("======================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

@@ -83,7 +83,7 @@ int main(void)
     lz2_term pv[1], cv[1];
     lz2_pos_result r;
 
-    printf("LevelZero 内核 v2 · 正性判定的 `self` 守卫\n");
+    printf("正性判定的 `self` 守卫\n");
     printf("=========================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 60000u);

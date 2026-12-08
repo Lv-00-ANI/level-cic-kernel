@@ -112,7 +112,7 @@ int main(void)
     lz2_term nat = 0, spi = 0, o = 0, mot = 0;
     lz2_table emp;
 
-    printf("LevelZero \u5185\u6838 v2 \u00b7 \u5d4c\u5957\u6df1\u5ea6\u5fc5\u987b\u8fd4 INC\uff08\u4e0d\u5f97\u5d29\uff09\n");
+    printf("\u5d4c\u5957\u6df1\u5ea6\u5fc5\u987b\u8fd4 INC\uff08\u4e0d\u5f97\u5d29\uff09\n");
     printf("=================================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 80000u);

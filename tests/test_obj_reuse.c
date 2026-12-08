@@ -51,7 +51,7 @@ int main(void)
     double ms;
     int all_ok = 1, all_found = 1;
 
-    printf("LevelZero kernel v2 - reusing released slots (cheap and correct)\n");
+    printf("reusing released slots (cheap and correct)\n");
     printf("==============================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 40000u) == LZ_OK, "setup: arena");

@@ -84,7 +84,7 @@ int main(void)
     lz2_verdict v;
     uint32_t i;
 
-    printf("LevelZero kernel v2 - check_args_against_sig: NULL and capacity contract\n");
+    printf("check_args_against_sig: NULL and capacity contract\n");
     printf("=======================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_buf, sizeof g_buf, TCAP) == LZ_OK, "setup: arena");

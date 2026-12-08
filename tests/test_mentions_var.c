@@ -111,7 +111,7 @@ int main(void)
     uint32_t j;
     uint32_t mismatches = 0;
 
-    printf("LevelZero kernel v2 - the mentions_var fast path vs a reference walk\n");
+    printf("the mentions_var fast path vs a reference walk\n");
     printf("==================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 200000u) == LZ_OK, "setup: arena");

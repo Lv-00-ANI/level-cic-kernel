@@ -60,7 +60,7 @@ int main(void) {
     lz2_err e;
     lz2_term s1 = 0, X = 0, Y = 0, Z = 0;
 
-    printf("LevelZero 内核 v2 · 名字求值器对拍\n");
+    printf("名字求值器对拍\n");
     printf("====================================\n\n");
 
 #ifdef LZ2_BREAK_INSTANTIATE

@@ -200,7 +200,7 @@ int main(void) {
     world w;
     vec_world vw;
 
-    printf("LevelZero 内核 v2 · 构造子签名形状（B1-R2）与索引实例化\n");
+    printf("构造子签名形状（B1-R2）与索引实例化\n");
     printf("==========================================================\n\n");
 
     e = lz2_arena_init(a, g_buf, sizeof g_buf, 100000u);

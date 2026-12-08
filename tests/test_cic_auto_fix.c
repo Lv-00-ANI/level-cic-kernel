@@ -43,7 +43,7 @@ int main(void)
 {
     lz2_term v[5], fx = 0, lifted = 0, s0;
 
-    printf("LevelZero kernel v2 - the AUTO Fix survives a lift\n");
+    printf("the AUTO Fix survives a lift\n");
     printf("================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

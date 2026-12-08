@@ -252,7 +252,7 @@ int main(void) {
     nat_world nw;
     vec_world vw;
 
-    printf("LevelZero 内核 v2 · infer(LetIn) / infer(Case)（CIC-B8）\n");
+    printf("infer(LetIn) / infer(Case)（CIC-B8）\n");
     printf("==========================================================\n\n");
 
     e = lz2_arena_init(&ar, g_buf, sizeof g_buf, 200000u);

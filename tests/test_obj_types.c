@@ -59,7 +59,7 @@ int main(void)
     lz2_obj_pool *p;
     lz2_handle ty = 0, ty2 = 0, ty3 = 0, a = 0, b = 0, c2 = 0, got = 0;
 
-    printf("LevelZero kernel v2 - K-7.3 type/instance dichotomy\n");
+    printf("K-7.3 type/instance dichotomy\n");
     printf("====================================================\n\n");
 
     p = lz2_obj_pool_placement_new(g_ctlbuf);

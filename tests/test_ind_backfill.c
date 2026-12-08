@@ -65,7 +65,7 @@ int main(void)
     lz2_term cv[1];
     lz2_err e;
 
-    printf("LevelZero 内核 v2 · 可变槽回填（lz2_ind_begin / set_tables）\n");
+    printf("可变槽回填（lz2_ind_begin / set_tables）\n");
     printf("==========================================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 60000u);

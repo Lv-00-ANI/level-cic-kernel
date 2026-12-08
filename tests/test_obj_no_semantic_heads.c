@@ -91,7 +91,7 @@ int main(void)
     uint32_t i;
     int all_same = 1;
 
-    printf("LevelZero kernel v2 - optional heads carry no semantics (ACC-OM-3/4)\n");
+    printf("optional heads carry no semantics (ACC-OM-3/4)\n");
     printf("=================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

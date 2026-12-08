@@ -86,7 +86,7 @@ int main(void)
     lz2_term b = 0, a = 0, c0 = 0, out = 0;
     lz2_verdict v;
 
-    printf("LevelZero 内核 v2 · infer(Construct)：形态 B 的零元构造子\n");
+    printf("infer(Construct)：形态 B 的零元构造子\n");
     printf("========================================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 80000u);

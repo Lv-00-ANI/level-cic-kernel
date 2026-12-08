@@ -98,7 +98,7 @@ int main(void) {
     lz2_term A = 0, B = 0;      /* 两个"实参"（用不同层级的 Sort 区分） */
     lz2_term obj = 0;           /* Const 的对象句柄（随便一个数） */
 
-    printf("LevelZero 内核 v2 · 代入的叶子体回归（CIC-A4 任务 1）\n");
+    printf("代入的叶子体回归（CIC-A4 任务 1）\n");
     printf("====================================================\n\n");
 
     e = lz2_arena_init(a, g_buf, sizeof g_buf, 120000u);

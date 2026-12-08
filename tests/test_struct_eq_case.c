@@ -108,7 +108,7 @@ int main(void)
     lz2_term c1 = 0, c2 = 0, c3 = 0, c4 = 0, c5 = 0;
     lz2_table emp;
 
-    printf("LevelZero \u5185\u6838 v2 \u00b7 struct_eq \u5bf9 Case \u7684\u6bd4\u8f83\n");
+    printf("struct_eq \u5bf9 Case \u7684\u6bd4\u8f83\n");
     printf("=========================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 80000u);

@@ -59,7 +59,7 @@ int main(void)
     lz2_handle inst = LZ2_HANDLE_NONE, found = LZ2_HANDLE_NONE;
     lz2_term out_term = 0;
 
-    printf("LevelZero kernel v2 - META / BIND / DECL isolation\n");
+    printf("META / BIND / DECL isolation\n");
     printf("=================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 40000u) == LZ_OK, "setup: arena");

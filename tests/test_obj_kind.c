@@ -68,7 +68,7 @@ int main(void)
     uint32_t i;
     int all_reg = 1, all_get = 1;
 
-    printf("LevelZero kernel v2 - kinds are objects (OBJECT-MODEL.md section 16)\n");
+    printf("kinds are objects (OBJECT-MODEL.md section 16)\n");
     printf("================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

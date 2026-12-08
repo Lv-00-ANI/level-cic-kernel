@@ -75,7 +75,7 @@ int main(void)
     lz2_env env;
     size_t k;
 
-    printf("LevelZero kernel v2 - pool reuse / dirty slots must not leak state\n");
+    printf("pool reuse / dirty slots must not leak state\n");
     printf("==================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 80000u) == LZ_OK, "setup: arena");

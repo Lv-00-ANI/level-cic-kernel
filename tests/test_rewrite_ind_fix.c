@@ -94,7 +94,7 @@ int main(void) {
     lz2_term s0 = 0, s1 = 0;
     lz2_term v0 = 0, v1 = 0, v2 = 0, v3 = 0;
 
-    printf("LevelZero 内核 v2 · Ind / Fix 的遍历（CIC-B7）\n");
+    printf("Ind / Fix 的遍历（CIC-B7）\n");
     printf("==============================================\n\n");
 
     e = lz2_arena_init(a, g_buf, sizeof g_buf, 200000u);

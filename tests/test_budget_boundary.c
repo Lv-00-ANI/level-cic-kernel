@@ -101,7 +101,7 @@ int main(void)
     lz2_fuel fio;
     lz2_verdict v;
 
-    printf("LevelZero kernel v2 - budget arithmetic at the exact boundary\n");
+    printf("budget arithmetic at the exact boundary\n");
     printf("===============================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_buf, sizeof g_buf, BCAP) == LZ_OK, "setup: arena");

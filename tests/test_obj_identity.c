@@ -60,7 +60,7 @@ int main(void)
     lz2_handle h1 = LZ2_HANDLE_NONE, h2 = LZ2_HANDLE_NONE, h3 = LZ2_HANDLE_NONE;
     uint32_t used_live, used_new;
 
-    printf("LevelZero kernel v2 - the two doors have different identity semantics\n");
+    printf("the two doors have different identity semantics\n");
     printf("=====================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

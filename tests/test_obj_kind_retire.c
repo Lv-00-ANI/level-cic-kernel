@@ -39,7 +39,7 @@ int main(void)
     lz2_handle kh = LZ2_HANDLE_NONE;
     lz2_kind_type before, after;
 
-    printf("LevelZero kernel v2 - kind retirement works, and a fresh pool is clean\n");
+    printf("kind retirement works, and a fresh pool is clean\n");
     printf("====================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

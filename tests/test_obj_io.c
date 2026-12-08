@@ -115,7 +115,7 @@ int main(void)
     lz2_handle h = LZ2_HANDLE_NONE;
     uint32_t i;
 
-    printf("LevelZero kernel v2 - object table save/load\n");
+    printf("object table save/load\n");
     printf("===========================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 40000u) == LZ_OK, "setup: arena");

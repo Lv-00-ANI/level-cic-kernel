@@ -531,7 +531,7 @@ int main(void) {
     unsigned cells = 0u;
 
     /* print 用的格式串（-Wformat-nonliteral 在 -Werror 下要小心，这里都是字面量） */
-    printf("LevelZero 内核 v2 · 三个具名入口的等价性（VIS-02 步 B / 原 test_faces_equiv）\n");
+    printf("三个具名入口的等价性（VIS-02 步 B / 原 test_faces_equiv）\n");
     printf("=============================================================\n");
     printf("历史：本文件曾用 60 项 × 面 2/3/4 × 3 种 vis = 540 格证明\n");
     printf("      「面间差异 = 0」，并据此删除了位集。\n");

@@ -34,7 +34,7 @@ int main(void)
 {
     lz2_term s0 = 0, t = 0, ind = 0, o = 0;
 
-    printf("LevelZero kernel v2 - a refused declaration must leave the arena untouched\n");
+    printf("a refused declaration must leave the arena untouched\n");
     printf("=====================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_buf, sizeof g_buf, 8000u) == LZ_OK, "setup: arena");

@@ -24,7 +24,7 @@ static void ck_lvl(lz2_lvl got, lz2_lvl want, const char *what) {
 }
 
 int main(void) {
-    printf("LevelZero 内核 v2 · level 测试\n");
+    printf("level 测试\n");
     printf("==============================\n\n");
 
     /* ---------------- dom_lvl ---------------- */

@@ -180,7 +180,7 @@ int main(void)
     lz2_verdict v;
     lz2_err e;
 
-    printf("LevelZero 内核 v2 · indexed Case（S-2 的判据）\n");
+    printf("indexed Case（S-2 的判据）\n");
     printf("============================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 60000u);

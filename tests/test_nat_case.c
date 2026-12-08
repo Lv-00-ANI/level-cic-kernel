@@ -85,7 +85,7 @@ int main(void)
     lz2_verdict v;
     uint32_t d = 0u;
 
-    printf("LevelZero 内核 v2 · 递归归纳的 Case\n");
+    printf("递归归纳的 Case\n");
     printf("===================================\n\n");
 
     (void)lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 80000u);

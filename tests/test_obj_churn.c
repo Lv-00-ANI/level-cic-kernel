@@ -57,7 +57,7 @@ int main(void)
     int all_live_zero = 1;
     int all_findable = 1;
 
-    printf("LevelZero kernel v2 - capacity is recycled and stale handles are rejected\n");
+    printf("capacity is recycled and stale handles are rejected\n");
     printf("=========================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

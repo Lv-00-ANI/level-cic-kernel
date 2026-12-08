@@ -51,7 +51,7 @@ int main(void)
     (void)lz2_sort(&g_oa, 0u, &rt1);
     (void)lz2_var(&g_oa, 0u, &rt2);
 
-    printf("LevelZero 内核 v2 · 对象系统测试\n");
+    printf("对象系统测试\n");
     printf("================================\n\n");
 
     /* ---------------- K-7.5：底座不可对象化 ---------------- */

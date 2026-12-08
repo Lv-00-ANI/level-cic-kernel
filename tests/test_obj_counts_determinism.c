@@ -79,7 +79,7 @@ int main(void)
     uint32_t ref1 = 0u, ref2 = 0u, cnt1 = 0u, cnt2 = 0u;
     int r1, r2;
 
-    printf("LevelZero kernel v2 - the two counters are DETERMINISTIC (OBJECT-MODEL Q-5)\n");
+    printf("the two counters are DETERMINISTIC (OBJECT-MODEL Q-5)\n");
     printf("========================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

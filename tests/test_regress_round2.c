@@ -760,7 +760,7 @@ static void part_s1_01(void) {
 int main(void) {
     lz2_err e;
 
-    printf("LevelZero 内核 v2 · 第二轮审查的钉子（XA2FIX-01）\n");
+    printf("第二轮审查的钉子（XA2FIX-01）\n");
     printf("=================================================\n");
 
     e = lz2_arena_init(&g_ar, g_buf, sizeof g_buf, 60000u);

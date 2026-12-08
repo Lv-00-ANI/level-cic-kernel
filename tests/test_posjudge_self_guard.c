@@ -72,7 +72,7 @@ int main(void)
     lz2_pos_result r;
     lz2_err e;
 
-    printf("LevelZero kernel v2 - the `self == 0` guard, with a discriminating fixture\n");
+    printf("the `self == 0` guard, with a discriminating fixture\n");
     printf("==========================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, SCAP) == LZ_OK, "setup: arena");

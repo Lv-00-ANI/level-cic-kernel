@@ -75,7 +75,7 @@ int main(void)
     double ms;
     lz2_verdict v;
 
-    printf("LevelZero kernel v2 - conv on a deep spine stays cheap\n");
+    printf("conv on a deep spine stays cheap\n");
     printf("====================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 40000u) == LZ_OK, "setup: arena");

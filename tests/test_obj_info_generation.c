@@ -53,7 +53,7 @@ int main(void)
     lz2_handle h1 = LZ2_HANDLE_NONE, h2 = LZ2_HANDLE_NONE;
     uint32_t gen1, gen2;
 
-    printf("LevelZero kernel v2 - an info term belongs to one arena generation\n");
+    printf("an info term belongs to one arena generation\n");
     printf("==================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

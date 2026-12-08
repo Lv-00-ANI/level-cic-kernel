@@ -73,7 +73,7 @@ int main(void)
     uint32_t i;
     int all_counts_ok = 1, all_alive_ok = 1, all_errs_ok = 1, all_inv = 1;
 
-    printf("LevelZero kernel v2 - ACC-OM-2: counters agree with an independent oracle\n");
+    printf("ACC-OM-2: counters agree with an independent oracle\n");
     printf("======================================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 60000u) == LZ_OK, "setup: arena");

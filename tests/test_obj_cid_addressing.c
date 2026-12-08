@@ -60,7 +60,7 @@ int main(void)
     uint32_t i;
     lz2_err e;
 
-    printf("LevelZero kernel v2 - cid addressing: find / undeclare / next\n");
+    printf("cid addressing: find / undeclare / next\n");
     printf("=============================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 20000u) == LZ_OK, "setup: arena");

@@ -49,7 +49,7 @@ int main(void)
     lz2_term decl = LZ2_TERM_NONE;
     lz2_err e;
 
-    printf("LevelZero kernel v2 - a checked inductive declaration path\n");
+    printf("a checked inductive declaration path\n");
     printf("==========================================================\n\n");
 
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 40000u) == LZ_OK, "setup: arena");

@@ -192,7 +192,7 @@ int main(void) {
 
     lz2_term s_prop = 0, junk = 0, v0 = 0, lam = 0, c1 = 0, ap = 0;
 
-    printf("LevelZero 内核 v2 · 三个具名入口（VIS-02 步 B）\n");
+    printf("三个具名入口（VIS-02 步 B）\n");
     printf("==============================================\n");
     printf("原 test_visibility 的「可见面」已被 test_faces_equiv 的 540 格证伪；\n");
     printf("本文件测**还活着的东西**：三个具名入口之间的关系。\n\n");
