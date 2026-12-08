@@ -1,7 +1,66 @@
-/* infer.c -- 类型推断实现
+/* infer.c -- type inference.
  *
- * 对照 Lean 4：type_checker.cpp 的 infer_type_core
+ * WHAT THIS MODULE DOES
+ *
+ *   Computes the type of a term. Every term constructor is covered: sorts, variables,
+ *   constants, Pi, lambda, application, let, case, fix, and the two inductive forms.
+ *
+ *   The module also owns the rules that are specific to typing rather than to reduction:
+ *
+ *     Pi formation        the level arithmetic below
+ *     Case                motive matching and branch arity
+ *     Fix                 guard checking against the declared inductive
+ *     Let                 scoping of the bound value
+ *
+ * THE LEVEL RULE, STATED ONCE
+ *
+ *   Let A be a term with its own level l, so that infer(A) is Sort (l+1). Then:
+ *
+ *       the level of A's TYPE      is  l + 1
+ *       the level of A ITSELF      is  l
+ *
+ *   Pi formation needs the first. Passing the second is off by one, and the mistake is
+ *   silent: it produces a well-formed level that is simply wrong. For example
+ *   infer(Pi(Prop, Prop)) must be Sort 0; using the domain's own level gives Sort 2.
+ *
+ *   Because the error cannot be caught by any type check, the rule is expressed exactly
+ *   once, in one helper, and no call site re-derives it. A reader who needs the
+ *   arithmetic should use that helper rather than reproduce it.
+ *
+ * THE LOCAL CONTEXT
+ *
+ *   Theta holds the types of bound variables. It is persistent: extending it does not
+ *   modify the structure it extends, so a caller may hold an older Theta and keep using
+ *   it. A variable that Theta cannot resolve is reported as LZ_E_BAD_DEBRUIJN; it is
+ *   never guessed.
+ *
+ * RELATION TO CONVERSION
+ *
+ *   Typing compares types, so it calls the conversion checker. The checker, in turn,
+ *   needs types for proof irrelevance. The cycle is cut by passing the capability in
+ *   (`lz2_conv_hooks`), not by a shared global and not by one module including the
+ *   other in both directions.
+ *
+ * RESULTS
+ *
+ *   Three-valued, like the rest of the kernel. Running out of budget yields INC, which
+ *   means "retry with a larger budget"; an ill-typed term yields a named error. The two
+ *   are never conflated, because a caller that treats INC as an error will reject terms
+ *   that are in fact well typed.
+ *
+ * INCLUDES, AND WHY EACH IS NEEDED
+ *
+ *   infer.h        the public surface of this module
+ *   infer_int.h    declarations of the three hooks defined here, so that a definition
+ *                  without a visible declaration cannot drift from its assumption
+ *   conv.h         application must check the argument against the domain
+ *   subst.h        pushing onto Theta lifts the type term
+ *   sig.h          Ind and Construct carry tables; index instantiation lives there
+ *   level.c rules  reached through level.h, not duplicated here
+ *
+ *   All of them are lower layers. No cycle is introduced.
  */
+
 #include "infer.h"
 #include "infer_int.h"   /*  T3：本文件**定义**的三个函数（`lz2_inf_case_matches` /
                          *   `lz2_inf_ty_eq` / `lz2_inf_fix`）的**声明**。
