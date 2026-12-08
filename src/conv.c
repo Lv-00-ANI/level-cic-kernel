@@ -1093,26 +1093,17 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
              * 要到达 `conv_entry(tw, uw)` 的逐字段比较，必须 `nu->tag == LZ2_T_LETIN`，
              * 即 `whnf_conv(t)` 与 `whnf_conv(u)` **都还是 `LetIn`**。但：
              *
-             *   · 本函数在 `fuel.red == 0` 时于**函数开头那条 `fuel` 闸**
-             *     （搜 `if (fuel.red == 0u) return lz2_v_inc`）**提前 `return INC`**
+             *   · 本函数在 `fuel.red == 0` 时于函数开头提前 `return INC`
              *     ⇒ 走到这里必然 `fuel.red >= 1`；
-             *   · `whnf_impl` 的 ζ 分支（`whnf.c:375`）**不受 `allow_delta` 约束**
-             *     且 ζ 只要 `fuel` 够就能走 ⇒ `whnf` 之后不可能停在 `LetIn` 上。
+             *   · `whnf_impl` 的 ζ 分支不受 `allow_delta` 约束，且 ζ 只要 `fuel` 够就能走
+             *     ⇒ `whnf` 之后不可能停在 `LetIn` 上。
              *
-             * 实测 （第十轮审核，探针随后删除）：
-             *     whnf fuel=0  => verdict yes=0 inc=1  out=<none>
-             *     whnf fuel=1  => verdict yes=1 inc=0  out=sort(0)
-             *     whnf fuel=5  => verdict yes=1 inc=0  out=sort(0)
-             *   ⇒ fuel=0 时 `whnf` 根本不给结果（INC），且本函数在此之前已返回
-             *   ⇒ ⇒ **下面 `nu->tag != LZ2_T_LETIN` 那条 `if` 恒为真**
-             *     （因为两个都不可能是 LETIN）
+             * ⇒ 下面 `nu->tag != LZ2_T_LETIN` 那条 `if` 在当前控制流下恒为真。
              *
-             *  但是 **那条 `if` 本身不是死代码**：它正是"whnf 之后还停在 LetIn"
-             *   （= 预算耗尽）的兜底，给 INC 而不是 NO。**死的是它后面的逐字段段**。
-             *   保留它是因为：(a) C 是权威实现，"结构上存在"这件事本身有信息量；
-             *   (b) 若将来 `fuel.red == 0` 的提前返回被去掉（例如改成"给零步结果"），
-             *       这一支会**重新可达** ⇒ 删了就丢了这个可能。
-             *   ⇒ 故**保留 + 此处登记**，勿当成"在工作"。
+             * ⚠ 但它**不是死代码**：它就是"whnf 之后仍停在 LetIn（预算耗尽）"的兜底，
+             *   给 INC 而不是 NO。恒为真的只是当前的前置条件，不是这一支的意义。
+             *   若将来开头的零预算提前返回被改成"给零步结果"，这一支会重新可达。
+             *   ⇒ 保留，且**不要当成在工作**。
              *
              *  **行号会漂移**（本条注释自身就曾把这三处写成 `L720/723/726`，
              *   加注释后已漂到 `L755/758/761`）⇒ **按内容搜 `conv_entry(… nt->a`**。
