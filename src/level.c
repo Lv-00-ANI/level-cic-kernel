@@ -1,8 +1,43 @@
-/* level.c -- 宇宙层级实现
+/* level.c -- universe levels.
  *
- * 对照 Lean 4：level.cpp
- * 我们的层级是自然数，所以 normalize / equiv / geq 都退化成整数运算。
+ * WHAT THIS MODULE DOES
+ *
+ *   Universe levels here are natural numbers. That single choice collapses most of the
+ *   usual machinery: normalisation is the identity, equivalence is numeric equality, and
+ *   ordering is numeric comparison. The functions exist to give those operations names,
+ *   so that call sites read as level operations rather than as arithmetic on a field.
+ *
+ * WHAT IS GIVEN UP
+ *
+ *   Level polymorphism. A level that is a variable, or an expression over variables,
+ *   cannot be represented, so a declaration cannot be polymorphic in its universe. Every
+ *   level is concrete at the point the declaration is elaborated.
+ *
+ *   This is a real limitation, not an oversight. It is acceptable here because the
+ *   practical cost is that the same declaration may need to be written at more than one
+ *   level; it is not acceptable as a claim that the calculus being represented is more
+ *   general than it is.
+ *
+ * THE ONE ARITHMETIC RULE THAT MATTERS
+ *
+ *   `Pi(A, B)` lives one level above the maximum of the levels of `A` and `B`'s type, and
+ *   there is exactly one function that computes it. The subtlety is what "the level of A"
+ *   means: it is the level of A's TYPE, not of A itself. Callers that compute it for
+ *   themselves get it wrong by one, and the result is a level that is well formed and
+ *   wrong -- the mistake cannot be caught by any subsequent check.
+ *
+ *   Consequently this module exposes the computation and nothing else computes it.
+ *
+ * WHAT THIS MODULE DOES NOT DO
+ *
+ *   It does not decide whether a level is admissible in a given position; that is the
+ *   caller's judgement, expressed in the argument-checking layer. Keeping the decision
+ *   out of here is what keeps this file small enough to be obviously correct.
+ *
+ *   It does not look at terms. Anything that must inspect a term to obtain a level lives
+ *   in the inference layer, which calls into here for the arithmetic.
  */
+
 #include "level.h"
 /*  ARCH-M1-01：`lz2_level_of_pi_of_var_layer` 用的是 Θ 的**两个公开访问器**
  *   （`lz2_theta_depth` / `lz2_theta_lookup_ex`）与 `lz2_is_var` / `lz2_try_bvar_idx`。
