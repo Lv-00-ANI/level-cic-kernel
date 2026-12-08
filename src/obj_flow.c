@@ -1,3 +1,41 @@
+/* obj_flow.c -- the one place where a pool, an arena and a kernel are joined.
+ *
+ * WHAT THIS MODULE DOES
+ *
+ *   Assembles the three things a running kernel needs into one structure: the object pool
+ *   that supplies constants, the term arena that holds them, and the kernel state itself.
+ *   It builds the environment callbacks over the pool and hands the result to the kernel
+ *   initializer.
+ *
+ * WHY IT IS SO SMALL
+ *
+ *   Because the assembly is the whole point and the assembly is short. Every extra line
+ *   here would be a decision made outside the modules that own the corresponding rule:
+ *   the pool decides how constants are stored, the adapter decides how they are read, and
+ *   the kernel decides when a term is well typed. This file only connects them.
+ *
+ *   A larger version of this file would be a sign that one of those three had started
+ *   leaking its decisions upward.
+ *
+ * IT CHECKS ONLY WHAT IT WRITES
+ *
+ *   The single null check is on the output structure, because that is the only pointer this
+ *   function writes through. The other arguments are validated by the initializers they are
+ *   passed to, and a null pool is a supported configuration: the adapter answers "missing"
+ *   for every lookup, which is a coherent environment in which every constant is opaque.
+ *
+ *   Re-checking them here would raise the branching factor without adding any guarantee --
+ *   the checks would be testing the same condition twice, and the second test is what would
+ *   eventually disagree with the first.
+ *
+ * `ready` IS SET LAST
+ *
+ *   The flag means "every step of the assembly succeeded". Setting it before the last step
+ *   would publish a structure that cannot yet be used, and a caller that observed it in
+ *   that window would have no way to tell.
+ */
+#include "obj_flow.h"
+
 #include "obj_flow.h"
 
 lz2_err lz2_obj_kernel_init(lz2_obj_kernel *ok, lz2_kernel *k, lz2_arena *a,
