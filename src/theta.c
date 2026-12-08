@@ -1,41 +1,50 @@
-/* theta.c -- Θ（局部上下文）—— **实现**（KERNEL.md §7A.1 的 M1T
+/* theta.c -- the local context: types for bound variables.
  *
- * ============================================================================
- *  M1T：这一段**逐字**从 `infer.c` 搬来（T2，纯结构性重构）
- * ============================================================================
+ * WHAT THIS MODULE DOES
  *
- * ## 搬的是什么
+ *   Holds one entry per enclosing binder: the type of the variable that binder
+ *   introduces. Inference reads it to answer "what is the type of variable i"; pushing
+ *   onto it is how a binder is entered.
  *
- *   · `struct lz2_theta` 的正文（**不透明类型的家从这里换成 `theta.c`**）
- *   · 10 个 `lz2_theta_*` 函数的定义
+ * THE CONTEXT IS PERSISTENT
  *
- * ## 为什么它是**独立一个 TU** 而不是继续留在 `infer.c`
+ *   Extending the context does not modify the context being extended. A caller may hold
+ *   an older context and keep using it, and the two cannot interfere.
  *
- *   Θ 不是"推断内核的私有状态"——它是**一个被多方读的公开数据结构**
- *   （`level.c` 读、`argcheck.c` 读写、`infer.c` 读写、`subst.c` 读）。
- *   把它留在 `infer.c` 里，就使得"想用 Θ 的文件"必须依赖 M8（推断）——
- *   而 `level.c` 是 M1 ⇒ 变成 `M1 → M8 → M1` 的环（ARCH-M1-01 修的就是这个）。
+ *   This property is what makes the context usable at all in an inference that backtracks.
+ *   A mutable stack would force every caller to undo its pushes in exactly the reverse
+ *   order, and the first missed pop would produce an answer that depends on the order in
+ *   which unrelated subterms happened to be visited.
  *
- *   ⇒ 切法：`theta.h`（M1T）= 类型 + API；`theta.c`（M1T）= 正文 + 实现。
- *   ⇒ 层序：`M1(level) → M1T(theta) → M8(infer)`，**单向**。
+ *   The implementation achieves persistence by storing entries in a caller-supplied array
+ *   with a length; pushing returns a new length rather than mutating a shared counter.
  *
- * ## 零行为变化的依据
+ * DEPTH IS EXPLICIT, NOT IMPLIED BY THE CALL STACK
  *
- *   本文件的函数体与 `infer.c` 里的**字节级相同**（除本注释头与被删掉的
- *   栏目分隔线（`--` 横线之间夹着 `Θ` 的那一栏））。`theta.c` 是**新 TU**，不共享任何 static 状态；
- *   Θ 段原本就**不读任何 `infer.c` 的 static**（唯一外部依赖是 `lz2_lift`，
- *   它是 `subst.c` 的公开函数 —— 这正是它能搬走的原因）。
+ *   The number of entries is data, carried in the structure, not the depth of C recursion.
+ *   An inference that enters a binder therefore has to say so, and the reader can see
+ *   where the depth changes. A version that relied on call depth would make the context's
+ *   extent invisible at the point it matters.
  *
- * ## 包含关系（为什么只这三行）
+ * ENTRY TYPES ARE SHIFTED ON THE WAY IN
  *
- *   `theta.h`   Θ 自己的类型与 API（M1T）
- *   `subst.h`   `lz2_lift`（MX_SUB）—— `push_ex` 的 lift 1 与 `lookup_ex` 的 rebase
- *   `term.h`    显式写出"本文件用 `lz2_term` / `lz2_err`"，不靠传递包含
+ *   A type stored for a binder must be expressed at the depth of that binder, so the type
+ *   is shifted by one as it is pushed. Getting this wrong does not produce an ill-formed
+ *   term; it produces a well-formed term that is off by one binder, which then surfaces as
+ *   a mysterious failure somewhere else in the type.
  *
- *    **不** include `infer.h`：那是 M8。`theta.c` 若依赖 M8，
- *     `level.c → theta.c` 就又会把 M1 拖回 M8（同一个环的第二种形态）。
- *     本文件不需要 `inf_ctx` / `lz2_infer` 的任何东西 ⇒ 这条边**不该存在**。
+ *   Closed types are the exception and are stored unchanged: shifting them is the
+ *   identity, and recognising that avoids copying them at every binder. The decision is
+ *   made by a budgeted closedness test, so an unprovable case simply takes the copying
+ *   path.
+ *
+ * LOOKUP FAILURE IS A NAMED ERROR
+ *
+ *   A variable beyond the current depth is reported, not clamped and not guessed. Clamping
+ *   would make an out-of-scope reference silently resolve to the outermost binder, which
+ *   is the kind of error that produces plausible but wrong types.
  */
+
 #include "theta.h"
 #include "subst.h"
 #include "term.h"
