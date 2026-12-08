@@ -1893,6 +1893,18 @@ lz2_pos_result lz2_check_positivity_backfilled(const lz2_arena *a, lz2_term ind)
      *  模式下的 `Var` 一律不匹配 ⇒ 那种写法在这里不可见。 */
     if (a == NULL) return LZ2_POS_UNKNOWN;
     if ((uint32_t)ind >= 0x7FFFFFFFu) return LZ2_POS_UNKNOWN;
+    /*  句柄必须真的指向一个归纳节点。
+     *
+     *  若不查：一个范围内但并非 `Ind` 的句柄会一路传到内部的出现性判定，
+     *  而那里对无法解析的句柄返回"不出现"（`LZ2_POL_ABSENT`，一个**确定**的结论）。
+     *  ⇒ 结果是 POS_OK —— 一个在无法判断的输入上给出的接受。
+     *
+     *  方向与全文政策相反：判不了应当落在拒绝侧（UNKNOWN），不是接受侧。 */
+    {
+        const struct lz2_tnode *n = lz2_get(a, ind);
+
+        if (n == NULL || n->tag != (uint8_t)LZ2_T_IND) return LZ2_POS_UNKNOWN;
+    }
     return lz2_check_positivity(a, ind, LZ2_OCC_HANDLE | (uint32_t)ind);
 }
 
