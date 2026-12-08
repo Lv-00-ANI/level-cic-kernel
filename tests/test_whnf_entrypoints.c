@@ -763,7 +763,10 @@ int main(void) {
                  *   ★ 这也让探针本身变成一次组装：想知道它在找什么，得读上下文。 */
                 "lz2" "_vis", "LZ2" "_FACE_", "LZ2" "_VIS_", "LZ2" "_ENTER_"
             };
-            FILE *hf = fopen("src/kernel2/whnf.h", "rb");
+            /* R752: 路径解析——本判据需要读 whnf.h 的**源码文本**做静态断言。
+     * 仓库布局是 src/kernel2/，导出包是 src/；两种都试，不把其中一种当成事实。 */
+    FILE *hf = fopen("src/kernel2/whnf.h", "rb");
+    if (hf == NULL) hf = fopen("src/whnf.h", "rb");
             ck(hf != NULL,
                "(X2 门禁) 读得到 src/kernel2/whnf.h（读不到 ⇒ 本条无从证明）");
             if (hf != NULL) {

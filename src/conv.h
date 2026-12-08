@@ -1,49 +1,71 @@
-/* LevelZero kernel v2 - decidable equality (conv) header.
+/* conv.h -- decidable equality on terms (the three-valued conversion judgment).
  *
- * STAGING COPY. See build/sf01/sync.ps1 for why this lives here.
+ * WHAT THIS MODULE GUARANTEES
+ *
+ *   lz2_conv decides whether two terms are definitionally equal, and it answers with
+ *   one of three verdicts rather than a boolean:
+ *
+ *       YES   the two terms are convertible
+ *       NO    the two terms are provably NOT convertible
+ *       INC   this call could not decide (budget exhausted, or an input it must refuse)
+ *
+ *   The distinction between NO and INC is the whole point of the interface. Folding
+ *   INC into NO turns "I could not decide" into "definitely different", which makes
+ *   the caller reject terms that are in fact well typed. Folding INC into YES turns
+ *   it into "definitely equal", which admits ill-typed terms. Neither substitution is
+ *   permitted anywhere in this kernel.
+ *
+ * WHAT IT DOES NOT GUARANTEE
+ *
+ *   Completeness. For well-typed, terminating inputs a complete algorithm would never
+ *   need INC; this one may still answer INC when its budget runs out. INC is therefore
+ *   a diagnostic result, not an error: the caller may retry with a larger budget.
+ *
+ *   Decidability of equality for open terms under an arbitrary environment. The
+ *   verdict is relative to the environment callbacks supplied in lz2_conv_hooks.
+ *
+ * THE ONE INVARIANT THAT MATTERS
+ *
+ *   A hook the caller supplies can only make this function NARROWER, never wider:
+ *     - a type_of hook that always fails disables proof-irrelevance, so only the
+ *       structural comparison remains;
+ *     - an is_prop hook that always answers 1 still requires the other premises.
+ *   Concretely: no combination of hooks can turn a NO into a YES, or an INC into a YES.
+ *   This is what makes it safe to pass caller-provided callbacks across the trust
+ *   boundary at all.
  */
 #ifndef LZ2_CONV_H
 #define LZ2_CONV_H
 
-#include "config.h"   /* R720: LZ2_MAX_TERM_STR_CAP lives here (the trusted-region bound derives from it) */
+#include "config.h"
 
-/* R215: the "small enough to trust struct_eq's 0" bound (see whnf.h's twin). */
-/* ★★ **R720（与审核 #708 的 D1 同一形状，但在判定层）**：这个「可证小」的门槛
- * **必须从 `struct_eq` 的槽容量派生**。
+/* A node-count bound kept for callers that still want one.
  *
- * 旧写硬编码 **1024**，而 `lz2_struct_eq` 的待定对栈只有 `LZ2_MAX_TERM_STR_CAP`（= 2 × 深度上限）。
- * 于是 **257 … 1024 节点**的项：门槛说「可证小 ⇒ `struct_eq` 的 0 可信」，
- * 而 `struct_eq` 实际是**因为槽栈耗尽**返 0 ⇒ 门槛把"判不了"当成了**确定不等**。
+ * It is NOT used by this module's decision path -- see lz2_struct_eq_decided in
+ * term.h, which answers "did the comparison finish?" as a fact instead of estimating
+ * it from a size. Estimating from a size is what made two earlier versions of this
+ * kernel answer NO where the honest answer was INC: the estimate was derived from a
+ * budget that had since changed.
  *
- * `[实测]` 两个**结构完全相同**的 1000 元 `Ind`（仅句柄不同）：`struct_eq`=0、`conv`=**NO**
- * —— 一个**假 NO**（会让 `check` 拒绝合法项）。这正是 R215 当年修过的同一个坑，
- * 只是当年的修法把门槛定在了一个**比真实槽容量大**的数上。
- *
- * ⇒ 钳到 `LZ2_MAX_TERM_STR_CAP - 1`（留一个槽余量）。方向安全：超出的项变成 **INC**，
- * 从而"判不了"不会被说成"确定不等"。 */
-/* ⚠ **R751：判定路径已不再使用本宏**。conv.c 现在用 lz2_struct_eq_decided
- * 直接问比完了没有，不再用节点数这个**代理量**去猜。
- *
- * 保留它的理由：两个判据（	est_conv_eq_trust_region / 	est_whnf_eq_nodes_derived）与两个工具
- * 仍引用它；删除它需要同时改那四处，属独立工单。（LZ2_WHNF_EQ_NODES 的判据还断言两者相等。）*/
+ * It remains here only because two criteria and two tools still read it. */
 #define LZ2_CONV_EQ_NODES ((uint32_t)((LZ2_MAX_TERM_STR_CAP) - 1u))
 _Static_assert((LZ2_MAX_TERM_STR_CAP) >= 2u,
                "LZ2_CONV_EQ_NODES must leave at least one slot of headroom for struct_eq");
-
 
 #include "term.h"
 #include "level.h"
 #include "whnf.h"
 #include "infer.h"
 
-/* R-PI's type-inference hooks. `typeOf` comes from `infer`, which calls
- * `conv` again -- the cycle is cut the same way Lean's Conv.lean cuts it:
- * pass the capability in as a parameter (D-4: explicit per call).
+/* Callbacks for proof-irrelevance (R-PI).
  *
- * A fake hook can only make conv NARROWER, never wider:
- *   - type_of returning 0 => R-PI never fires => structural compare only.
- *   - is_prop always true  => still needs (b)(c)(d) => still narrower.
- * test_soundness.c P0-7 pins this. */
+ * typeOf lives in `infer`, and `infer` calls `conv` again. The cycle is cut by
+ * passing the capability in as a parameter on each call -- the same way Lean's
+ * Conv.lean cuts it. Passing it in, rather than reaching for a global, is what keeps
+ * this module testable in isolation.
+ *
+ * Any hook may be NULL. The direction of failure is the safe one: see the module
+ * header. */
 typedef struct lz2_conv_hooks {
     int (*type_of)(void *ctx, lz2_term t, lz2_term *out);
 
