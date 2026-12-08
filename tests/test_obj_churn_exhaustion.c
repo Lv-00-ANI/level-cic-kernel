@@ -21,7 +21,7 @@
  *   5  **换身份可恢复**：对新 `placement_new` 的池，`room()==cap` 且 create 成功
  *   6  对照：未 churn 的池 `room()==cap`
  *
- * ⚠ 若将来把世代位宽从 12 位改掉（例如扩到 16 位），第 1/2 条会红——那时必须**同时**更新
+ *  若将来把世代位宽从 12 位改掉（例如扩到 16 位），第 1/2 条会红——那时必须**同时**更新
  *   本文件的 `PER_SLOT` 与 `obj.h` 的说明。这正是判据的用处：让"容量悄悄变了"必须被看见。
  */
 #include "obj.h"
@@ -31,7 +31,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define PER_SLOT 256u   /* R739: 8-bit generation (was 12 bits = 4096) */
+#define PER_SLOT 256u   /*  8-bit generation (was 12 bits = 4096) */
 
 static _Alignas(8) unsigned char g_buf[1 << 16];
 

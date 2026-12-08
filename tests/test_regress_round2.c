@@ -27,12 +27,12 @@
  *   回退 XA2-03（inf_pi 改回"余域必须是 Sort"） ⇒ (3a)(3b)(3c)(3d) 红
  *   回退 XA2-04（inf_lam 的余域改回 dom）       ⇒ (4c)(4d)(4f) 红
  *
- * ⚠ **为什么新建文件而不是并进 test_soundness.c**：
+ *  **为什么新建文件而不是并进 test_soundness.c**：
  *   red_check.py 的基线要求"全部测试全绿"，而 test_soundness 在
  *   `ALLOWED_RED` 名单里带着"允许为红"的历史豁免。把新钉子放进那个文件，
  *   等于给它们**继承一张免死金牌**。新文件因此**不在**豁免名单里。
  *
- * ⚠ **de Bruijn 的写法陷阱（本文件踩过一次，记录在此）**：
+ *  **de Bruijn 的写法陷阱（本文件踩过一次，记录在此）**：
  *   `Π(x:P).x` 里"体内的 x"就是 `Var 0`，"外面的 P"也是 `Var 0`
  *   （它们**恰好**都是 0，因为 P 在 Θ 的第 0 层、x 是 Π 的第 0 层绑定）。
  *   ⇒ 写成 `lz2_pi(a, vP, vx)` **不是**在写两个不同的项，而是同一个句柄。
@@ -84,7 +84,7 @@ static void reset(void) {
 
 #define CID 7u
 /* 第二个常量：**与 CID 同类型、同体**，用来测"两个不同的常量、体相同 ⇒ 相等"。
- * ⚠ 本文件第一版只让 `o_type`/`o_body` 认 CID，于是 `infer(Const 8)` = BAD_REF，
+ *  本文件第一版只让 `o_type`/`o_body` 认 CID，于是 `infer(Const 8)` = BAD_REF，
  *   (1g) 的红就被误读成"δ 不生效"（实际上是夹具没给 8 号常量一个类型）。
  *   证据：build/_xa2_10_diag2.c 的 `type_of(4) -> BAD_REF`。 */
 #define CID2 8u
@@ -147,13 +147,13 @@ static int h_is_prop(void *ctx, lz2_term T) {
 static int conv3(lz2_term t, lz2_term u) {
     lz2_conv_hooks h;
     lz2_verdict v;
-    /* ⚠ **只清 Δ，不清 Θ**：Θ 是夹具的输入（`conv3` 的被测对象依赖它）。
+    /*  **只清 Δ，不清 Θ**：Θ 是夹具的输入（`conv3` 的被测对象依赖它）。
      * 早期版本这里调的是 `reset()`（连 Θ 一起清）⇒ 每次 conv 都在**空 Θ**
      * 上跑 ⇒ `type_of(Var)` 一律 BAD_DEBRUIJN ⇒ R-PI 从不触发
      * ⇒ 连"门禁"断言都红。夹具的错误被误读成实现的错误（本文件踩过一次）。 */
     lz2_delta_clear(&g_d);
     g_hf = lz2_fuel_default();
-    /* ⚠ **必须重置**（本文件踩过一次）：`h_type_of` / `h_is_prop` 内部
+    /*  **必须重置**（本文件踩过一次）：`h_type_of` / `h_is_prop` 内部
      * 用的是**独立** fuel，不回写 `g_hf`；只有 `lz2_conv_rpi` 从 `g_hf`
      * 里扣（每项前提 1 unit）。若不在每次调用前重置，连续 5 次以上的
      * conv 调用会把 `g_hf` 扣到 0，之后每次都返回 INC(CUT_FUEL)。
@@ -217,7 +217,7 @@ static void part_xa2_01(void) {
            "(1c) ★ lz2_whnf_conv（开 δ 的门）对**裸 Const** 必须展开");
     }
 
-    /* ⚠ **删除的断言（1d）**（VIS-02 步 B，2026-11-08）
+    /*  **删除的断言（1d）**（VIS-02 步 B，2026-11-08）
      *
      * 原来这里断言的是「**故意让面与可见集错配** ⇒ 闸门挡住 ⇒ 不展开」。
      * （原文直接写着那份签名；VIS-03 步 B3 删掉位集之后，写下它就会让
@@ -257,7 +257,7 @@ static void part_xa2_01(void) {
 
     /* 1g：**δ 的第二个钉子** —— 两个不同的常量、体都是 Prop。
      *
-     * ⚠ **为什么两条断言的类型不同**：
+     *  **为什么两条断言的类型不同**：
      *   1a/1b 里 `c : Prop`，所以 conv(c, Prop) 的 R-PI 前提 (b) 就失败
      *   （`type_of(c) = Prop`，而 `type_of(Prop) = Type 0`）⇒ **只能由 δ 判等**。
      *   1g 里两个常量互相比较，两者的类型都是 `Prop`、`Prop` 的类型是 `Type 0`
@@ -317,7 +317,7 @@ static void part_xa2_02(void) {
 
         /* 包装：Π(z:Prop). a 与 Π(z:Prop). b
          *
-         * ⚠ **de Bruijn 写法**（本段第一版写错过，记录在此）：
+         *  **de Bruijn 写法**（本段第一版写错过，记录在此）：
          *   本仓的 `conv` 钩子用**同一个 Θ**，**不随 Π/λ 的 binder 扩展**
          *   （K-4.4「Θ 与 Γ 分离」在 conv 层的实现边界：`conv` 没有 Θ 的 push）。
          *   ⇒ Π 的体里 `Var 1` / `Var 0` 就是外层视角的 `a` / `b` —— **这才是对的**。
@@ -393,7 +393,7 @@ static void part_xa2_03(void) {
     printf("\n[3] XA2-03：P → P 必须推得出 Prop（K-2.8 Π-1）\n");
 
     /* Θ = [P : Prop]，项 = Π(x:P). x
-     * ⚠ 见文件头的 de Bruijn 陷阱：域的 P 与体内的 x **都是** Var 0 */
+     *  见文件头的 de Bruijn 陷阱：域的 P 与体内的 x **都是** Var 0 */
     reset();
     lz2_sort(&g_ar, 0u, &s0);
     ck(lz2_theta_push_ex(&g_ar, g_th, s0, 40u, NULL) == LZ_OK,
@@ -413,7 +413,7 @@ static void part_xa2_03(void) {
 
     /* 3c：余域**不是**依赖（B = Prop 本身）。
      *
-     * ⚠ 期望是 **Sort 1** 而不是 Sort 0（本段第一版写错过，记录在此）：
+     *  期望是 **Sort 1** 而不是 Sort 0（本段第一版写错过，记录在此）：
      *   `domTyLvl = 0`（`dom_ty = infer(P) = Sort 0`）
      *   `codTyLvl = infer(infer(Prop)) = infer(Sort 1) = Sort 2` ⇒ `w = 1`
      *   ⇒ `piLevel(0, 2) = max(dom_lvl(0), 1) = max(1, 1) = 1`
@@ -513,7 +513,7 @@ static void part_xa2_04(void) {
     /* Θ = [T : Type 0]，项 = λ(x : Type0). T
      *   ⇒ 类型应为 Π(Type0, T)，不是 Π(Type0, Type0)
      *
-     * ⚠ **体的 `T` 必须写成 `Var 1`，不是 `Var 0`**（本段第一版写错过，记录在此）：
+     *  **体的 `T` 必须写成 `Var 1`，不是 `Var 0`**（本段第一版写错过，记录在此）：
      *   de Bruijn 下 λ 体内 `Var 0` 是 **binder `x`** ⇒ 写成 `Var 0` 得到的是
      *   `λ(x : Type0). x`（恒等函数），它的类型 `Π(Type0, Type0)` **完全正确**
      *   ⇒ 那时 (4c)(4d)(4e)(4f) 四条的"红"是**夹具错**，不是实现错（P-5）。
@@ -534,7 +534,7 @@ static void part_xa2_04(void) {
         lz2_term dom = lz2_binding_dom(&g_ar, lty);
         lz2_term cod = lz2_binding_bod(&g_ar, lty);
         ck(lz2_struct_eq(&g_ar, dom, sT), "(4b) 域 = Type0");
-        /* ⚠ **期望是 `Type 0`（= T 的类型），不是 `T` 本身**。
+        /*  **期望是 `Type 0`（= T 的类型），不是 `T` 本身**。
          *
          * `infer(bod)` 给的是「体的**类型**」，而 `T : Type 0`
          * ⇒ `bod_ty = Type 0` ⇒ 余域 = `Type 0`。
@@ -604,7 +604,7 @@ static void part_xa2_04(void) {
 }
 
 /* ================================================================== */
-/* [5] ★ S1-1（第三轮 XA-03）：**已反证**，以及「conv 不扩展 Θ」的观测  */
+/* [5]  S1-1（第三轮 XA-03）：**已反证**，以及「conv 不扩展 Θ」的观测  */
 /* ================================================================== */
 
 /* ------------------------------------------------------------------
@@ -722,7 +722,7 @@ static void part_s1_01(void) {
         lz2_conv_hooks h;
         lz2_verdict v;
 
-        /* ⚠ **这条断言被改过两次，两次都是"观测点选错"**（教训记在此）：
+        /*  **这条断言被改过两次，两次都是"观测点选错"**（教训记在此）：
          *
          *   第一次：`conv(Var, Var)` —— 在 `conv_core_fuel` 的 VAR 分支就返回，
          *           **根本不经过 `conv_entry`** ⇒ R-8 负对照测不出来（仍 47/47）。

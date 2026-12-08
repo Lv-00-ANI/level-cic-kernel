@@ -24,7 +24,7 @@
  *       ⇒ 若有人把 512 改大（比如 4096），深度 16 就不再截断 ⇒ 这条红
  *          ⇒ 逼迫他重算"哪些深度会被截断"
  *
- * ⚠ **为什么放在这个文件里而不是 test_term.c**：
+ *  **为什么放在这个文件里而不是 test_term.c**：
  *   `term_str_static` 是 `tests/kernel2/conformance_main.c` 里的 `static`
  *   （对拍设施的渲染器），不属于 `src/`。而 `conformance_main.c` 有 `main`，
  *   不能与 `test_term.c` 同 TU。
@@ -52,7 +52,7 @@ static void bad(const char *w, const char *d) {
 /* ------------------------------------------------------------------ */
 /* 被测渲染器的**逐字副本**                                            */
 /* ------------------------------------------------------------------ */
-/* ⚠ 与 `tests/kernel2/conformance_main.c` 的 `term_str_static` 同步维护。
+/*  与 `tests/kernel2/conformance_main.c` 的 `term_str_static` 同步维护。
  *   一致性由 `work/mem01/x79_red.py` 的"抽取 + 编译 + 比对长度"守住。 */
 
 #define TERM_STR_SLOT 512u
@@ -188,7 +188,7 @@ int main(void)
      *   但**嵌套展开**使长度按层线性增长而后指数膨胀（见下）
      *   实测：depth 4 = 161 / depth 8 = 385 / depth 16 = 1376（> 512）
      * ⇒ 16 是**第一个肯定截断**的深度，作为固定判据合适。
-     * ⚠ 若有人把 TERM_STR_SLOT 改大（比如 4096），深度 16 就不再截断
+     *  若有人把 TERM_STR_SLOT 改大（比如 4096），深度 16 就不再截断
      *   ⇒ 这条红 ⇒ 逼迫他重新确定"哪些深度会截断"。 */
     printf("\n组 3：深度 16 的 pi 链必须截断\n");
     {
@@ -209,7 +209,7 @@ int main(void)
             }
             /* 另一面：**没有写出界**。若不截断，这个串本应 1376 字节；
              * 而缓冲只有 512 ⇒ 只要返回长度 <= 512，就说明没越界。
-             * ⚠ 这条是 X-79 的**核心**：修前 strlen 会读到相邻 slot（1753/25081）。 */
+             *  这条是 X-79 的**核心**：修前 strlen 会读到相邻 slot（1753/25081）。 */
             if (rn <= TERM_STR_SLOT) {
                 ok("组3 b 返回长度 <= TERM_STR_SLOT（没有越界读相邻 slot）");
             } else {

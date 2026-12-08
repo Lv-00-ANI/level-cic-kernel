@@ -1,15 +1,14 @@
 /* test_rewrite_res_capacity.c - the result stack must hold the REAL worst case (audit #694 D1)
  *
- * ## 为什么有这个文件（R698）
- *
- * 审核 #694 在 `rewrite.c` 里发现：`push_res` 的容量判据是 `lz2_rem_short(rp, 0u, cap)`，即"`rp + 0 > cap`"
+ * ## 为什么有这个文件*
+ * 在 `rewrite.c` 里发现：`push_res` 的容量判据是 `lz2_rem_short(rp, 0u, cap)`，即"`rp + 0 > cap`"
  * ⇒ **放行 `rp == cap`**，然后写 `res[cap]`。而 `res[]` 当时只有 `LZ2_MAX_STRUCT_DEPTH * 3u` = 384，
  * `Fix` 每层却留 **4** 个待定结果（`A`/`R`/`wf`/`P`）⇒ 96 层就要 384 个。
  *
  * 更糟的是 `res[]` 在 `rw_state` 里**紧接 `stk[]`**，`res[384]` **就是 `sp` 字段** ⇒ "越界写"把机器自己的
  * 栈指针覆盖成被压入的句柄，随后 `stk[sp-1]` 就是任意越界读写。`-O0` 直接 `0xC0000005`，而 `-O2` 返回 OK。
  *
- * ⇒ 修复（R696）：`limits.h` 加 `LZ2_RES_PER_LEVEL = 4u`；`res[LZ2_MAX_STRUCT_DEPTH * LZ2_RES_PER_LEVEL + 1u]`
+ * ⇒ 修复：`limits.h` 加 `LZ2_RES_PER_LEVEL = 4u`；`res[LZ2_MAX_STRUCT_DEPTH * LZ2_RES_PER_LEVEL + 1u]`
  *   （=513）；两处容量判据 `need` **0u → 1u**。
  *
  * 本文件是那次修复的**判据**。它**不**依赖"崩溃"作为红线（崩溃在不同优化级下表现不同，见上）：
@@ -23,7 +22,7 @@
  *   3  超出容量/帧数的深形状（200 层）：必须是**具名错误**，绝不崩
  *   4  `lz2_for_each`（同一引擎）在同一形状上也不崩
  *
- * ⚠ 本文件**故意不**预填 50000 个节点（审核的原始复现那样）：那只是为了把被覆盖的句柄变得很大、从而在
+ *  本文件**故意不**预填 50000 个节点（审核的原始复现那样）：那只是为了把被覆盖的句柄变得很大、从而在
  * `-O2` 下也稳定崩溃。判据用**容量**作红线更可靠、也更便宜（不需要 64 MB arena）。
  */
 #include "rewrite.h"

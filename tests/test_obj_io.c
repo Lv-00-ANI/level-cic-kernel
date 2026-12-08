@@ -1,7 +1,6 @@
 /* test_obj_io.c - save/load of the object table, and paranoia about the stream
  *
- * ## 为什么需要（R248，Stage E）
- *
+ * ## 为什么需要*
  * 大项目的核心诉求是"编译一次、多次加载"。K-7A.2 曾明说不做序列化，理由是声明绑定
  * `(arena 指针, gen)` —— 那个理由针对"跨进程的悬空项"，而**表**是可搬运的：项的
  * 身份由调用者的 `term_id`/`term_of` 提供。
@@ -10,7 +9,7 @@
  *
  *   1  往返：cid / 类型 / 高度 / 名字 逐项一致，且新池里 `find(cid)` 可用
  *   2  **外部不可信**：魔数错 / **版本错（5f）** / `n_entries > cap` / 计数自相矛盾 ⇒ 具名错误
-*      （★ R681：这一行早就写着"版本错"，而 5a..5e 里**从来没有那一条**；现已补上。）
+*      （ 这一行早就写着"版本错"，而 5a..5e 里**从来没有那一条**；现已补上。）
  *   3  重复 cid 的流 ⇒ 拒绝（不许静默覆盖）
  *   4  term id 译不回来 ⇒ 拒绝
  *   5  载入后写入（新 declare / set_name）仍然工作
@@ -32,7 +31,7 @@ static _Alignas(8) unsigned char g_ctl_b[4096];
 static _Alignas(8) unsigned char g_stream[1 << 16];
 static int g_pass = 0;
 static int g_fail = 0;
-/* R356 (D8): 5b corrupts the header's n_entries; 5c must put it back, or its load
+/*  5b corrupts the header's n_entries; 5c must put it back, or its load
  * fails in the HEADER and 5c becomes a vacuous repetition of 5b. */
 static unsigned char g_nent[4];
 
@@ -193,7 +192,7 @@ int main(void)
         ck(lz2_obj_load(pb, &io) == LZ_E_BAD_REF, "5a: bad magic => BAD_REF");
         g_stream[0] ^= 0xFFu;
 
-        /* f) ★ **R681**：**版本错**必须被拒。
+        /* f)  **R681**：**版本错**必须被拒。
          *
          *    `obj.h` 的契约明写"version-1 流由版本检查断言拒绝，而不是被误读"，本文件头部
          *    注释第 2 条也声称覆盖了"魔数错 / **版本错** / …" —— 但 5a..5e 里**从来没有这一条**。
@@ -216,9 +215,9 @@ int main(void)
             memcpy(g_stream + 4, v3, 4u);
         }
 
-        /* g) ★ **R681**：`retired_mask` 的**越界位**是损坏的流，必须被拒。
+        /* g)  **R681**：`retired_mask` 的**越界位**是损坏的流，必须被拒。
          *
-         *    实现（R352）有 `(retired & ~legal) != 0u ⇒ BAD_REF`，`legal = (1 << (KIND_LAST+1)) - 1`；
+         *    实现有 `(retired & ~legal) != 0u ⇒ BAD_REF`，`legal = (1 << (KIND_LAST+1)) - 1`；
          *    但没有任何判据看着它 ⇒ 把那条检查删掉，测试仍然全绿。
          */
         pb = lz2_obj_pool_placement_new(g_ctl_b);
@@ -237,7 +236,7 @@ int main(void)
             memcpy(g_stream + 24, rm, 4u);
         }
 
-        /* h) ★ **R682（审核 #680 的 D2）**：**cid 不得是墓碑哨兵 `0xFFFFFFFF`**。
+        /* h)  **R682（D2）**：**cid 不得是墓碑哨兵 `0xFFFFFFFF`**。
          *
          *    写路径早就拒绝它（`decl_validate`，R307）；而 `load` 旧版只查 `cid == 0`
          *    ⇒ 一条带墓碑 cid 的流造出**活着但 `find` 找不到**的声明（同桶后续插入会覆盖它的键），
@@ -273,7 +272,7 @@ int main(void)
             (void)io.read(io.ctx, &v, 4u);   /* cap */
             (void)io.read(io.ctx, &v, 4u);   /* used */
             (void)io.read(io.ctx, &v, 4u);   /* live */
-            /* corrupt n_entries (bytes 20..23). ★ **R356（审核 #46 的 D8）**：旧版从不恢复这四个
+            /* corrupt n_entries (bytes 20..23).  **R356（D8）**：旧版从不恢复这四个
              * 字节，于是 5c 的 load 在**头部**就被拒 ⇒ 5c 对"n_entries 太大"反复断言，
              * 它想测的"重复 cid"从未被测。现在 5c 自己**重新 save** 一份干净流。 */
             g_nent[0] = g_stream[20];
@@ -293,7 +292,7 @@ int main(void)
     {
         size_t save_len;
 
-        /* ★ R356（D8）：先把 5b 破坏的 `n_entries` **改回去**，否则 load 会在**头部**就失败，
+        /*  先把 5b 破坏的 `n_entries` **改回去**，否则 load 会在**头部**就失败，
          * 下面这条就变成对"n_entries 太大"的重复断言（它想测的"重复 cid"从未被测）。 */
         g_stream[20] = g_nent[0];
         g_stream[21] = g_nent[1];
@@ -372,7 +371,7 @@ int main(void)
     }
 
     printf("\n===========================================\n");
-    /* R402: 审核 #398 的缺陷 1 -- "mask present, value 0" must round-trip. */
+    /*  的缺陷 1 -- "mask present, value 0" must round-trip. */
     {
         lz2_obj_pool *pz = NULL;
         static _Alignas(8) unsigned char zs[4096];

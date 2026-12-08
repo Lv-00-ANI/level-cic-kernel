@@ -1,16 +1,16 @@
 /* test_obj_io_xarena.c - the stream must be PORTABLE: terms travel as ids, not as arena handles
  *
- * ## 为什么有这个文件（审核 #680 的 D1）
+ * ## 为什么有这个文件（D1）
  *
  * `obj.h` 的契约写着："本接口**不**序列化指针与 gen：项由 `term_id`/`term_of` 在两侧映射"。
  * 而实现（流版本 3）把 `ty` / `payload` **按原始 arena 句柄**写进流，载入侧只按**新 arena**验存在
  * ⇒ 只要两侧的句柄分配顺序不同，声明的**类型与体就会被静默绑到别的项上**，且返回 `LZ_OK`。
  *
- * `[实测]` 审核 #680：arena A 的 `Sort1/Sort2/Sort3` 在 arena B 里是 handle 4/5/6，
+ * `[实测]` ：arena A 的 `Sort1/Sort2/Sort3` 在 arena B 里是 handle 4/5/6，
  * 载入后 `decl_type` 得到 **A 的 handle 1**（在 B 里是 `Sort9`）—— 序列化的全部意义
  * （"编译一次、多次加载"）正好坏在这里，而且**没有任何错误码**。
  *
- * 修法（R684，流版本 3 → 4）：两个字段与 `info_termv`（NAME/EXTENDED）**走同一条 id 通道**。
+ * 修法：两个字段与 `info_termv`（NAME/EXTENDED）**走同一条 id 通道**。
  *
  * ## 判据
  *
@@ -19,7 +19,7 @@
  *   3  流大小仍是 `28 + 64*n`（记录布局未变，只有字段语义变了）
  *   4  载入后 `find(cid)` 可用，且可以继续写入
  *
- * ⚠ 判据的关键是**两侧的句柄号必然不同**：若两边都是 1/2/3，那么"按句柄"和"按 id"两种实现
+ *  判据的关键是**两侧的句柄号必然不同**：若两边都是 1/2/3，那么"按句柄"和"按 id"两种实现
  *   会给出同样的结果 —— 那条测试就**什么都证明不了**（本会话反复记录的"判据必须能区分它声称的差异"）。
  */
 #include "obj.h"
@@ -131,7 +131,7 @@ int main(void)
         return 1;
     }
 
-    /* ★ **R687（审核 #680 D1 的剩余半）**：让 A 的**世代**与 B 不同。
+    /*  **R687（D1 的剩余半）**：让 A 的**世代**与 B 不同。
      *
      * 对同一个 arena 对象再 `init` 一次会 bump 世代（1 → 2），这正是"一个长命进程里被复用过的
      * arena"。旧版 `load` 要求流里的 `epoch == 载入侧世代` ⇒ 这种流**永远**装不进新进程
@@ -155,7 +155,7 @@ int main(void)
     b_bd = srt(&g_b, 2u);
     b_nm = srt(&g_b, 3u);
 
-    /* ★ 这条断言是**判据的前提**：两侧句柄号必须不同，否则这条测试区分不了"按句柄"和"按 id"。 */
+    /*  这条断言是**判据的前提**：两侧句柄号必须不同，否则这条测试区分不了"按句柄"和"按 id"。 */
     ck(a_ty != b_ty && a_bd != b_bd && a_nm != b_nm,
        "premise: A's and B's handles differ (or this test proves nothing)");
 

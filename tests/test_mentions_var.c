@@ -1,7 +1,7 @@
-/* test_mentions_var.c - R495: the fast path must agree with a binder-aware reference walk.
+/* test_mentions_var.c -  the fast path must agree with a binder-aware reference walk.
  *
  * Why this test exists (audit #490): `lz2_mentions_var` has an O(1) fast path driven by the cached
- * `free_min` field (R482). A WRONG `free_min` makes the fast path answer 0 where the truth is 1, which makes
+ * `free_min` field . A WRONG `free_min` makes the fast path answer 0 where the truth is 1, which makes
  * `inf_app` skip a substitution that must happen -- a SILENT type error. The suite was 96/96 green while the
  * sign of `fm_under_binder` was inverted.
  *

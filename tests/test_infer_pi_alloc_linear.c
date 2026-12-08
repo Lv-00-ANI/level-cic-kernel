@@ -1,12 +1,11 @@
 /* test_infer_pi_alloc_linear.c - nested-Pi inference allocates LINEARLY (SPEC listed it as Theta(n^2))
  *
- * ## 为什么有这个文件（R693）
- *
- * `design/kernel/OBJ-V2.md` §11.4 与旧审核 #20 记着三条"仍开着"的判定层性能缺陷，其中一条是：
+ * ## 为什么有这个文件*
+ * `design/kernel/OBJ-V2.md` §11.4 与旧记着三条"仍开着"的判定层性能缺陷，其中一条是：
  *
  *     "infer \u5728\u5d4c\u5957 \u03a0 \u4e0a\u5206\u914d\u0398(n\u00b2) \u8282\u70b9"
  *
- * `[R693 \u5b9e\u6d4b]` 用 4096 \u5bb9\u91cf\u7684\u03a8\uff0c\u5d4c\u5957 \u03a0 \u6df1\u5ea6 64/128/256/512/1024 \u7684\u5206\u914d\u5206\u522b\u662f
+ * `` 用 4096 \u5bb9\u91cf\u7684\u03a8\uff0c\u5d4c\u5957 \u03a0 \u6df1\u5ea6 64/128/256/512/1024 \u7684\u5206\u914d\u5206\u522b\u662f
  * 129/257/513/1025/2049 \u2014\u2014 **\u6070\u597d 2.00 \u8282\u70b9/\u5c42**\uff0c\u5b8c\u5168\u7ebf\u6027\u3002\u4e5f\u5c31\u662f\u8bf4\u90a3\u6761\u7f3a\u9677**\u4eca\u5929\u4e0d\u518d\u5b58\u5728**
  * \uff08\u5f88\u53ef\u80fd\u88ab R482 \u7684 `infer(App)` \u4fee\u590d\u4e00\u5e76\u6d88\u6389\uff09\u3002
  *

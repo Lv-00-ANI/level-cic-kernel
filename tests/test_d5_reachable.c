@@ -1,6 +1,6 @@
 /* LevelZero 内核 v2 · **D5（分支可达性）** 的验收测试
  *
- * ★ F-2（2026-11）：**本文件曾被改名成 `probe_d5_reachable.c`，现已改回。**
+ *  F-2（2026-11）：**本文件曾被改名成 `probe_d5_reachable.c`，现已改回。**
  *
  * ## 这段历史为什么值得留（`[实测]`，两次更正）
  *
@@ -23,7 +23,7 @@
  *     没有它，清单项会被点名为"不像测试"（见 `run_all_c.py` 的注释）。
  *
  * ============================================================================
- * ★ 为什么需要独立测试（而不是走完整 Case）
+ *  为什么需要独立测试（而不是走完整 Case）
  * ============================================================================
  *
  *   `inf_case_matches` 是 `static`，而完整 `Case` 路径需要
@@ -36,7 +36,7 @@
  *   => 钩子**只调** `inf_case_matches`（不是第二份实现，P-47.1）
  *
  * ============================================================================
- * ★ 它钉住的两个缺陷
+ *  它钉住的两个缺陷
  * ============================================================================
  *
  *   **H-B10-2**（读代码 + 探针发现）：
@@ -60,7 +60,7 @@
 #include "level.h"
 #include "pos.h"
 #include "infer.h"
-#include "testif.h"   /* ★ T3（2026-11-13）：钩子已搬到独立模块 MX_TI（`testif.c`）。
+#include "testif.h"   /*  T3（2026-11-13）：钩子已搬到独立模块 MX_TI（`testif.c`）。
                        * 修前它声明在 `infer.h` 里（那时钩子住在 `infer.c` 末尾）。 */
 
 #define TCAP 512u
@@ -70,7 +70,7 @@ static lz2_term g_tt[64], g_nn[64];
 static unsigned char g_thbuf[256];
 static uint32_t g_dbuf[64];
 static int g_fail = 0;
-/* ★ F-2：**判据行**的计数器（与 `test_cic_fix_sentinel.c` 同一修法）。
+/*  F-2：**判据行**的计数器（与 `test_cic_fix_sentinel.c` 同一修法）。
  * 数的是**实际执行**的比较数 ⇒ 以后有人加一条 `chk(` 却让它走不到，
  * 分母不会跟着涨（手写常数 `7` 做不到这一点）。 */
 static int g_pass = 0;
@@ -122,7 +122,7 @@ int main(void)
     chk("D5-7 Idx=App(S0,S0), actual=App(S0,S1)", AP(S(0u),S(0u)), AP(S(0u),S(1u)), 0);
 
     printf("\n  fail = %d\n", g_fail);
-    /* ★ F-2：**判据行**（`run_all_c.py` 的 `MANIFEST_PASS_RE` 只认这个格式）。
+    /*  F-2：**判据行**（`run_all_c.py` 的 `MANIFEST_PASS_RE` 只认这个格式）。
      * 末行为判据行，rc 仍由 `g_fail` 决定 —— 格式统一，语义不变。 */
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     return g_fail == 0 ? 0 : 1;

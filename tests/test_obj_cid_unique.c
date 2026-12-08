@@ -236,7 +236,7 @@ int main(void)
         ck(lz2_obj_bind_instance(o, ih, th) == LZ_OK, "6: bind it (the type now has 2 refs)");
         ck(lz2_obj_unref(o, th) == LZ_OK, "6: drop one reference (2 -> 1)");
         ck(lz2_obj_unref(o, ih) == LZ_OK, "6: drop the instance (the type goes to 0)");
-        /* ★ **R278**：修了一层 —— 旧行为是"静默地变成孤儿"，R274 改成"检测到"，
+        /*  **R278**：修了一层 —— 旧行为是"静默地变成孤儿"，R274 改成"检测到"，
          * R278 再改成**不让它发生**：实例之死带走了类型的最后一个引用时，
          * 若类型还有打开的句柄，那些句柄反正也指不到东西了 ⇒ 先清零计数再释放。
          * ⇒ 现在该判据断言的是**更强**的一件事：池仍然合法，而旧句柄已死。 */

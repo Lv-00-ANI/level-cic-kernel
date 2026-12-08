@@ -1,4 +1,4 @@
-/* test_declare_inductive.c - R444: the CHECKED declaration path exists and refuses bad payloads.
+/* test_declare_inductive.c -  the CHECKED declaration path exists and refuses bad payloads.
  *
  * Why: measured R444 -- `lz2_check_positivity` had **71 call sites in the test tree and 0 in the kernel sources.
  * The kernel therefore had no declaration path that checked positivity, so an inductive like
@@ -126,7 +126,7 @@ int main(void)
         ck(lz2_fill(&g_a, &tc5, (uint32_t)pi_ok) == LZ_OK, "5: ctor S");
         ck(lz2_ind(&g_a, tp5, ti5, tc5, &nat) == LZ_OK, "5: lz2_ind builds Nat");
         e = lz2_declare_inductive(&g_a, nat, SELF, &decl);
-        /* ★ **已知局限（R448 实测）**：**被拒绝**。
+        /*  **已知局限**：**被拒绝**。
          *
          * 原因不在正性，而在 `ctor_shape_ok`：它要求构造子的**返回类型**形如
          * `App(…(I, params), indices)`（头 **==** 这个 Ind 句柄）。而**新构造**的 Ind 无法在自己的 ctor 表里
@@ -135,14 +135,14 @@ int main(void)
          * 这是一个**真实局限**，不是“它不应该拒绝”。正确的声明路径需要**两趟**：
          *   ① 用 `Var(SELF)` 约定建节点 + 判正性；② 再回填 `Ind(ind)` 句柄形式并重查形状。
          * 本测试钉住的是**现状**（它不会默默改变），以及第 4 条那个**真正被强制的判据**。 */
-        /* ★ **R449 实测**：被**正性判据**拒绝 —— `lz2_check_positivity(nat, SELF)` = **2
+        /*  **R449 实测**：被**正性判据**拒绝 —— `lz2_check_positivity(nat, SELF)` = **2
          * (not-strictly-positive)**，而不是形状拒绝（`check_inductive_sig` 对 `Var(SELF)` 形态返 0 = OK）。
          *
          * 这是一个**判据约定的问题**：本内核把 `Pi(T, T)`（ctor 的**完整类型**）中的 `T`
          * 判为负位置 —— 而 Coq 对 `S : Nat -> Nat` 的判据看的是 ctor 的**参数类型列表**（`[Nat]`），
          * 不是它的完整 Pi 类型。⇒ 两趟机制本身已通过（回填与形状重查都跑到了），卡在**输入形态**。
          *
-         * **已解答（R450）**：读 `test_cic_positivity.c` 的 `mk_ind` 调用点 ⇒ 答案是 **(a) 我的测试用错了形态**：
+         * **已解答**：读 `test_cic_positivity.c` 的 `mk_ind` 调用点 ⇒ 答案是 **(a) 我的测试用错了形态**：
          *   · 零参构造子在那里用**占位** `Sort 1` 表示（`A-1`：`args = [Sort1, Sort1]`，两个都不含 T）；
          *   · `A-3b / A-3c` **刻意断言** `Pi(Var7, Var7)` 这个表元形态为 **NOT_POSITIVE**，并写明理由与 Coq 一致。
          *   ⇒ 判据对该形态的拒绝是**设计**，不是缺陷；`Nat` 在本内核的编写方式与 `Pi(T,T)` 不同。
@@ -155,7 +155,7 @@ int main(void)
     ck(lz2_declare_inductive(NULL, ind, SELF, &decl) == LZ_E_INTERNAL, "3: a == NULL => INTERNAL");
     ck(lz2_declare_inductive(&g_a, srt(1u), SELF, &decl) == LZ_E_BAD_REF, "3: a non-Ind term => BAD_REF");
 
-    /* ---- 6: **Nat** end to end, in the Const(cid) representation (R467) -----------------
+    /* ---- 6: **Nat** end to end, in the Const(cid) representation -----------------
      *
      * This is the first recursive inductive this kernel can declare: the ctor entry that represents
      * `S : Nat -> Nat` is `Const(CID)`, and the checked path accepts exactly that shape.
@@ -179,7 +179,7 @@ int main(void)
            "6: and a wrong cid is refused");
     }
 
-    /* ---- 7: T in a PARAMETER / INDEX type must be REFUSED (R469 soundness hole) ----------
+    /* ---- 7: T in a PARAMETER / INDEX type must be REFUSED ----------
      *
      * The narrow judgement only looked at `ctors`, so `Ind(params=[Const(CID)], ctors=[Sort0])`
      * was ACCEPTED -- a non-strictly-positive parameter, exactly the K-5.10A family. Fixed there;
@@ -205,7 +205,7 @@ int main(void)
 
     /* ---- 8: the Var(SELF) two-pass backfill is UNREACHABLE for a successful declaration -----
      *
-     * Measured (R472): positivity with the Var convention rejects any ctor that mentions Var(SELF)
+     * Measured : positivity with the Var convention rejects any ctor that mentions Var(SELF)
      * (test A-3 of test_cic_positivity), so a declaration that reaches the backfill step can never
      * contain `Var(self)` to substitute. Recursive inductives go through the Const(cid) path
      * (case 6), which needs no backfill at all. Pinned so the dead path is not mistaken for live.
@@ -226,7 +226,7 @@ int main(void)
            "8: **the Var(SELF) recursive form is REFUSED => the backfill is never reached on success**");
     }
 
-    /* ---- 9/10: the const-form boundary, corrected (R488) ---------------------------------
+    /* ---- 9/10: the const-form boundary, corrected ---------------------------------
      *
      * R480 asserted that `App(Const(CID), Sort0)` must be REFUSED. **That was wrong**: reading
      * `occ_pol`'s APP branch shows that when the HEAD IS the inductive, `App(X, args)` with X-free
@@ -262,7 +262,7 @@ int main(void)
         ck(lz2_table_new(&g_a, &tc9) == LZ_OK, "9b: ctors");
         ck(lz2_fill(&g_a, &tc9, (uint32_t)tmp) == LZ_OK, "9b: one field");
         ck(lz2_ind(&g_a, tp9, ti9, tc9, &ind9) == LZ_OK, "9b: lz2_ind builds it");
-        /* ★ R493：本**窄版**不接受 `T Sort0` —— 与 `test_cic_positivity` 的 A-2/E-1 政策保持一致
+        /*  本**窄版**不接受 `T Sort0` —— 与 `test_cic_positivity` 的 A-2/E-1 政策保持一致
          * （那两条把"嵌套/参数化"定为**有意拒绝的代价**）。
          * 要接受它需 `x_is_const` 完整重构（索引 #8）。 */
         ck(lz2_check_positivity_c(&g_a, ind9, CID) != LZ2_POS_OK,

@@ -1,7 +1,7 @@
 /* LevelZero 内核 v2 · Θ（局部上下文）—— **不透明类型与它的公开 API**
  *
  * ============================================================================
- * ★ ARCH-M1-01：为什么这个文件从 `infer.h` 里分出来
+ *  ARCH-M1-01：为什么这个文件从 `infer.h` 里分出来
  * ============================================================================
  *
  * 修前的形态（实测，`tools/check_modules.py` 修好后抓到的**环**）：
@@ -51,7 +51,7 @@
 
 /* **K-4.5 的三条约束**：
  *   Θ-1  单调：**内容只能向上长，不得改写下方已有层**。
- *        ⚠️ **R537（审核 #534）**：旧写「只增不减」与本文件自己的 `pop_to` 相矛盾
+ *         **R537（）**：旧写「只增不减」与本文件自己的 `pop_to` 相矛盾
  *        （快照栈**确实**会减深度）。真正的不变量是「已推入的层不被层变更所改写」，
  *        而非「深度永不下降」。
  *   Θ-2  无别名：Θ▷(x:A) 不修改原 Θ
@@ -60,16 +60,16 @@
  * 本实现用"快照栈"：push 返回一个新深度，调用者用 pop 回到该深度。
  * 不是"修改"，是"移动一个指针" ⇒ 天然满足 Θ-1 与 Θ-2。
  *
- * ⚠ **不透明**：正文在 `infer.c`。理由见 `infer.h` 里 REFACT-01 的长注释。 */
+ *  **不透明**：正文在 `infer.c`。理由见 `infer.h` 里 REFACT-01 的长注释。 */
 typedef struct lz2_theta lz2_theta;
 
 /* **编译期上界**：调用者要在**文件级 / 结构体里**定一块存储，就需要一个常量。
  * `lz2_theta_sizeof()` 是**运行期函数号**，用它写 `char buf[lz2_theta_sizeof()]`
  * 在文件作用域是**变长数组**（编译不过）。
  *
- * ⚠ 它是「够用」不是「精确大小」：`sizeof(struct lz2_theta)` 小于它 ⇒ 多余字节（只浪费，不错）。
+ *  它是「够用」不是「精确大小」：`sizeof(struct lz2_theta)` 小于它 ⇒ 多余字节（只浪费，不错）。
  *   `infer.c` 里有静态断言守着「不小于」这一条。
- * ⚠ 本宏**原在 `#ifdef LZ2_TEST_BUILD` 内**；下沉时必须**去掉那个 guard**——
+ *  本宏**原在 `#ifdef LZ2_TEST_BUILD` 内**；下沉时必须**去掉那个 guard**——
  *   因为 `infer.c` 的 `_Static_assert` 在**产品构建**里也要用到它
  *   （实测：只搬函数、漏搬这个宏 ⇒ product 构建 `'LZ2_THETA_MAX_BYTES' undeclared`）。 */
 #ifndef LZ2_THETA_MAX_BYTES
@@ -83,7 +83,7 @@ typedef struct lz2_theta lz2_theta;
  *
  * `placement_new` 返回 `NULL` 当且仅当 `buf == NULL` **或** `buf` 未按
  * `_Alignof(lz2_theta)` 对齐（对齐错 = UB ⇒ 显式报错）。没有对应的 `free`。 */
-/* R537 (audit #534 D-3): the two symbols below exist ONLY in the test build (theta.c defines
+/*  the two symbols below exist ONLY in the test build (theta.c defines
  * them under #ifdef LZ2_TEST_BUILD). The old unconditional declarations made a product caller hit
  * `undefined reference` the moment it used them -- a header must not promise symbols the product
  * build lacks (P-23). Product code sizes its buffer with LZ2_THETA_MAX_BYTES (see kernel_flow.h). */

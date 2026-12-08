@@ -112,7 +112,7 @@ int main(void)
     }
 
     
-    /* ---- R197 (audit #11 D7): the adapter ctx is validated, not trusted ---- */
+    /* ----  the adapter ctx is validated, not trusted ---- */
     {
         lz2_kernel *k4 = lz2_kernel_placement_new(g_kbuf);
         lz2_obj_kernel ok4;

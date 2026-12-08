@@ -39,7 +39,7 @@
  *        「A fake hook can only make conv NARROWER, never wider」
  *    ⇒ NULL 回调**不会产生假 YES**（这是唯一关乎可靠性的方向）。
  *
- *    ⚠ **但"更严格"这个说法是错的**（`[实测]`，对抗性审核 agent-9 的 D4）：
+ *     **但"更严格"这个说法是错的**（`[实测]`，对抗性D4）：
  *      在**同一预算**下，NULL 回调在 `conv.c:1027` 就返回（**0 消耗**），
  *      而完整 hooks 会先扣 3–4 单位、可能因此给 `INC/CUT_FUEL`。
  *      实测：`conv(Pi^12 相等对, fuel=1)` ⇒ NULL 给 **YES**、完整给 **INC**。
@@ -48,7 +48,7 @@
  *      "更严格"说的是"答案集合更小"（**不成立**）。
  *    ⇒ 正确的表述：**它只会漏判相等，不会误判相等。**
  *
- *    ⚠ 要消除这个缺口，唯一正确的做法是把那两个回调从 `infer.c` 的
+ *     要消除这个缺口，唯一正确的做法是把那两个回调从 `infer.c` 的
  *      `static` 提升成 `infer_int.h` 里的内部接缝 —— 那是 M8 的**公开头**
  *      搬家，影响面在 `argcheck.c`，登记为后续工单（**不在本轮**）。
  *
@@ -106,13 +106,13 @@ lz2_kernel *lz2_kernel_placement_new(void *buf);
  *   `a`        项 arena（调用者拥有；本文件**不**分配项）
  *   `env`      Γ 的四回调（调用者装配；可为 NULL ⇒ "空环境"）
  *   `th_buf`   Θ 的存储（**`LZ2_THETA_MAX_BYTES` 字节**，8 对齐）。
- *             ⚠️ R537：旧写「用 `lz2_theta_sizeof()` 量」—— 那个符号**只在测试构建里存在**，
+ *              旧写「用 `lz2_theta_sizeof()` 量」—— 那个符号**只在测试构建里存在**，
  *             产品调用者照着做会得 `undefined reference`。产品侧用前定义宏。
  *   `th_types` / `th_names` / `th_cap`  Θ 的两张表
  *
  * 成功 ⇒ `LZ_OK`；参数错 ⇒ `LZ_E_INTERNAL`；Θ 初始化失败 ⇒ 透传其错误码。
  *
- * ⚠ `env` 可以为 NULL，此时 `infer(Const c)` 会返回 `INC/CUT_LOOKUP`
+ *  `env` 可以为 NULL，此时 `infer(Const c)` 会返回 `INC/CUT_LOOKUP`
  *   （`whnf` 的默认回调就是这样设计的）。**这不是错误路径，是空环境语义。** */
 lz2_err lz2_kernel_init(lz2_kernel *k, lz2_arena *a, const lz2_env *env,
                         void *th_buf, lz2_term *th_types, uint32_t *th_names,
@@ -147,10 +147,10 @@ lz2_verdict lz2_kernel_conv(lz2_kernel *k, lz2_term u, lz2_term v);
 /* 最近一次入口调用**消耗掉的**归约步数（不是剩余量）。
  * 为什么是"消耗"：调用者关心的是"这次花了多少"，而剩余量可以由初值减出来。
  *
- * ★ **2026-11（D2）：`infer` 与 `check` 两条入口能报**（`check` 用的是 `lz2_check_fuel`，带预算出口；
+ *  **2026-11（D2）：`infer` 与 `check` 两条入口能报**（`check` 用的是 `lz2_check_fuel`，带预算出口；
  *   修前 `check` 这条恒为 0，因为 `lz2_check` 的签名没有出口）。
  *
- * ⚠ **R504（审核 #503 的 D-2 契约修正）：`conv` 这条入口不报，且不是漏写** ——
+ *  **`conv` 这条入口不报，且不是漏写** ——
  *   `lz2_conv` **没有"剩余燃料"出参**（它只把 `*hooks->fuel` 读进局部、从不写回），
  *   所以调用方**无法**得知它花了多少。原文"三个入口都能报"是**假的**，已改为"两条"。
  *   要让它也报，需要给 `lz2_conv` 加出参（API 变更，独立工作项）。
@@ -169,7 +169,7 @@ uint32_t lz2_kernel_delta_depth(const lz2_kernel *k);
 
 #endif /* LZ2_KERNEL_FLOW_H */
 
-/* ⚠️ **R504（审核 #503 的 D-2 契约修正）**：`spent` 的**适用范围只有 infer 与 check**。
+/*  **R504（D-2 契约修正）**：`spent` 的**适用范围只有 infer 与 check**。
  *
  * 审核实测：`conv` 的 `spent` **恒 0**，而本头文件原来写的是"三个入口都能报"。
  * 原因不是漏写一行：**`lz2_conv` 没有"剩余燃料"出参**（它只把 `*hooks->fuel` 读进局部），
@@ -177,7 +177,7 @@ uint32_t lz2_kernel_delta_depth(const lz2_kernel *k);
  *   (a) 给 `lz2_conv` 加出参（API 变更，另一件工作）；
  *   (b) **把契约改成实际能力**（本轮采用）。
  *
- * 本轮（R504）另一半仍然修了：`hooks.fuel = &k->fuel` **把初值的可写指针交出去**，
+ * 本轮另一半仍然修了：`hooks.fuel = &k->fuel` **把初值的可写指针交出去**，
  * 底层一旦在任何路径上 `hooks->fuel->red -= 1` 就会直接改初值 ⇒ 预算跨调用累积
  * （审核的镜像实验实测 `YES→INC→INC`）。现已改为局部副本。
  */

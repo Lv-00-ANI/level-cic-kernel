@@ -2,12 +2,12 @@
  *
  * ## 背景
  *
- * Round 71 实现了回填（`term.c`：`table_pre_ok_ex` + 两个新入口），
+ * 实现了回填（`term.c`：`table_pre_ok_ex` + 两个新入口），
  * 让 `Ind` 能引用**自己的句柄** ⇒ 递归归纳第一次可表达。
  *
- * ⚠ `[实测]` 当时**没有为它写任何测试** —— `run_all_c` 48/48 里
+ *  `[实测]` 当时**没有为它写任何测试** —— `run_all_c` 48/48 里
  *   没有一条调用 `lz2_ind_begin` / `lz2_ind_set_tables`。
- *   本文件补上。判据取自 Round 66 的工单 A/D/E/F。
+ *   本文件补上。判据取自 的工单 A/D/E/F。
  *
  * ## 四条判据（每条对应一个**独立的**失效方式）
  *
@@ -108,7 +108,7 @@ int main(void)
         e = lz2_ind_begin(&g_a, &self2);
         ck(e == LZ_OK, "A2: 第二个 Ind begin ⇒ OK");
         sv[0] = self2;                /* == 自己 */
-        /* ⛔ **Round 78 对抗性审核后改写**：自引用已**停用**。
+        /* ⛔ **对抗性审核后改写**：自引用已**停用**。
          *
          * 原因：自引用的 Ind 会让 `lz2_rewrite`/`lz2_lift` **栈溢出**
          * 、`lz2_struct_eq` **死循环**、`lz2_conv` **挂死**。
@@ -200,7 +200,7 @@ int main(void)
         ck(lz2_ind_wellformed(&g_a, d5) == LZ_OK, "D5: \u653b\u51fb\u540e Ind \u4ecd wellformed");
     }
 
-    /* ---- \u2605\u2605 **\u9012\u5f52\u5f52\u7eb3 `Nat := O | S Nat` \u7b2c\u4e00\u6b21\u771f\u6b63\u5efa\u51fa\u6765**\uff08Round 110\uff09 ----
+    /* ---- \u2605\u2605 **\u9012\u5f52\u5f52\u7eb3 `Nat := O | S Nat` \u7b2c\u4e00\u6b21\u771f\u6b63\u5efa\u51fa\u6765**\uff08\uff09 ----
      *
      * \u5173\u952e\uff1a`S : Pi(Nat, Nat)` \u7684 `Pi` \u8282\u70b9**\u5fc5\u7136**\u5206\u914d\u5728 `begin` \u4e4b\u540e
      * \u21d2 \u53e5\u67c4 `> nat`\u3002\u800c R110 \u653e\u5f00\u4e86 `ctors` \u7684**\u6b21\u5e8f**\u68c0\u67e5
@@ -230,9 +230,9 @@ int main(void)
            "NAT: **arena_invariant \u4e5f OK**\uff08\u4e09\u5904\u89c4\u5219\u4e00\u81f4\uff09");
     }
 
-    /* ---- D5 (R143): `lz2_ind_abort` —— 两阶段 API 的**放弃路径** ----
+    /* ---- D5 : `lz2_ind_abort` —— 两阶段 API 的**放弃路径** ----
      *
-     * `[R139 audit]` 修前：`begin` 之后不 `set_tables` ⇒ 节点永久留在 arena
+     * `` 修前：`begin` 之后不 `set_tables` ⇒ 节点永久留在 arena
      * ⇒ `lz2_arena_invariant` 报 INTERNAL，**且无法回滚**。
      */
     {

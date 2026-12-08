@@ -36,7 +36,7 @@
 #ifndef LZ2_LEVEL_H
 #define LZ2_LEVEL_H
 
-#include "theta.h"   /* ★ ARCH-M1-01：`lz2_theta` 已下沉到 theta.h（M1 层）。
+#include "theta.h"   /*  ARCH-M1-01：`lz2_theta` 已下沉到 theta.h（M1 层）。
                      *   修前这里只能写前置声明，而 `level.c` 又得
                      *   include `infer.h` 才能拿到 `_depth` / `_lookup_ex`
                      *   ⇒ M1 → M8 的真实边。现在它完全消失。 */
@@ -44,7 +44,7 @@
 /* 层级就是自然数：0 = Prop，n+1 = Type n */
 typedef unsigned int lz2_lvl;
 
-/* ⚠ **这两个不进 config.h**（它们不是"可调阈值"）：
+/*  **这两个不进 config.h**（它们不是"可调阈值"）：
  *
  *   它们是 K-2.8 的**语义定义**，不是容量/预算：
  *     "Prop 是第 0 级" / "Type 0 是第 1 级" 是**规则的一部分**。

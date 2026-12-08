@@ -1,5 +1,4 @@
-/* test_cic_fuel_contracts.c - two judgment contracts that must not be "optimised" away (R303)
- *
+/* test_cic_fuel_contracts.c - two judgment contracts that must not be "optimised" away *
  * ## Contract 1: the structural shortcut is part of the RULE, not an optimisation
  *
  * `conv_core_fuel` calls `lz2_struct_eq(tw, uw)` after normalising. Audit #25 measured why it
@@ -7,8 +6,7 @@
  * YES at **fuel = 1**, while the recursive path needs fuel >= depth (100-deep pair: first YES at
  * fuel 101). The shortcut therefore SAVES FUEL, and removing it changes verdicts at low fuel.
  *
- * ## Contract 2: fuel charges WORK (R283)
- *
+ * ## Contract 2: fuel charges WORK *
  * A Fix unfolding re-applies the whole argument vector, so `whnf` charges `num_args` steps. With
  * K = 40 arguments the first YES is at fuel 41, whereas the pre-R283 `steps += 1` reached YES at
  * fuel 3. That is an observable change -- conservative (no false YES), but it must be pinned so a

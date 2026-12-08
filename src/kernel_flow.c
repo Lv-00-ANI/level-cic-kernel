@@ -14,7 +14,7 @@
 
 /* Δ 的容量：与 `infer.h` 的 `inf_ctx.delta_buf` 同一值（`NE_MAX_DELTA`）。
  *
- * ⚠ 为什么总流程也要一份：`infer` 内部**有它自己的一份**（它在 `inf_ctx` 里
+ *  为什么总流程也要一份：`infer` 内部**有它自己的一份**（它在 `inf_ctx` 里
  *   复制了调用者的 Δ）。本文件的这份是**顶层调用之间**保存的那一份 ——
  *   两者不是同一个量，但必须同容量，否则"顶层能放下的 Δ，传进去被截断"
  *   会变成一个静默的语义差（`infer.h` 的注释承认内部会截断）。 */
@@ -26,7 +26,7 @@ struct lz2_kernel {
     lz2_theta       *th;
     lz2_delta        dl;
     uint32_t         dbuf[LZ2_KERNEL_DELTA_CAP];
-    /* ★ **D1（2026-11 修）**：初值与"本次剩余"是**两个**字段。
+    /*  **D1（2026-11 修）**：初值与"本次剩余"是**两个**字段。
      *
      * 修前只有一个 `fuel`，而 `lz2_kernel_infer` 把下层交回的剩余量
      * **写回**它 ⇒ 预算跨调用累积消耗：
@@ -49,7 +49,7 @@ lz2_kernel *lz2_kernel_placement_new(void *buf)
     if (buf == NULL) return NULL;
     if (((uintptr_t)buf & 7u) != 0u) return NULL;
 
-    /* R208 (audit #13 class sweep, `tools/check_placement_init.py`): "placement new"
+    /*  "placement new"
      * means "construct an object in this memory". A stack buffer is NOT zero, and
      * `lz2_kernel_init` does not assign every field -- so before this, a kernel
      * created on dirty memory could run with a garbage `fuel` (and a garbage
@@ -64,7 +64,7 @@ lz2_kernel *lz2_kernel_placement_new(void *buf)
 
 /* 参数判空收成一处（K-7A.10 的复杂度：把 3 个 `||` 从 `init` 里搬出来）。
  *
- * ⚠ 这**不是**为了凑判据：判空链是"一维"的（同一个动作重复三次），
+ *  这**不是**为了凑判据：判空链是"一维"的（同一个动作重复三次），
  *   而 K-7A.10 想数的是"**不同的**分支维度"。把同一条判空链抽走之后，
  *   `init` 剩下的分支是三种不同的失败形态（参数错 / Θ 建不起来 / Θ 初始化失败），
  *   那才是它该有的复杂度。 */
@@ -87,7 +87,7 @@ lz2_err lz2_kernel_init(lz2_kernel *k, lz2_arena *a, const lz2_env *env,
 
     k->a = a;
 
-    /* R208: `set_fuel` is the only other writer of `fuel`, so `init` must give it
+    /*  `set_fuel` is the only other writer of `fuel`, so `init` must give it
      * a usable default -- otherwise a `placement_new` block (now zeroed) would mean
      * `fuel.red == 0` and every call would answer INC(CUT_FUEL). */
     k->fuel = lz2_fuel_default();
@@ -95,7 +95,7 @@ lz2_err lz2_kernel_init(lz2_kernel *k, lz2_arena *a, const lz2_env *env,
     k->spent = 0u;
     k->env = env;                    /* 可为 NULL —— 空环境语义，见头文件 */
 
-    /* ★ **KF-THETA（2026-11 修）**：**不要**用 `lz2_theta_placement_new`。
+    /*  **KF-THETA（2026-11 修）**：**不要**用 `lz2_theta_placement_new`。
      *
      *   它在 `theta.c` 的 `#ifdef LZ2_TEST_BUILD` 里（那是**测试专用**设施 ——
      *   `theta.c` 的注释逐字写着「这条设施只有测试在用（`src/` 里 0 处 `new`）」）。
@@ -105,10 +105,10 @@ lz2_err lz2_kernel_init(lz2_kernel *k, lz2_arena *a, const lz2_env *env,
      *   ⇒ 而 `lz2_theta_init` 自己就把四个字段全赋了（`theta.c:136-139`）
      *     ⇒ 本文件只需自己做**对齐检查**，然后直接构造。
      *
-     *   ⚠ 对齐检查不能省：`th_buf` 的静态类型是 `void *`，
+     *    对齐检查不能省：`th_buf` 的静态类型是 `void *`，
      *     编译器**不保证**它对齐。
      *
-     *   ⚠ **要求 8，不是 `_Alignof(max_align_t)`**：
+     *    **要求 8，不是 `_Alignof(max_align_t)`**：
      *     `lz2_theta` 只含两个指针 + 两个 `uint32_t` ⇒ **alignof = 8**。
      *     写成 `max_align_t`（x86-64 上是 16）会把调用者的要求抬高
      *     `[实测]` 一次：`test_kernel_flow` 的 `_Alignas(8)` 缓冲被判 ALIGN
@@ -118,7 +118,7 @@ lz2_err lz2_kernel_init(lz2_kernel *k, lz2_arena *a, const lz2_env *env,
     if (((uintptr_t)th_buf & (uintptr_t)7u) != 0u) {
         return LZ_E_ARENA_ALIGN;
     }
-    /* ★ **R508（审核 #503 的 D-5）**：**只在 `theta_init` 成功后发布 `k->th`**。
+    /*  **R508（D-5）**：**只在 `theta_init` 成功后发布 `k->th`**。
      *
      * 旧写先 `k->th = th_buf` 再 `init`，`init` 失败时直接 `return` ⇒ 内核处于**半装配**状态：
      * `k->th` 指向调用者的缓冲而 `lz2_theta` 字段未初始化。审核在 0xFF 填充的缓冲上实测：
@@ -155,7 +155,7 @@ static void call_begin(lz2_kernel *k)
 
 static void call_end(lz2_kernel *k)
 {
-    /* ★ **D5（2026-11 修）**：K-3.5 要求 Δ"调用结束即丢弃，不跨调用"。
+    /*  **D5（2026-11 修）**：K-3.5 要求 Δ"调用结束即丢弃，不跨调用"。
      *
      * 修前只有 `call_begin` 清 Δ ⇒ 调用**返回后** Δ 仍留在 `k` 里
      * （`[实测]` 一次 `conv(Const4, Sort0)` 之后 `dl.n == 1`）。
@@ -201,7 +201,7 @@ lz2_verdict lz2_kernel_infer(lz2_kernel *k, lz2_term t, lz2_term *out)
 lz2_verdict lz2_kernel_conv(lz2_kernel *k, lz2_term u, lz2_term v)
 {
     lz2_conv_hooks hooks;
-    lz2_fuel fo;                 /* ★ R504：局部副本（与 `lz2_kernel_infer` 同一写法）*/
+    lz2_fuel fo;                 /*  局部副本（与 `lz2_kernel_infer` 同一写法）*/
     lz2_verdict r;
 
     if (k == NULL) return lz2_v_err(LZ_E_INTERNAL, 0u);
@@ -211,7 +211,7 @@ lz2_verdict lz2_kernel_conv(lz2_kernel *k, lz2_term u, lz2_term v)
     hooks.type_of = NULL;
     hooks.is_prop = NULL;
     hooks.ctx = NULL;
-    /* ★ **R504（审核 #503 的 D-2）**：**不能把"初值"字段的可写指针交出去**。
+    /*  **R504（D-2）**：**不能把"初值"字段的可写指针交出去**。
      * 旧写 `&k->fuel` 有两个后果：
      *   ① `lz2_conv` 只把 `*hooks->fuel` 读进局部、**从不写回** ⇒ `spent` 恒 0，
      *      而 `kernel_flow.h` 写的是"三个入口都能报"；
@@ -224,7 +224,7 @@ lz2_verdict lz2_kernel_conv(lz2_kernel *k, lz2_term u, lz2_term v)
 
     call_begin(k);
     r = lz2_conv(k->a, k->env, &k->dl, &hooks, u, v);
-    k->last_fuel = fo;               /* R504：出口交回 ⇒ `spent` 对 conv 也有意义 */
+    k->last_fuel = fo;               /* 出口交回 ⇒ `spent` 对 conv 也有意义 */
     call_end(k);
     return r;
 }

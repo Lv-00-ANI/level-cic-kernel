@@ -1,8 +1,8 @@
 /* test_arena_init_failure_state.c - CHARACTERISATION of audit #699 D-1: a FAILED init still publishes magic/gen
  *
- * ## ★ **R701 之后：它现在钉住的是契约**（本文件曾经钉住缺陷本身）
+ * ##  **R701 之后：它现在钉住的是契约**（本文件曾经钉住缺陷本身）
  *
- * 审核 #699 实测：`lz2_arena_init` 在 [term.c:183-188](src/kernel2/term.c) 就发布了 `magic`/`gen`，
+ * 实测：`lz2_arena_init` 在 [term.c:183-188](src/kernel2/term.c) 就发布了 `magic`/`gen`，
  * 而**容量校验**在 [term.c:213](src/kernel2/term.c)`/`216` 才可能返回 `LZ_E_ARENA_FULL`。后果：
  *
  *   1  一个**全新** arena 首次初始化失败 ⇒ `alive=1, gen=1`，而 `term.h` 的契约是"从未初始化 ⇒ gen 0、
@@ -64,7 +64,7 @@ int main(void)
     printf("  [1/2] failed first init: err=%d(%s) alive=%u gen=%u\n",
            (int)e, lz2_err_name(e), (unsigned)lz2_arena_alive(&f), (unsigned)lz2_arena_gen(&f));
     ck(e == LZ_E_ARENA_FULL, "1: a too-small buffer is refused with ARENA_FULL");
-    /* ★ R701（已修 D-1）：失败的首次 init **不发布** `magic`/`gen` ⇒ 仍是"从未初始化" */
+    /*  失败的首次 init **不发布** `magic`/`gen` ⇒ 仍是"从未初始化" */
     ck(lz2_arena_alive(&f) == 0, "2: **a FAILED first init leaves the arena uninitialised** (alive == 0)");
     ck(lz2_arena_gen(&f) == 0u, "2: **and gen == 0** -- 1 is reserved for the first SUCCESSFUL init");
 
@@ -116,7 +116,7 @@ int main(void)
                             (uint8_t)LZ2_OBJ_INFO_NAME, &h) != LZ_OK) return 2;
         if (lz2_obj_set_info_term(&b, p, h, (uint8_t)LZ2_OBJ_INFO_NAME, nm) != LZ_OK) return 2;
 
-        /* ⚠ 受害的**不是** `decl_type`（它没有世代检查）；是**带世代检查的 info 句柄通道**
+        /*  受害的**不是** `decl_type`（它没有世代检查）；是**带世代检查的 info 句柄通道**
          * （`obj.c:1751-1753` 的 `(arena_id, epoch)` 判据）。我第一版断言错了 API —— 见文件末尾的说明。 */
         before_err = lz2_obj_get_info_term(&b, p, h, (uint8_t)LZ2_OBJ_INFO_NAME, &got);
 

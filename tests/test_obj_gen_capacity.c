@@ -2,7 +2,7 @@
  *
  * ## 这测的是哪条性质
  *
- * `obj.h` 的 OBJ-RECYCLE（R253）说：释放的槽进 free-list、句柄带世代、**世代轮回到上限的槽退役**。
+ * `obj.h` 的 OBJ-RECYCLE说：释放的槽进 free-list、句柄带世代、**世代轮回到上限的槽退役**。
  * 于是"池能用多久"不是无限的：每个槽只能被重用有限次，用满即退役。
  * 这个上限**从来没被量化过**，也没有判据钉住——本轮实测：
  *
@@ -25,7 +25,7 @@
  *   4  对照：**同 cap 的全新池**仍能 4096 次 ⇒ 退役状态在池内，不是全局/静态标记
  *   5  对照：从未 churn 的池 `room()==cap`
  *
- * ⚠ 若将来改了世代位数或退役策略，本测试会红——那时要同时更新本文件的数字与 `obj.h` 的注释。
+ *  若将来改了世代位数或退役策略，本测试会红——那时要同时更新本文件的数字与 `obj.h` 的注释。
  *   这正是判据的作用：让"容量悄悄变了"变成一个必须被看见的事件。
  */
 #include "obj.h"
@@ -35,7 +35,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define PER_SLOT 256u   /* R739: 8-bit generation (was 12 bits = 4096) */
+#define PER_SLOT 256u   /*  8-bit generation (was 12 bits = 4096) */
 
 static _Alignas(8) unsigned char g_buf[1 << 16];
 

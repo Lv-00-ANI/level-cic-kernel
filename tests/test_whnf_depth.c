@@ -1,16 +1,16 @@
 /* test_whnf_depth.c - deep nesting must return INC, never crash (D7)
  *
- * `[R155 audit D7]` `whnf.c` REFILLED `fuel.depth` to 64 whenever it reached 0,
+ * `` `whnf.c` REFILLED `fuel.depth` to 64 whenever it reached 0,
  * so the depth counter bounded nothing. Measured on the unmodified source:
  * 240-level nested `Case` died with STATUS_STACK_OVERFLOW (0xC00000FD), while
  * the documented structural limit is 1024.
  *
- * `[R179]` the budget is now normalised ONCE at the public entry (`whnf_named`)
+ * `` the budget is now normalised ONCE at the public entry (`whnf_named`)
  * and the recursion only decrements; 0 means "spent" => `INC/CUT_DEPTH`.
  *
  * Measured after the fix: N = 240 / 400 / 900 all return INC.
  *
- * ⚠ This criterion is deliberate: BEFORE the fix it CRASHES the process, which
+ *  This criterion is deliberate: BEFORE the fix it CRASHES the process, which
  *   `run_all_c` reports as a failure. That is the intended signal -- a crash is
  *   the worst possible outcome for untrusted input (R2).
  */

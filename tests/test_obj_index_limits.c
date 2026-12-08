@@ -1,5 +1,4 @@
-/* test_obj_index_limits.c - the index must stay sound at its edges (R299, audit #24's D1/D2)
- *
+/* test_obj_index_limits.c - the index must stay sound at its edges *
  * ## D1: keys must be REMOVED, or the index silently saturates
  *
  * Audit #24: `idx_remove_cid(p, e->cid, slot)` ran AFTER `e->cid = 0u`, so the argument was always

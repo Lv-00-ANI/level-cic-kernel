@@ -1,6 +1,6 @@
 /* test_obj_io_fixpoint.c - `load` must be a FIXPOINT: from the second save on, streams are byte-identical
  *
- * ## 为什么有这个文件（审核 #680 的第 4 项 + R687）
+ * ## 为什么有这个文件（的第 4 项 + R687）
  *
  * 审核实测：**紧凑源**（used == live）`save -> load -> save` **逐字节相同**；而**有回收槽的源**
  * （count=7、used=10）两次流只差一个字段 `header.used`（10 vs 7）—— 因为 `load` 把条目**重排到紧凑槽位**，

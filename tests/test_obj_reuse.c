@@ -1,5 +1,4 @@
-/* test_obj_reuse.c - reusing released slots must stay cheap AND correct (R298)
- *
+/* test_obj_reuse.c - reusing released slots must stay cheap AND correct *
  * ## Why a criterion
  *
  * `work/probe_reuse_ab.c` measured the cliff: re-declaring 20 000 already-used cids took 435 ms

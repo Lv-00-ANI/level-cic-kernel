@@ -142,7 +142,7 @@ int main(void)
            LZ_E_INTERNAL, "D2: no arena => INTERNAL (cannot verify => do not declare)");
     }
 
-    /* ---- R187: bind_const verifies its input too ---- */
+    /* ----  bind_const verifies its input too ---- */
     {
         lz2_handle bh = LZ2_HANDLE_NONE;
 

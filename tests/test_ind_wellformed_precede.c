@@ -1,6 +1,6 @@
 /* test_ind_wellformed_precede.c — `lz2_ind_wellformed` 不变量 ② 的判据
  *
- * ## 为什么需要它（Round 69 发现）
+ * ## 为什么需要它（发现）
  *
  * `term.c` 的 `lz2_ind_wellformed`（L1004-1028）有两条不变量：
  *
@@ -33,7 +33,7 @@
  *   ④ `LetIn`                        ⇒ BAD_REF        【永久，标签检查】
  *   ⑤ 篡改后恢复原值 ⇒ 重新合法       【永久，证明 ②③ 的失败来自篡改】
  *
- * ⚠ **② 的永久性说明**：
+ *  **② 的永久性说明**：
  *   回填（可变槽）落地后，`== t` 对**已完成的回填 `Ind`** 会变成**允许**
  *   （否则 `posjudge.c:2211` 恒 `POS_UNKNOWN`，递归类型永远判不了正性）。
  *   ⇒ 届时 ② 必须**改成**"完整回填的 Ind ⇒ LZ_OK / 未完成的 ⇒ BAD_REF"，
@@ -116,7 +116,7 @@ int main(void)
     ck(head != 0u && head <= g_a.ntbl, "ctors 表头有效");
     saved = g_a.tbl[head - 1u].v;
 
-    /* ② 表元 == t（自引用）⇒ **回填落地后已允许**（Round 71）
+    /* ② 表元 == t（自引用）⇒ **回填落地后已允许**（）
      *   理由：`lz2_ind_wellformed` 必须接受回填出来的 Ind，否则
      *   `posjudge.c:2211` 恒 `POS_UNKNOWN` ⇒ 递归类型永远判不了正性。 */
     g_a.tbl[head - 1u].v = (uint32_t)ind;

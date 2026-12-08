@@ -1,7 +1,6 @@
 /* test_obj_cache_correctness.c - the lookup cache must never serve a stale entry
  *
- * ## 为什么需要（R230）
- *
+ * ## 为什么需要*
  * `obj.c` 的 `find_cid_c` 现在带一个**直接映射缓存**（16 槽，128 字节，放在槽区前部），
  * 为的是把 `Const` 展开的内环从 **850 ns/次**（线性扫描 2000 条）降到 O(1)
  * `[实测] 170 ms -> 1.0 ms`。
@@ -82,7 +81,7 @@ int main(void)
 
     /* 2b: OCCUPY the slot that just became free, with a DIFFERENT cid.
      *
-     * ★ 没有这一步，“陈旧命中”是**不可观测的**：
+     *  没有这一步，“陈旧命中”是**不可观测的**：
      *   `create_impl` 会把刚释放的槽位再分给同一个 cid，
      *   于是陈旧缓存项恰好指向新条目（结果也对）。
      *   放一个诱饵 cid=100 先占住那个槽 ⇒ 陈旧项指向的是**别的 cid**，

@@ -1,5 +1,4 @@
-/* test_obj_counts_determinism.c - OBJECT-MODEL section 12's Q-5, made checkable (R327)
- *
+/* test_obj_counts_determinism.c - OBJECT-MODEL section 12's Q-5, made checkable *
  * The archived design says the two counters must equal a serial replay under parallel registration,
  * and admits it gives **no criterion**. The kernel is single-threaded by contract, so what is
  * decidable is DETERMINISM: the same sequence on a fresh pool must reproduce the same counts, the

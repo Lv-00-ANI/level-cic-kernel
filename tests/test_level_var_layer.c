@@ -1,7 +1,7 @@
 /* LevelZero 内核 v2 · `lz2_level_of_pi_of_var_layer` 的**守卫判据**
  *
  * ============================================================================
- * ★ 它钉住什么
+ *  它钉住什么
  * ============================================================================
  *
  * 修前 `level.c` 的守卫是：
@@ -44,7 +44,7 @@ static lz2_term g_tt[64], g_nn[64];
 static unsigned char g_thbuf[256];
 static uint32_t g_scr[256];
 static int g_fail = 0;
-/* ★ F-2（2026-11）：**判据行**的计数器（与 `test_cic_fix_sentinel.c` 同一修法）。
+/*  F-2（2026-11）：**判据行**的计数器（与 `test_cic_fix_sentinel.c` 同一修法）。
  *
  * 修前本文件有 5 条断言、5 条都在跑，但**不打印 `PASS n/n`**
  * ⇒ `tools/run_all_c.py` 的 summary 是空串 ⇒ 输出上无法与"零断言的探针"区分。
@@ -93,7 +93,7 @@ int main(void)
 
     /* --- 组 B：**向上**的边（j > cur）必须**能算**（修前被误拒） ---
      *
-     * ★ 这是本文件**唯一有咬合力**的组：它必须真的经过 `j` 分支。
+     *  这是本文件**唯一有咬合力**的组：它必须真的经过 `j` 分支。
      *
      *   `push_ex` 会 lift 1 ⇒ 推入 `Var 0` 会**存成** `Var 1`。
      *   Θ = [Sort 3（层1）, Var 0 ⇒ 存成 Var 1（层0）]
@@ -113,7 +113,7 @@ int main(void)
 
     /* --- 组 C（**已移除**）：环检测 `seen[j]` 的判据 ---
      *
-     * ⚠ **本组原本要测 `level.c:257` 的 `seen[j]`，但造不出合规夹具**
+     *  **本组原本要测 `level.c:257` 的 `seen[j]`，但造不出合规夹具**
      *
      * ## 为什么造不出
      *
@@ -169,7 +169,7 @@ int main(void)
     lz2_theta_clear(th);
 
     printf("\n失败 %d 条\n", g_fail);
-    /* ★ F-2：**判据行**（与其它测试同一格式 `PASS g_pass/g_pass+g_fail`）。 */
+    /*  F-2：**判据行**（与其它测试同一格式 `PASS g_pass/g_pass+g_fail`）。 */
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     return g_fail == 0 ? 0 : 1;
 }

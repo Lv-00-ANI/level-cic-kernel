@@ -1,7 +1,6 @@
 /* test_argcheck_kind_guard.c - 类别守卫不得把"实参的类型是应用串"当成"实参是类型"
  *
- * ## 为什么需要（R239，审核 #17 的 D1）
- *
+ * ## 为什么需要*
  * `argcheck` 的类别守卫 ② 曾是：
  *
  *     if (!dom_univ && (lz2_is_sort(a, warg) || lz2_is_app(a, wty)))

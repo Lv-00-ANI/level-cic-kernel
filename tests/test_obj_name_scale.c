@@ -1,5 +1,4 @@
-/* test_obj_name_scale.c - naming stays cheap and stays SOUND at scale (R293)
- *
+/* test_obj_name_scale.c - naming stays cheap and stays SOUND at scale *
  * ## Why a timing assertion in the suite
  *
  * The naming path was Theta(N^2) per build (4000 names took 146 ms, 8000 took 546; a million

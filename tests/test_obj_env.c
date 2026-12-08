@@ -69,7 +69,7 @@ int main(void)
     lz2_env_obj_ctx ectx;
     const lz2_arena *oa = NULL;
     lz2_arena a9;
-    uint32_t og = 0u;   /* R194: 必须活得比 env 久 */
+    uint32_t og = 0u;   /*  必须活得比 env 久 */
     lz2_theta *th;
     lz2_delta dl;
     uint32_t dbuf[64];
@@ -189,7 +189,7 @@ int main(void)
     ck(h3 == 0, "12: \u65e0\u672a\u521d\u59cb\u5316\u53e5\u67c4\u6cc4\u9732");
 
 
-    /* ---- R194 (audit #10 D8): an arena EPOCH mismatch must not answer ---- */
+    /* ----  an arena EPOCH mismatch must not answer ---- */
     {
         lz2_env_obj_ctx ec8;
         lz2_env env3;
@@ -209,7 +209,7 @@ int main(void)
            "D8: the MATCHING arena answers YES with the declared type");
 
         /* a DIFFERENT arena => its pointer does not match the declaration's
-         * recorded origin, so the adapter must not answer (R197). */
+         * recorded origin, so the adapter must not answer . */
         {
             static _Alignas(8) unsigned char a9buf[1u << 16];
             ck(lz2_arena_init(&a9, a9buf, sizeof a9buf, 4000u) == LZ_OK,
@@ -233,11 +233,11 @@ int main(void)
     /* ================================================================== */
     printf("\n[W-1/R384] 不变式：判定层的 verdict **与 reduct** 不随对象池状态变\n");
     /* ================================================================== */
-    /* 审核 #376 的结论：对象层只通过"声明的存在/内容"越界，从不泄露计数的**值**。
+    /* 的结论：对象层只通过"声明的存在/内容"越界，从不泄露计数的**值**。
      * 它把这件事写成两条可测的不变式：
      *   I-1 闭项（不含 Const）的 verdict **与 reduct** 在任何池状态下相同（包括根本没声明）。
      *   I-2 两个池对项里每个 Const 给出相同的 (类型/体/可展开/高度) ⇒ verdict 与 reduct 逐位相同。
-     * ★ **必须比 reduct**：审核的变异（`is_transparent` 改成看 `handle_count`）只被
+     *  **必须比 reduct**：审核的变异（`is_transparent` 改成看 `handle_count`）只被
      * 3/130 条 verdict 抓到，而归约结果**全错** —— 只听 verdict 的判据会 127/130 漏网。 */
     {
         static _Alignas(8) unsigned char sA[4096], sB[4096], sC[4096];
@@ -304,7 +304,7 @@ int main(void)
             ck(vA.kind == vC.kind && vA.err == vC.err && lz2_struct_eq(&g_a, oA, oC),
                "**I-1: a CLOSED term is unaffected by the pool state**");
         }
-        /* ★ **R385（写变异证明时发现的缺口）**：上面三条全是“池与池”的相对比较 ——
+        /*  **R385（写变异证明时发现的缺口）**：上面三条全是“池与池”的相对比较 ——
          * 若一个缺陷让**所有池都错成一样**（例如 `ea_get_body` 返回了另一个对象的体），
          * 相对比较**全部通过**。所以还需一条**真值锚**：reduct 必须等于**声明里的体**。 */
         {
@@ -337,10 +337,10 @@ int main(void)
     /* ================================================================== */
     printf("\n[W-2/R387] 对象层的**错误**不得改变判定层的结果\n");
     /* ================================================================== */
-    /* 审核 #376 的 W-2：对象层拒绝一次调用之后，判定层对**同一组输入**的 verdict 与 reduct
+    /* W-2：对象层拒绝一次调用之后，判定层对**同一组输入**的 verdict 与 reduct
      * 必须逐位不变（K-7.7 的"错误不得改变判定"面）。受测四类拒绝：
      *   ① 重复 cid 声明   ② 不存在的 cid 查找   ③ 未注册的 kind   ④ 未存在对象上的 undeclare
-     * ★ 且必须比 **reduct** —— 只听 verdict 的判据对δ 抑制类缺陷会 127/130 漏网（R384）。 */
+     *  且必须比 **reduct** —— 只听 verdict 的判据对δ 抑制类缺陷会 127/130 漏网。 */
     {
         lz2_term bases[3];
         lz2_term ro0[3], ro1[3];
@@ -395,7 +395,7 @@ int main(void)
     /* ================================================================== */
     printf("\n[W-6/R389] env==NULL 与 env 存在：两条路径的分叉被**钉住**\n");
     /* ================================================================== */
-    /* 审核 #376 实测：对**同一个** `Const`，
+    /* 实测：对**同一个** `Const`，
      *   · `env == NULL`      ⇒ `whnf` 的 `have_env` 闸门跳过引用完整性检查 ⇒ **YES**（乐观）
      *   · `env` 存在但池里没这个 cid ⇒ **BAD_REF**
      * 这不是缺陷，但**一直没有判据在守** —— 任何一次改 `have_env` 都不会被告知。

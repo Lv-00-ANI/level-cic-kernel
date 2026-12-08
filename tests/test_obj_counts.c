@@ -209,7 +209,7 @@ int main(void)
         oracle o2;
         uint32_t r2 = 12345u;
 
-        /* ★ 重放必须从**同一个初态**开始 ⇒ 用一个全新的池（而不是
+        /*  重放必须从**同一个初态**开始 ⇒ 用一个全新的池（而不是
          * 把刚跑完 2000 步的池重新 init —— 那样活着的对象会带进来）。 */
         ck(p2 != NULL && lz2_obj_pool_init(p2, slots2, sizeof slots2, NCAP) == LZ_OK,
            "5: a fresh pool for the replay");

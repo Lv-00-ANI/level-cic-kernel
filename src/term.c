@@ -5,7 +5,7 @@
  */
 #include "term.h"
 
-/* R482：前置声明（定义在文件尾）。 */
+/* 前置声明（定义在文件尾）。 */
 #define LZ2_FREE_NONE ((uint16_t)0xFFFFu)
 static uint16_t fm_min(uint16_t x, uint16_t y);
 static uint16_t fm_under_binder(uint16_t x);
@@ -199,7 +199,7 @@ lz2_err lz2_arena_init(lz2_arena *a, void *buf, size_t cap, lz2_term term_cap) {
      *   内核不自作主张。`LZ2_ARENA_MIN` 仍给出"项区 + 满表区"的**推荐值**。
      *
      * 超限方向一律 `LZ_E_ARENA_FULL`（明确错误码）。
-     * ⚠ 不给"0 容量的表区"兜底 —— 那会让第一次 `lz2_fill` 才失败，
+     *  不给"0 容量的表区"兜底 —— 那会让第一次 `lz2_fill` 才失败，
      *   错误位置离原因太远（P-51.4 的"名字与语义不符"同族）。 */
     if (cap <= need_terms + 64u) return LZ_E_ARENA_FULL;
     ents = (cap - need_terms - 64u) / sizeof(struct lz2_table_ent);
@@ -228,7 +228,7 @@ lz2_err lz2_arena_init(lz2_arena *a, void *buf, size_t cap, lz2_term term_cap) {
     }
     a->ntbl = 0u;
 
-    /* ★★ **R701（审核 #699 的 D-1）**：**只在全部校验通过之后**才发布 `magic`/`gen`。
+    /*  **R701（D-1）**：**只在全部校验通过之后**才发布 `magic`/`gen`。
      *
      * 旧写把它们放在函数开头（容量校验之**前**），于是：
      *
@@ -294,7 +294,7 @@ lz2_err lz2_fill(lz2_arena *a, lz2_table *t, uint32_t v) {
     if (a == NULL || t == NULL) return LZ_E_INTERNAL;
     /* `mark` 必须是"由本 arena 开出的表"。`SIZE_MAX` 是"从未 new 过"。
      *
-     * ★★ **R701\uff08\u5ba1\u6838 #699 \u7684 D-2\uff09\uff1a\u4ee5\u524d\u8fd9\u91cc\u5199\u7740\u201c\u8fd9\u662f**\u552f\u4e00**\u80fd\u9632'\u628a\u522b\u7684 arena \u7684\u8868\u62ff\u8fc7\u6765\u586b'\u7684\u68c0\u67e5\u201d\u3002
+     *  **R701\uff08\u5ba1\u6838 #699 \u7684 D-2\uff09\uff1a\u4ee5\u524d\u8fd9\u91cc\u5199\u7740\u201c\u8fd9\u662f**\u552f\u4e00**\u80fd\u9632'\u628a\u522b\u7684 arena \u7684\u8868\u62ff\u8fc7\u6765\u586b'\u7684\u68c0\u67e5\u201d\u3002
      *   **\u90a3\u53e5\u8bdd\u662f\u5047\u7684**\uff08\u5ba1\u6838\u5b9e\u6d4b\uff09\uff1a`mark` \u662f**\u6e90 arena \u5efa\u8868\u65f6\u7684 `ntbl` \u5feb\u7167**\uff0c\u4e0e**\u76ee\u6807 arena**
      *   \u7684\u5f53\u524d `ntbl` \u76f8\u6bd4 \u2014\u2014 **\u4e24\u4e2a\u65b0 arena \u90fd\u7ed9 0**\uff0c\u6240\u4ee5\u5b83\u6839\u672c\u4e0d\u643a\u5e26 arena \u8eab\u4efd\u3002
      *   `[\u5b9e\u6d4b]` \u628a Y \u5efa\u7684\u8868\uff08`mark=0, head=1`\uff09\u586b\u8fdb X \u8fd4\u56de **`LZ_OK`**\uff0c\u4e14\u65b0\u8868\u5143\u7684 `next=1`
@@ -303,9 +303,9 @@ lz2_err lz2_fill(lz2_arena *a, lz2_table *t, uint32_t v) {
      *   \u5b83\u771f\u6b63\u80fd\u9632\u7684\u53ea\u6709\u4e00\u4ef6\uff1a**\u9648\u65e7\u8868**\uff08`mark > a->ntbl`\uff0c\u5373\u5efa\u8868\u4e4b\u540e\u76ee\u6807 arena \u88ab\u56de\u9000\u8fc7\uff09\uff0c
      *   \u4ee5\u53ca\u201c\u4ece\u6765\u6ca1\u65b0\u5efa\u8fc7\u201d\u7684 `SIZE_MAX`\u3002\u8de8 arena \u9632\u62a4**\u9700\u8981\u8eab\u4efd\u5b57\u6bb5**\u3002
      *   D-2 \u5df2\u767b\u8bb0\uff1b\u4fee\u6cd5\uff1a\u7ed9 `lz2_table` \u52a0 `owner` arena \u6307\u9488\u5e76\u5728\u6b64\u5148\u5224\uff0816 \u2192 24 \u5b57\u8282\uff09\u3002 */
-    /* R706：两道守卫分工明确 —— `owner` 管**身份**（这张表是哪个 arena 开的），`mark` 管**陈旧**（目标 arena
+    /* 两道守卫分工明确 —— `owner` 管**身份**（这张表是哪个 arena 开的），`mark` 管**陈旧**（目标 arena
      * 是否在建表之后回退过）。跨 arena 防护现在**真的存在**了，不再依赖 `mark` 的巧合。 */
-    if (t->owner != a) return LZ_E_BAD_REF;      /* R706: arena identity -- `mark` alone cannot tell */
+    if (t->owner != a) return LZ_E_BAD_REF;      /*  arena identity -- `mark` alone cannot tell */
     if (t->mark == (size_t)-1 || t->mark > (size_t)a->ntbl) return LZ_E_BAD_REF;
     if (a->ntbl >= a->tbl_cap) return LZ_E_ARENA_FULL;
 
@@ -319,7 +319,7 @@ lz2_err lz2_fill(lz2_arena *a, lz2_table *t, uint32_t v) {
 
 void lz2_table_discard(lz2_arena *a, lz2_table *t) {
     if (a == NULL || t == NULL) return;
-    /* ★★ **DISCARD-NO-ROLLBACK（2026-11, Round 93；对抗性审核 R78 的 D5）**
+    /*  **DISCARD-NO-ROLLBACK（2026-11, ；对抗性审核 R78 的 D5）**
      *
      * ## 缺陷（已实测，`work/probe_d5b.c`）
      *
@@ -333,7 +333,7 @@ void lz2_table_discard(lz2_arena *a, lz2_table *t) {
      *
      * `[实测]` `ctors[0]` 从 `1 (Sort1)` 变成 `3 (Sort0)`。
      *
-     * ## 为什么"复制表"救不了（Round 92 实测否掉了 Option B）
+     * ## 为什么"复制表"救不了（实测否掉了 Option B）
      *
      *   复制出来的表在**更高**的槽位，而回退是**全局**的
      *   ⇒ `discard` 连复制品一起回收 ⇒ 复制只让表区翻倍，**不修缺陷**。
@@ -348,7 +348,7 @@ void lz2_table_discard(lz2_arena *a, lz2_table *t) {
      *   对总量没有影响，而**静默改写已发布的类型**是不可接受的。
      *   ⇒ 用**空间**换**语义安全**，方向与这个仓一贯的取向一致。
      *
-     * ⚠ `discard` 的语义现在是"**只重置调用者手上的这个视图**"，
+     *  `discard` 的语义现在是"**只重置调用者手上的这个视图**"，
      *   不是"回收空间"。契约写在这里，`term.h` 的声明处也应同步。 */
     t->head = 0u;
     t->mark = (size_t)-1;
@@ -377,7 +377,7 @@ uint32_t lz2_table_len(const lz2_arena *a, lz2_table t) {
  *   得到一个**偏小**的 `len`，于是 `i >= len` 提前成立 ⇒ 返回 `BAD_REF`。
  *   结果**碰巧**是对的，但原因是错的：它把"链坏了"伪装成"下标越界"。
  *
- *   ⚠ 这与 X-19 是同一形态：**一个把错误说成正常值的返回**。
+ *    这与 X-19 是同一形态：**一个把错误说成正常值的返回**。
  *     坏链必须被**指名**，否则上层无法区分"你的下标错了"与
  *     "内核的 arena 坏了"—— 两者的处置完全不同。
  *
@@ -385,7 +385,7 @@ uint32_t lz2_table_len(const lz2_arena *a, lz2_table t) {
  *   成功：返回 `LZ_OK`，`*out` = 长度（`t.head == 0` ⇒ 0）
  *   失败：`LZ_E_BAD_REF`（坏链 / 环 / 坏表句柄）或 `LZ_E_INTERNAL`（坏指针）
  *
- * ⚠ 保留旧的无错误参数版本（`lz2_table_len`），因为**测试与判据**里有
+ *  保留旧的无错误参数版本（`lz2_table_len`），因为**测试与判据**里有
  *   大量"这张表应该是 n 个元素"的就地断言；那些地方用失败版本会让
  *   每个断言多三行。新代码应当优先用 `lz2_table_len_ex`。 */
 lz2_err lz2_table_len_ex(const lz2_arena *a, lz2_table t, uint32_t *out) {
@@ -447,7 +447,7 @@ lz2_err lz2_table_get(const lz2_arena *a, lz2_table t, uint32_t i,
      *   （那是**读者的**记忆化，不是表示层的义务）。
      *   改成数组存储（O(1) 读）要求表元可寻址，而它会让 `lz2_fill` 变
      *   O(n) 追加 —— 把 O(n) 从"读"挪到"写"**不是优化，是换位置**。 */
-    /* ★ **R742（审核 R741 的 #1）**：旧写这里先 `len = lz2_table_len(a, t);` 走一遍链，
+    /*  **R742（审核 R741 的 #1）**：旧写这里先 `len = lz2_table_len(a, t);` 走一遍链，
      * 紧接着的 `lz2_table_len_ex` **无条件覆盖** `len` ⇒ 第一遍是**纯浪费**（表链被走三遍：
      * 计数两次 + 定位一次）。删掉多余那一行，语义**逐位不变**（`_ex` 版是它的超集：
      * 坏链被指名 BAD_REF，而不是伪装成越界）。
@@ -476,20 +476,20 @@ lz2_err lz2_table_get(const lz2_arena *a, lz2_table t, uint32_t i,
     }
 
     /* 不可达（`len` 已数过、`i < len` 已判过）。
-     * ⚠ 方向必须是**失败** —— 一个"不该到这里"的出口不能返回成功的值（X-19）。 */
+     *  方向必须是**失败** —— 一个"不该到这里"的出口不能返回成功的值（X-19）。 */
     return LZ_E_BAD_REF;
 }
 
 /* ------------------------------------------------------------------ */
 /* 构造                                                               */
 /* ------------------------------------------------------------------ */
-/* R703: 本行曾被**矩阵锚点 `product_symbol_unlinked` 的应用/还原失败**泄漏成 "`lz2_sort` + 一个变异后缀"。
+/*  本行曾被**矩阵锚点 `product_symbol_unlinked` 的应用/还原失败**泄漏成 "`lz2_sort` + 一个变异后缀"。
  * **全仓 248 个调用点都叫 `lz2_sort`**，而带后缀的名字只出现在这一行
  * ⇒ 它是**单点产物**（非有意重命名），但它让**整棵树在链接期失败**。
  * 恢复该名字是**修复**（语义零变化），而不是替它们重做实验。
  * （注：本段故意**不写出**那个后缀本身 —— 否则残留门福会把**这条说明**当成残留。） */
 lz2_err lz2_sort(lz2_arena *a, lz2_level l, lz2_term *out) {
-    /* ★ **R622（审核 #619 的 D3）**：`out == NULL` 必须**在分配之前**拒绝。
+    /*  **R622（D3）**：`out == NULL` 必须**在分配之前**拒绝。
      * 旧写它们只有 `if (out) *out = a->nterms;` ⇒ **先分配、再无声丢弃、且返回 OK**（泄露一个节点）。
      * 同文件另 7 处对 `a==NULL || out==NULL` 返 `LZ_E_INTERNAL`（如 `lz2_letin`）⇒ 这里与它们对齐。 */
     if (out == NULL) return LZ_E_INTERNAL;
@@ -499,7 +499,7 @@ lz2_err lz2_sort(lz2_arena *a, lz2_level l, lz2_term *out) {
     if (e != LZ_OK) return e;
     n->tag = (uint8_t)LZ2_T_SORT;
     n->flags = 0u;
-    n->free_min = LZ2_FREE_NONE;    /* R482：无自由变量（精确） */
+    n->free_min = LZ2_FREE_NONE;    /* 无自由变量（精确） */
     n->a = (uint32_t)l;
     n->b = 0u;
     n->c = 0u;
@@ -508,7 +508,7 @@ lz2_err lz2_sort(lz2_arena *a, lz2_level l, lz2_term *out) {
 }
 
 lz2_err lz2_var(lz2_arena *a, uint32_t idx, lz2_term *out) {
-    /* ★ **R622（审核 #619 的 D3）**：`out == NULL` 必须**在分配之前**拒绝。
+    /*  **R622（D3）**：`out == NULL` 必须**在分配之前**拒绝。
      * 旧写它们只有 `if (out) *out = a->nterms;` ⇒ **先分配、再无声丢弃、且返回 OK**（泄露一个节点）。
      * 同文件另 7 处对 `a==NULL || out==NULL` 返 `LZ_E_INTERNAL`（如 `lz2_letin`）⇒ 这里与它们对齐。 */
     if (out == NULL) return LZ_E_INTERNAL;
@@ -518,7 +518,7 @@ lz2_err lz2_var(lz2_arena *a, uint32_t idx, lz2_term *out) {
     if (e != LZ_OK) return e;
     n->tag = (uint8_t)LZ2_T_VAR;
     n->flags = 0u;
-    /* R482：本节点的唯一自由变量就是 `idx`（超出可表示范围则未知） */
+    /* 本节点的唯一自由变量就是 `idx`（超出可表示范围则未知） */
     n->free_min = (idx < (uint32_t)0xFFFEu) ? (uint16_t)idx : 0u;
     n->a = idx;
     n->b = 0u;
@@ -528,7 +528,7 @@ lz2_err lz2_var(lz2_arena *a, uint32_t idx, lz2_term *out) {
 }
 
 lz2_err lz2_const(lz2_arena *a, uint32_t obj, lz2_term *out) {
-    /* ★ **R622（审核 #619 的 D3）**：`out == NULL` 必须**在分配之前**拒绝。
+    /*  **R622（D3）**：`out == NULL` 必须**在分配之前**拒绝。
      * 旧写它们只有 `if (out) *out = a->nterms;` ⇒ **先分配、再无声丢弃、且返回 OK**（泄露一个节点）。
      * 同文件另 7 处对 `a==NULL || out==NULL` 返 `LZ_E_INTERNAL`（如 `lz2_letin`）⇒ 这里与它们对齐。 */
     if (out == NULL) return LZ_E_INTERNAL;
@@ -538,7 +538,7 @@ lz2_err lz2_const(lz2_arena *a, uint32_t obj, lz2_term *out) {
     if (e != LZ_OK) return e;
     n->tag = (uint8_t)LZ2_T_CONST;
     n->flags = 0u;
-    n->free_min = LZ2_FREE_NONE;    /* R482：常量引用，不含自由变量 */
+    n->free_min = LZ2_FREE_NONE;    /* 常量引用，不含自由变量 */
     n->a = obj;
     n->b = 0u;
     n->c = 0u;
@@ -548,11 +548,11 @@ lz2_err lz2_const(lz2_arena *a, uint32_t obj, lz2_term *out) {
 
 lz2_err lz2_pi(lz2_arena *a, lz2_term dom, lz2_term cod, uint32_t name,
                lz2_term *out) {
-    /* R631 (审核 #625 的 P2)：`a == NULL` 与 `out == NULL` 同一个答案 ——
+    /* `a == NULL` 与 `out == NULL` 同一个答案 ——
      * 否则本函数因先跑 `valid_term(a, …)` 而返 `BAD_REF`，与 `sort/var/const` 的 `INTERNAL` 不一致。 */
     if (a == NULL) return LZ_E_INTERNAL;
 
-    /* ★ **R622（审核 #619 的 D3）**：`out == NULL` 必须**在分配之前**拒绝。
+    /*  **R622（D3）**：`out == NULL` 必须**在分配之前**拒绝。
      * 旧写它们只有 `if (out) *out = a->nterms;` ⇒ **先分配、再无声丢弃、且返回 OK**（泄露一个节点）。
      * 同文件另 7 处对 `a==NULL || out==NULL` 返 `LZ_E_INTERNAL`（如 `lz2_letin`）⇒ 这里与它们对齐。 */
     if (out == NULL) return LZ_E_INTERNAL;
@@ -565,13 +565,13 @@ lz2_err lz2_pi(lz2_arena *a, lz2_term dom, lz2_term cod, uint32_t name,
     n->tag = (uint8_t)LZ2_T_PI;
     n->flags = 0u;
     {
-        /* R482：域的索引不变；**体的自由索引 +1**（多一层 binder） */
+        /* 域的索引不变；**体的自由索引 +1**（多一层 binder） */
         const struct lz2_tnode *nd = lz2_get(a, dom);
         const struct lz2_tnode *nb = lz2_get(a, cod);
 
         n->free_min = fm_min(nd != NULL ? nd->free_min : 0u,
                              fm_under_binder(nb != NULL ? nb->free_min : 0u));
-    }   /* R482：未知 ⇒ 保守（用处必须退回遍历） */
+    }   /* 未知 ⇒ 保守（用处必须退回遍历） */
     n->a = dom;
     n->b = cod;
     n->c = name;
@@ -581,11 +581,11 @@ lz2_err lz2_pi(lz2_arena *a, lz2_term dom, lz2_term cod, uint32_t name,
 
 lz2_err lz2_lam(lz2_arena *a, lz2_term dom, lz2_term bod, uint32_t name,
                 lz2_term *out) {
-    /* R631 (审核 #625 的 P2)：`a == NULL` 与 `out == NULL` 同一个答案 ——
+    /* `a == NULL` 与 `out == NULL` 同一个答案 ——
      * 否则本函数因先跑 `valid_term(a, …)` 而返 `BAD_REF`，与 `sort/var/const` 的 `INTERNAL` 不一致。 */
     if (a == NULL) return LZ_E_INTERNAL;
 
-    /* ★ **R622（审核 #619 的 D3）**：`out == NULL` 必须**在分配之前**拒绝。
+    /*  **R622（D3）**：`out == NULL` 必须**在分配之前**拒绝。
      * 旧写它们只有 `if (out) *out = a->nterms;` ⇒ **先分配、再无声丢弃、且返回 OK**（泄露一个节点）。
      * 同文件另 7 处对 `a==NULL || out==NULL` 返 `LZ_E_INTERNAL`（如 `lz2_letin`）⇒ 这里与它们对齐。 */
     if (out == NULL) return LZ_E_INTERNAL;
@@ -598,13 +598,13 @@ lz2_err lz2_lam(lz2_arena *a, lz2_term dom, lz2_term bod, uint32_t name,
     n->tag = (uint8_t)LZ2_T_LAM;
     n->flags = 0u;
     {
-        /* R482：域的索引不变；**体的自由索引 +1**（多一层 binder） */
+        /* 域的索引不变；**体的自由索引 +1**（多一层 binder） */
         const struct lz2_tnode *nd = lz2_get(a, dom);
         const struct lz2_tnode *nb = lz2_get(a, bod);
 
         n->free_min = fm_min(nd != NULL ? nd->free_min : 0u,
                              fm_under_binder(nb != NULL ? nb->free_min : 0u));
-    }   /* R482：未知 ⇒ 保守（用处必须退回遍历） */
+    }   /* 未知 ⇒ 保守（用处必须退回遍历） */
     n->a = dom;
     n->b = bod;
     n->c = name;
@@ -613,11 +613,11 @@ lz2_err lz2_lam(lz2_arena *a, lz2_term dom, lz2_term bod, uint32_t name,
 }
 
 lz2_err lz2_app(lz2_arena *a, lz2_term fn, lz2_term arg, lz2_term *out) {
-    /* R631 (审核 #625 的 P2)：`a == NULL` 与 `out == NULL` 同一个答案 ——
+    /* `a == NULL` 与 `out == NULL` 同一个答案 ——
      * 否则本函数因先跑 `valid_term(a, …)` 而返 `BAD_REF`，与 `sort/var/const` 的 `INTERNAL` 不一致。 */
     if (a == NULL) return LZ_E_INTERNAL;
 
-    /* ★ **R622（审核 #619 的 D3）**：`out == NULL` 必须**在分配之前**拒绝。
+    /*  **R622（D3）**：`out == NULL` 必须**在分配之前**拒绝。
      * 旧写它们只有 `if (out) *out = a->nterms;` ⇒ **先分配、再无声丢弃、且返回 OK**（泄露一个节点）。
      * 同文件另 7 处对 `a==NULL || out==NULL` 返 `LZ_E_INTERNAL`（如 `lz2_letin`）⇒ 这里与它们对齐。 */
     if (out == NULL) return LZ_E_INTERNAL;
@@ -630,7 +630,7 @@ lz2_err lz2_app(lz2_arena *a, lz2_term fn, lz2_term arg, lz2_term *out) {
     n->tag = (uint8_t)LZ2_T_APP;
     n->flags = 0u;
     {
-        /* R482：App 的自由变量 = 两侧的并集 ⇒ 最小值取 min（任一未知则未知） */
+        /* App 的自由变量 = 两侧的并集 ⇒ 最小值取 min（任一未知则未知） */
         const struct lz2_tnode *nf = lz2_get(a, fn);
         const struct lz2_tnode *na = lz2_get(a, arg);
 
@@ -662,7 +662,7 @@ lz2_err lz2_app(lz2_arena *a, lz2_term fn, lz2_term arg, lz2_term *out) {
 
 /* 表里**每一个**元素都必须 `< 本节点句柄`（K-2.6 的无环前提）。
  * 空表（`head == 0`）恒通过。 */
-/* ★ **BACKFILL（2026-11, Round 71）**：`allow_self` 放开"表元 == self"。
+/*  **BACKFILL（2026-11, ）**：`allow_self` 放开"表元 == self"。
  *
  * 只供 `lz2_ind_set_tables`（回填）与 `lz2_ind_wellformed`
  * 用（后者要能接受已回填的 Ind，否则
@@ -695,7 +695,7 @@ static lz2_err table_pre_ok(const lz2_arena *a, lz2_table t, lz2_term self) {
     return table_pre_ok_ex(a, t, self, 0);
 }
 
-/* ★★ **TABLE-OK-ANY（2026-11, Round 110）**：只查"表元有效"，**不查次序**。
+/*  **TABLE-OK-ANY（2026-11, ）**：只查"表元有效"，**不查次序**。
  *
  * ## 为什么 `ctors` 需要它
  *
@@ -709,13 +709,11 @@ static lz2_err table_pre_ok(const lz2_arena *a, lz2_table t, lz2_term self) {
  * ```text
  * 无环性不再由本函数保证。兵底变成：
  *   ① `Ind` 是根（三张表从它出发）
- *   ② `lz2_struct_eq` / `_slow` 的步数预算（R81 / R101）
- *   ③ `rw_ind` 的自环检查（R82）
- *   ④ `[R109 实测]` `conv` 对 "指向后分配项" 的形态**终止且结果正确**
+ *   ② `lz2_struct_eq` / `_slow` 的步数预算*   ③ `rw_ind` 的自环检查*   ④ `` `conv` 对 "指向后分配项" 的形态**终止且结果正确**
  * ⇒ 已知遍历器全部有底。
  * ```
  *
- * ⚠ 只对 **`ctors`** 放开；`params` / `indices` 仍走 `table_pre_ok`（严格）。
+ *  只对 **`ctors`** 放开；`params` / `indices` 仍走 `table_pre_ok`（严格）。
  *   理由：循环参数/索引类型在 `params`/`indices` 里出现自己是病态。 */
 static lz2_err table_ok_any(const lz2_arena *a, lz2_table t) {
     uint32_t cur = t.head;
@@ -741,7 +739,7 @@ static lz2_err mk_hdr(lz2_arena *a, lz2_tag tag, uint32_t fa, uint32_t fb,
     if (e != LZ_OK) return e;
     n->tag = (uint8_t)tag;
     n->flags = (uint8_t)LZ2_F_HDR;
-    n->free_min = 0u;   /* R482：未知 ⇒ 保守（用处必须退回遍历） */
+    n->free_min = 0u;   /* 未知 ⇒ 保守（用处必须退回遍历） */
     n->a = fa;
     n->b = fb;
     n->c = fc;
@@ -761,14 +759,14 @@ lz2_err lz2_ind(lz2_arena *a, lz2_table params, lz2_table indices,
     /* **不变量 ①**：`ctors` 不得为空。
      * 空归纳类型由 `∀(A:Type).A` 表达，不需要 `Ind`（CIC 的惯例）。
      * ⇒ 这是**构造时**的义务：进去就是非法项，不该等到 infer。
-     * ⚠ 用`_ex` 版本：坏链必须报 BAD_REF，而不是被数成 0 后
+     *  用`_ex` 版本：坏链必须报 BAD_REF，而不是被数成 0 后
      *   **碰巧**落到"ctors 为空"那条分支上（错误码一样，原因不同）。 */
     e = lz2_table_len_ex(a, ctors, &n_ctors);
     if (e != LZ_OK) return e;
     if (n_ctors == 0u) return LZ_E_BAD_REF;
 
     /* **不变量 ②**：三个表的元素都必须先于本节点。
-     * ⚠ 这里**先**检查、**后**分配节点：若先分配再检查，失败时 arena 里会
+     *  这里**先**检查、**后**分配节点：若先分配再检查，失败时 arena 里会
      *   留下一个**孤儿表头**（arena 不回收）—— 它不破坏正确性，但会让
      *   "nterms 与构造成功的次数"不一致，测试里难以断言。
      *   检查用 `a->nterms + 1u`（本节点将得到的句柄）。 */
@@ -793,7 +791,7 @@ lz2_err lz2_construct(lz2_arena *a, lz2_term ind, uint32_t idx,
     e = table_pre_ok(a, args, a->nterms + 1u);
     if (e != LZ_OK) return e;
 
-    /* ⚠ `idx` 的合法性（`idx < ctors 长度`）**不在这里判**：
+    /*  `idx` 的合法性（`idx < ctors 长度`）**不在这里判**：
      *   `ind` 可以是 `Const`（对象层引用），内核在这一层查不到构造子表。
      *   强行判会逼着调用者先解析对象层 —— 那是 infer 的事（阶段 E）。
      *   ⇒ 构造器**存**下标，**infer** 才拒绝越界。 */
@@ -826,7 +824,7 @@ lz2_err lz2_fix(lz2_arena *a, lz2_table refs, lz2_term *out) {
      * 多了 = 调用者把别的东西塞进来了；少了 = 不是 `Fix`。
      * ⇒ 两者都拒绝，**不截断、不补默认**（补默认会让 `wf` 变成"空的证明"，
      *   那正是 P-51.4 禁止的静默降级）。
-     * ⚠ 用 `_ex` 版本：坏链必须报 BAD_REF，而不是"数出 4 个 ⇒ 长度不对"。 */
+     *  用 `_ex` 版本：坏链必须报 BAD_REF，而不是"数出 4 个 ⇒ 长度不对"。 */
     {
         uint32_t n = 0u;
         e = lz2_table_len_ex(a, refs, &n);
@@ -857,7 +855,7 @@ lz2_err lz2_fix(lz2_arena *a, lz2_table refs, lz2_term *out) {
      *   但那两条 `!= LZ_OK` 仍然**照写**：让 `refs` 的前提只依赖**上次**
      *   校验，等于让 S4 的正确性靠一个"离得很远的"不变量维持。
      *
-     * ⚠ 判的是**哨兵**（`LZ2_TERM_NONE`），不是"是否合法句柄"：
+     *  判的是**哨兵**（`LZ2_TERM_NONE`），不是"是否合法句柄"：
      *   `0` 是"未填"的**唯一**标记（`term.h:107`）；任何非 0 值都是"真实项"
      *   的**声明**，它的类型对不对由 `infer` 查（阶段 C）。S4 只拒绝
      *   **形状**上的自相矛盾，不假装知道更多。 */
@@ -905,7 +903,7 @@ lz2_err lz2_letin(lz2_arena *a, lz2_term ty, lz2_term val, lz2_term bod,
      * ⇒ "表头"这个标志的真实含义是"我有表" ⇒ 它同时是
      *   `lz2_arena_invariant` 的"要不要走表检查"的开关。 */
     n->flags = (uint8_t)LZ2_F_NONE;
-    n->free_min = 0u;   /* R482：未知 ⇒ 保守（用处必须退回遍历） */
+    n->free_min = 0u;   /* 未知 ⇒ 保守（用处必须退回遍历） */
     n->a = ty;
     n->b = val;
     n->c = bod;
@@ -1134,18 +1132,18 @@ lz2_err lz2_try_binding_name(const lz2_arena *a, lz2_term t, uint32_t *out) {
  * ## 失败时 `*out` 写什么
  *
  *   表：**空表**（`mark = SIZE_MAX`、`head = 0`）。
- *     ⚠ `mark = SIZE_MAX` 是**故意的** —— 用一个"未初始化"的表去 `lz2_fill`
+ *      `mark = SIZE_MAX` 是**故意的** —— 用一个"未初始化"的表去 `lz2_fill`
  *       会返回 `LZ_E_BAD_REF`，而不是静默写进 arena 的某个位置。
  *       写 `{0,0}` 会让它**恰好**是一个合法的空表（`mark = 0`）⇒ 危险。
  *   标量：`LZ2_TERM_NONE` / `0u`（与 X-19 的契约一致）。 */
 
 /* 从已取到的节点构造一个**只读**的表视图（不分配任何东西）。
  *
- * ⚠ `mark` 取 `a->ntbl`：那是"这张表已经被开出来"的最紧的证据。
+ *  `mark` 取 `a->ntbl`：那是"这张表已经被开出来"的最紧的证据。
  *   它不是为了 `lz2_fill`（读者不该往别人的表里填），而是为了让
  *   `lz2_fill` 的 `mark` 检查对"偷来的表"也成立（纵深防御）。
  *
- * ## ★ 这是**公开**的（CIC-A4：P-47.1 收敛，取代两处私有副本）
+ * ##  这是**公开**的（CIC-A4：P-47.1 收敛，取代两处私有副本）
  *
  * 修前它是 `static`，于是**两个内部读者各写了一份 4 行副本**：
  *   · `rewrite.c` 的 `case_branches_view`（重建 `Case` 时把 `branches` 表头贴回）
@@ -1158,7 +1156,7 @@ lz2_err lz2_try_binding_name(const lz2_arena *a, lz2_term t, uint32_t *out) {
  *   —— 而那是**静默**的（`{0,0}` 恰好是一个合法的空表，见下方访问器的注释）。
  *   ⇒ "同一契约只有一个写法"（P-47.1）。
  *
- * ⚠ **不分配、不校验**：调用者必须先从节点里取到 `head`。
+ *  **不分配、不校验**：调用者必须先从节点里取到 `head`。
  *   校验表本身（坏链 / 越界）是 `lz2_table_len_ex` / `lz2_table_get` 的事。 */
 lz2_table lz2_table_view(const lz2_arena *a, uint32_t head) {
     lz2_table t;
@@ -1231,7 +1229,7 @@ lz2_err lz2_ind_wellformed(const lz2_arena *a, lz2_term t) {
     if (e != LZ_OK) return e;
 
     /* **不变量 ①**：`ctors` 非空。
-     * ⚠ 访问器**不**替调用者判这条（它只回答"是什么"），但**这个函数**判 ——
+     *  访问器**不**替调用者判这条（它只回答"是什么"），但**这个函数**判 ——
      *   它就是"合法性"的入口。 */
     if (n->c == 0u) return LZ_E_BAD_REF;
 
@@ -1241,19 +1239,19 @@ lz2_err lz2_ind_wellformed(const lz2_arena *a, lz2_term t) {
     heads[2] = n->c;
     for (i = 0u; i < 3u; i += 1u) {
         lz2_table tb = lz2_table_view(a, heads[i]);
-        /* ⛔ **回到 strict**（Round 78）：自引用已停用 ⇒ 本处与
+        /* ⛔ **回到 strict**（）：自引用已停用 ⇒ 本处与
          * `lz2_arena_invariant`（term.c:1823）保持**同一条规则**（严格先于）。
          * 审核 D3 指出它们曾不一致 ⇒ 自检矛盾。 */
-        /* ★ REOPEN-101：逐表标志 —— `heads[2]` 是 `ctors`，只有它放行自引用。
-         * ⚠ 不能给整个循环一个标志（那会让 params/indices 也放行）。 */
-        /* ★ **RELAX-110**：`heads[2]` 是 `ctors` ⇒ **不查次序**（与 `set_tables` 同一规则）。 */
+        /*  REOPEN-101：逐表标志 —— `heads[2]` 是 `ctors`，只有它放行自引用。
+         *  不能给整个循环一个标志（那会让 params/indices 也放行）。 */
+        /*  **RELAX-110**：`heads[2]` 是 `ctors` ⇒ **不查次序**（与 `set_tables` 同一规则）。 */
         e = (i == 2u) ? table_ok_any(a, tb) : table_pre_ok(a, tb, t);
         if (e != LZ_OK) return e;
     }
     return LZ_OK;
 }
 
-/* ★★ **BACKFILL ①**：先分配一个**表全空**的 `Ind`，拿到句柄 `h`。
+/*  **BACKFILL ①**：先分配一个**表全空**的 `Ind`，拿到句柄 `h`。
  *
  * 此时它**不** wellformed（`ctors` 空 ⇒ 不变量 ① 不满足）
  * ⇒ 判定层会拒绝它 ⇒ **半成品不会被当真**。 */
@@ -1263,7 +1261,7 @@ lz2_err lz2_ind_begin(lz2_arena *a, lz2_term *out) {
     return mk_hdr(a, LZ2_T_IND, 0u, 0u, 0u, out);
 }
 
-/* ★★ **BACKFILL ②**：填三张表，允许表元 `== ind`。
+/*  **BACKFILL ②**：填三张表，允许表元 `== ind`。
  *
  * 前置：三张表**都还是空**（否则 `BAD_REF` ⇒ 不可改）。 */
 lz2_err lz2_ind_set_tables(lz2_arena *a, lz2_term ind, lz2_table params,
@@ -1278,7 +1276,7 @@ lz2_err lz2_ind_set_tables(lz2_arena *a, lz2_term ind, lz2_table params,
     n = (struct lz2_tnode *)cn;          /* arena 可写；与 lz2_ind 同一手法 */
     /* **不可重复设**（三张表必须全空） */
     if (n->a != 0u || n->b != 0u || n->c != 0u) return LZ_E_BAD_REF;
-    /* ★ **BACKFILL-CTORS-NONEMPTY（2026-11, Round 88；对抗性审核 R78 的 D4）**
+    /*  **BACKFILL-CTORS-NONEMPTY（2026-11, ；对抗性审核 R78 的 D4）**
      *
      * `[实测]` 修前：`set_tables(empty, empty, empty)` 返回 **OK**，而且
      * 因为"三张表全空"这个判据仍然成立 ⇒ **可以反复调**、之后还能再填别的
@@ -1289,7 +1287,7 @@ lz2_err lz2_ind_set_tables(lz2_arena *a, lz2_term ind, lz2_table params,
      *
      * ⇒ 在这里拒绝空 `ctors`，一并把"僵尸半成品"这条路堵掉。 */
     if (ctors.head == 0u) return LZ_E_BAD_REF;
-    /* ⛔ **SELF-REF DISABLED（2026-11, Round 78 对抗性审核）**
+    /* ⛔ **SELF-REF DISABLED（2026-11, 对抗性审核）**
      *
      * `allow_self = 1` 已**停用** —— 审核实测发现，自引用的 `Ind` 会让
      * **三个没有环防护的遍历器直接崩或挂死**：
@@ -1303,12 +1301,12 @@ lz2_err lz2_ind_set_tables(lz2_arena *a, lz2_term ind, lz2_table params,
      * ⇒ 在那三个遍历器装上 visited/步数预算**之前**，不得允许自引用。
      * ⇒ 本路径恢复到 `table_pre_ok`（`allow_self = 0`）。
      *
-     * ⚠ 同时修掉两条审核发现：
+     *  同时修掉两条审核发现：
      *   D3  `lz2_arena_invariant`（term.c:1823）仍用 `>= ` ⇒ 它会拒绝自引用
      *       ⇒ 与本处不一致（自检矛盾）；现在两边都不允许 ⇒ 一致。
      *   D6  `params` 里出现自己会被判 strictly-positive（params 从不被扫描）
      *       ⇒ 现在根本造不出来。 */
-    /* ★ **REOPEN-101**：**只有 `ctors` 允许 `== ind`**（自引用）。
+    /*  **REOPEN-101**：**只有 `ctors` 允许 `== ind`**（自引用）。
      *
      * 为什么不能全放（审核 D6）：
      *   `params` / `indices` 里出现自己是**循环参数类型**
@@ -1322,7 +1320,7 @@ lz2_err lz2_ind_set_tables(lz2_arena *a, lz2_term ind, lz2_table params,
     if (e != LZ_OK) return e;
     e = table_pre_ok(a, indices, ind);
     if (e != LZ_OK) return e;
-    /* ★ **RELAX-110**：`ctors` **不查次序** —— 递归构造子类型
+    /*  **RELAX-110**：`ctors` **不查次序** —— 递归构造子类型
      * 必然分配在 `ind` 之后（见 `table_ok_any` 的长注释）。 */
     e = table_ok_any(a, ctors);
     if (e != LZ_OK) return e;
@@ -1332,7 +1330,7 @@ lz2_err lz2_ind_set_tables(lz2_arena *a, lz2_term ind, lz2_table params,
     return LZ_OK;
 }
 
-/* D5 (R143): abandon a half-built `Ind` (see term.h).
+/* D5 : abandon a half-built `Ind` (see term.h).
  *
  * Retry/invariant rationale:
  *   · tables must be empty  => nobody has filled it yet   (else BUSY => BAD_REF)
@@ -1381,7 +1379,7 @@ lz2_err lz2_try_construct_idx(const lz2_arena *a, lz2_term t, uint32_t *out) {
     *out = 0u;
     e = node_of_tag(a, t, LZ2_T_CONSTRUCT, &n);
     if (e != LZ_OK) return e;
-    *out = n->b;      /* ⚠ 0 是**合法的**下标（第 0 个构造子）——
+    *out = n->b;      /*  0 是**合法的**下标（第 0 个构造子）——
                        *   `lz2_try_*` 的 `LZ_OK` 才是"取到了"的判据（X-19）。 */
     return LZ_OK;
 }
@@ -1449,10 +1447,10 @@ lz2_err lz2_try_fix_refs(const lz2_arena *a, lz2_term t, lz2_table *out) {
 
 /* `Fix` 的第 `k` 个字段（`LZ2_FIX_*`）。
  *
- * ⚠ 这里**再判一次长度**（虽然 `lz2_fix` 已经判过）：arena 是外部可构造的
+ *  这里**再判一次长度**（虽然 `lz2_fix` 已经判过）：arena 是外部可构造的
  *   （测试可以直接写节点），而"越界读一个不存在的字段"必须返回错误。
  *   R2：外部不可信输入不能崩 —— `lz2_table_get` 的越界检查就是这条的实现。 */
-/* ★★ **R744（审核 R743 的 #1）**：两张表的**逐元压栈**，**各走一遍链**。
+/*  **R744（审核 R743 的 #1）**：两张表的**逐元压栈**，**各走一遍链**。
  *
  * 旧写是 `for (k = 0; k < lx; k++) { lz2_table_get(a, tx, k, &vx); ... }`，
  * 而 `lz2_table_get` 本身是 **Θ(n)**（它要从链头走到第 k 个）⇒ 整体 **Θ(n²)**。
@@ -1589,7 +1587,7 @@ uint32_t lz2_get_app_args(const lz2_arena *a, lz2_term e,
             return LZ2_APP_ARGS_OVERFLOW;
         }
         /* 先放在栈式位置，稍后反转 */
-        /* R620 (audit #619 D1): a NULL `args` with cap>0 must be REFUSED, not dereferenced.
+        /*  a NULL `args` with cap>0 must be REFUSED, not dereferenced.
          * `overflow`, `fn` and `cap == 0` were already guarded; this was the one gap, and it was a crash. */
         if (args == NULL) {
             if (overflow != NULL) *overflow = 1;
@@ -1649,7 +1647,7 @@ uint32_t lz2_get_app_num_args(const lz2_arena *a, lz2_term e) {
  * 用显式栈，不递归。
  *
  * 名字字段 c 不参与比较（P-04：名字是描述，不是身份）。 */
-/* ★★ **R751（审核 R743 的 #1 / cic-algo 的推荐）**：把"比出没比出来"从
+/*  **R751（审核 R743 的 #1 / cic-algo 的推荐）**：把"比出没比出来"从
  * **尺寸代理量**换成**比较是否完成**。
  *
  * 旧写靠一个「可信区」常量（两侧节点数 ≤ 255）猜"这次比较能不能完成"。
@@ -1673,7 +1671,7 @@ static int struct_eq_core(const lz2_arena *a, lz2_term x, lz2_term y, int *undec
     lz2_term sy[LZ2_MAX_TERM_STR_CAP];
     const uint32_t cap = (uint32_t)LZ2_MAX_TERM_STR_CAP;
     uint32_t sp = 0u;
-    /* ★ **EQ-STEPS（2026-11, Round 81；对抗性审核 R78 的 D2 根因）**
+    /*  **EQ-STEPS（2026-11, ；对抗性审核 R78 的 D2 根因）**
      *
      * `[实测]` 修前：一个**自引用**的 `Ind` 会让本函数**死循环**。
      *   原因：`IND` 分支每轮**弹 1 对、压 1 对**（单元素自环）⇒ `sp` **不增长**
@@ -1686,7 +1684,7 @@ static int struct_eq_core(const lz2_arena *a, lz2_term x, lz2_term y, int *undec
      *   （见 `conv.h` 的 `[CV-RPI-SEM]`）。 */
     uint32_t steps = 0u;
 
-    /* ★★ **R707（审核 #699 的 C-1）**：**有效性必须先于 identity**。
+    /*  **R707（C-1）**：**有效性必须先于 identity**。
      *
      * 旧写把 `x == y` 放在最前面，于是：
      *
@@ -1710,7 +1708,7 @@ static int struct_eq_core(const lz2_arena *a, lz2_term x, lz2_term y, int *undec
         const struct lz2_tnode *ny;
         lz2_term cx, cy;
 
-        /* ★ EQ-STEPS：**独立于 `sp`** 的预算（见上面的长注释）。
+        /*  EQ-STEPS：**独立于 `sp`** 的预算（见上面的长注释）。
          * `cap * 8u` 而不是 `cap` —— 平衡比较本来就可能比 1:1 更深（例如
          * 表对表的展开），给 8 倍余量；而对**环**来说 8 倍也是有限的。 */
         steps += 1u;
@@ -1778,7 +1776,7 @@ static int struct_eq_core(const lz2_arena *a, lz2_term x, lz2_term y, int *undec
              *     两个子项同一个做法），而不是先比较长度再比较元素 ——
              *     后者要两次遍历，而本函数是"快版"（慢版见 `lz2_struct_eq_slow`）。
              *
-             * ⚠ **槽预算**：`Ind` 每层最多压 1(a)+1(b)+1(c)+3×表长。
+             *  **槽预算**：`Ind` 每层最多压 1(a)+1(b)+1(c)+3×表长。
              *   `cap = LZ2_MAX_TERM_STR_CAP`，`lz2_rem_short` 在不够时
              *   让**整次比较**返回 0（"不等"）—— 与修前方向相同，
              *   但**新的可达路径**是"表很长 / 嵌套很深"。
@@ -1823,7 +1821,7 @@ static int struct_eq_core(const lz2_arena *a, lz2_term x, lz2_term y, int *undec
                 break;
             }
             case LZ2_T_CASE: {
-                /* [R178] `Case`'s `a` and `b` are TERMS (motive, scrutinee),
+                /* `Case`'s `a` and `b` are TERMS (motive, scrutinee),
                  * NOT table heads -- only `c` is a table. The combined
                  * `IND`/`CASE` branch used to call `lz2_table_view` on them,
                  * so two structurally equal Case nodes compared UNEQUAL
@@ -1874,7 +1872,7 @@ static int struct_eq_core(const lz2_arena *a, lz2_term x, lz2_term y, int *undec
 
             case LZ2_T_FIX: {
                 /* a = refs（5 元表）、b == c == 0（`arena_invariant` 保证）。
-                 * ⚠ `b`/`c` 是**不变量**而不是"字段" ⇒ 它们不同说明树被写坏了，
+                 *  `b`/`c` 是**不变量**而不是"字段" ⇒ 它们不同说明树被写坏了，
                  *   不是"两个 Fix 不同"。⇒ 仍然返回 0（**相等**方向的错才是最坏的）。 */
                 lz2_table tx, ty;
                 uint32_t lx = 0u;
@@ -1906,7 +1904,7 @@ int lz2_struct_eq(const lz2_arena *a, lz2_term x, lz2_term y)
     return struct_eq_core(a, x, y, NULL);
 }
 
-/* ★ **R751**：`*decided = 0` 表示"本次**没比完**"（资源耗尽 / 无效输入）。
+/*  **R751**：`*decided = 0` 表示"本次**没比完**"（资源耗尽 / 无效输入）。
  * 返回 0 且 `*decided == 1` 才意味着"确实不等"。 */
 int lz2_struct_eq_decided(const lz2_arena *a, lz2_term x, lz2_term y, int *decided)
 {
@@ -1947,7 +1945,7 @@ int lz2_struct_eq_slow(const lz2_arena *a, lz2_term x, lz2_term y) {
      * 一个是读 `lz2_get(NULL,·)` 的结果）。对拍的前提是**语义完全相同**，
      * 所以这里补上，而不是让 `lz2_get` 去兜住它。 */
     if (a == NULL) return 0;
-    /* R707（C-1）：与快版**逐字对齐** —— 有效性先于 identity（两版曾对 NULL+相等句柄给相反答案）。 */
+    /* 与快版**逐字对齐** —— 有效性先于 identity（两版曾对 NULL+相等句柄给相反答案）。 */
     if (x == 0u || y == 0u || x > (lz2_term)a->nterms || y > (lz2_term)a->nterms) return 0;
     if (x == y) return 1;
     /* **CONST-01**：与快版（`lz2_struct_eq`，上面那一处）**逐字对齐**的入栈前
@@ -1961,7 +1959,7 @@ int lz2_struct_eq_slow(const lz2_arena *a, lz2_term x, lz2_term y) {
      *     **放在写点旁边**：将来若在这个 `while` 之前插入别的入栈，
      *     或把 `sp` 的初值改成非 0，这条边就不再是不可达的了。
      *   ⇒ 补成与快版逐字相同的形式，让两版的栈协议**结构上**同源。 */
-    /* ★ **EQ-SLOW-STEPS**：独立于 `sp` 的步数预算（见下面 `while` 里的注释）。
+    /*  **EQ-SLOW-STEPS**：独立于 `sp` 的步数预算（见下面 `while` 里的注释）。
      * C11 允许在语句之间声明 ⇒ 放在这里，避免动函数头的那个长声明块。 */
     uint32_t steps = 0u;
     if (lz2_rem_short(sp, 1u, cap)) return 0;
@@ -1974,9 +1972,9 @@ int lz2_struct_eq_slow(const lz2_arena *a, lz2_term x, lz2_term y) {
         const struct lz2_tnode *ny;
         lz2_term cx, cy;
 
-        /* ★ **EQ-SLOW-STEPS（2026-11, Round 101；D2 的**另一半**根因）**
+        /*  **EQ-SLOW-STEPS（2026-11, ；D2 的**另一半**根因）**
          *
-         * `[实测]` Round 81 只给 `lz2_struct_eq`（快版）加了步数预算，
+         * `[实测]` 只给 `lz2_struct_eq`（快版）加了步数预算，
          *   **本函数（慢版）没碰** ⇒ `work/audit-b78/p4a_eq.c` 在自引用
          *   `Ind` 上**仍然超时**（20 秒未返回）。
          *
@@ -2021,7 +2019,7 @@ int lz2_struct_eq_slow(const lz2_arena *a, lz2_term x, lz2_term y) {
                 break;
             /* 4 个带表的新构造子（CIC-B11）。
              *
-             * ⚠ **必须与快版逐例同答案**（CONST-01 的判据）。两版的写法
+             *  **必须与快版逐例同答案**（CONST-01 的判据）。两版的写法
              *   **有意不同**（这是 D-6 对拍的目的）：快版在本分支里用
              *   `lz2_table_get` + 压栈，慢版在这里用"逐个元素、各自判"
              *   的直白写法 —— 若两者给出不同答案，说明其中一版有 bug。
@@ -2060,7 +2058,7 @@ int lz2_struct_eq_slow(const lz2_arena *a, lz2_term x, lz2_term y) {
                 break;
             }
             case LZ2_T_CASE: {
-                /* [R178] same fix as the fast version: `a`/`b` are terms. */
+                /* same fix as the fast version: `a`/`b` are terms. */
                 lz2_table tx;
                 lz2_table ty;
                 uint32_t tx_len = 0u;
@@ -2146,7 +2144,7 @@ int lz2_struct_eq_slow(const lz2_arena *a, lz2_term x, lz2_term y) {
 }
 #endif /* LZ2_TEST_BUILD */
 
-/* R199: see term.h. Iterative, no C recursion; `limit` bounds BOTH the node count
+/*  see term.h. Iterative, no C recursion; `limit` bounds BOTH the node count
  * and the explicit stack, so a mis-shaped or huge term degrades to "untrusted". */
 #define LZ2_STRUCT_SIZE_MAX 1024u
 
@@ -2186,7 +2184,7 @@ static int ss_push_children(const struct lz2_tnode *e, lz2_term *st, uint32_t *s
         case LZ2_TAG_COUNT:
             return 0;
     }
-    /* R425：分派对象是 `uint8_t` ⇒ 编译器不认为穷尽；哨兵保证新 tag 编译失败，本兵底保证字节不落出。 */
+    /* 分派对象是 `uint8_t` ⇒ 编译器不认为穷尽；哨兵保证新 tag 编译失败，本兵底保证字节不落出。 */
     return 0;
 }
 
@@ -2220,7 +2218,7 @@ int lz2_struct_size_bounded(const lz2_arena *a, lz2_term t, uint32_t limit,
     if (out_n == NULL) return 0;
     *out_n = 0u;
     if (a == NULL || t == LZ2_TERM_NONE) return 0;
-    /* ★★ **R708（审核 #699 的 C-2）**：`limit` 是**尺寸上界**，不是**栈容量**。
+    /*  **R708（C-2）**：`limit` 是**尺寸上界**，不是**栈容量**。
      *
      * 旧写 `if (limit == 0u || limit > LZ2_STRUCT_SIZE_MAX) return 0;`。`[实测]` 于是问"这个 **3 节点**的项
      * 是否 ≤ 5000？"得到 **0** —— 一个**未文档化的前置条件**：`limit > 1024` 时函数对**任何**项都报"不能测"。
@@ -2275,7 +2273,7 @@ lz2_err lz2_arena_invariant(const lz2_arena *a) {
     for (i = 1u; i <= (lz2_term)a->ntbl; i += 1u) {
         uint32_t nx = a->tbl[i - 1u].next;
         /* `next` 必须是**已存在**的表元（0 = 链尾）。
-         * ⚠ 这里**不**要求 `next < i`：链是头插的，`head` 是**最后**分配的元素，
+         *  这里**不**要求 `next < i`：链是头插的，`head` 是**最后**分配的元素，
          *   所以从 head 出发 `next` 指向的是**更早**的表元 —— 方向恰好相反。
          *   真正的无环判据是"沿链走不超过 ntbl 步"，见下面的节点检查。 */
         if (nx != 0u && nx > (uint32_t)a->ntbl) return LZ_E_INTERNAL;
@@ -2340,7 +2338,7 @@ lz2_err lz2_arena_invariant(const lz2_arena *a) {
                         case LZ2_T_CONSTRUCT: mask = 0x4u; break;  /* c     */
                         case LZ2_T_CASE:      mask = 0x4u; break;  /* c     */
                         case LZ2_T_FIX:       mask = 0x1u; break;  /* a     */
-                        /* ★ **R427（W5）**：本 switch 只能被上面那四个 tag 命中（外层已筛过）
+                        /*  **R427（W5）**：本 switch 只能被上面那四个 tag 命中（外层已筛过）
                          * ⇒ `case LZ2_TAG_COUNT:` 的含义是"**不可能发生**"。把它写成显式分支 + 哨兵，
                          * 新 tag 就强制重新判定"它在这里是不是也不可能发生"。 */
                         case LZ2_T_SORT:
@@ -2368,15 +2366,15 @@ lz2_err lz2_arena_invariant(const lz2_arena *a) {
                             if (cur > (uint32_t)a->ntbl) return LZ_E_INTERNAL;
                             /* **核心判据**：元素严格先于本节点（禁前向引用）。
                              *
-                             * ★ **REOPEN-101**：`Ind` 的 **`c`（ctors）** 对象自己时放行
+                             *  **REOPEN-101**：`Ind` 的 **`c`（ctors）** 对象自己时放行
                              *   （与 `lz2_ind_wellformed` / `set_tables` 同一条规则）。
-                             *   ⚠ 这一处最易被漏：它是**自检**、不参与判定，
+                             *    这一处最易被漏：它是**自检**、不参与判定，
                              *     但漏了就会出现 "wellformed OK / invariant INTERNAL"。
-                             *   ⚠*** 前向引用（`> i`）**永远**拒绝。 */
+                             *   *** 前向引用（`> i`）**永远**拒绝。 */
                             if ((n->tag == (uint8_t)LZ2_T_IND) && (k == 2u)) {
-                                /* ★ **RELAX-110**：`ctors` **不查次序**，
+                                /*  **RELAX-110**：`ctors` **不查次序**，
                                  * 只要它是有效的项句柄。
-                                 * ⚠ 与 `set_tables` / `wellformed` **同一条规则**。 */
+                                 *  与 `set_tables` / `wellformed` **同一条规则**。 */
                                 uint32_t cv = a->tbl[cur - 1u].v;
                                 if (cv == (uint32_t)LZ2_TERM_NONE ||
                                     cv > (uint32_t)a->nterms) {
@@ -2408,7 +2406,7 @@ lz2_err lz2_arena_invariant(const lz2_arena *a) {
     return LZ_OK;
 }
 
-/* ★ R482：`free_min` 的两个小工具（前置声明在文件头）。 */
+/*  `free_min` 的两个小工具（前置声明在文件头）。 */
 
 static uint16_t fm_min(uint16_t x, uint16_t y)
 {
@@ -2416,7 +2414,7 @@ static uint16_t fm_min(uint16_t x, uint16_t y)
     return (x < y) ? x : y;
 }
 
-/* ★★ **R491（审核 #490 证伪）**：下降进 Pi/Lam 的体时，子索引应 **减 1**。
+/*  **R491（证伪）**：下降进 Pi/Lam 的体时，子索引应 **减 1**。
  *
  * 符号原来写反了（+1）。为什么应该是减：体里的 `Var(i)`（相对于体自己的 binder）在
  * Pi 节点看来是 `Var(i-1)`（少了层数）。而 `lz2_mentions_var` 下降时用 `k+1`（目标索引上升）
@@ -2432,7 +2430,7 @@ static uint16_t fm_under_binder(uint16_t x)
     return (uint16_t)(x - 1u);
 }
 
-/* R564：只小不大。回退是一个**可选的清理**，不是一个语义操作；因此它不报错、
+/* 只小不大。回退是一个**可选的清理**，不是一个语义操作；因此它不报错、
  * 也不会把状态弄得比调用前更差。 */
 void lz2_arena_rewind(lz2_arena *a, lz2_term nterms, uint32_t ntbl) {
     if (a == NULL) return;

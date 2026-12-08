@@ -45,7 +45,7 @@
  * ============================================================================
  */
 #include "whnf.h"
-#include "conv.h"   /* ⑧ (R374): the D-1 criterion compares two terms with lz2_conv */
+#include "conv.h"   /* ⑧ : the D-1 criterion compares two terms with lz2_conv */
 
 #include <stdio.h>
 #include <string.h>
@@ -66,7 +66,7 @@
  *  10  c_bigchain 可展开，第 n 层是 Const(10-n)…… 见 c_const_chain
  *  20+ 其余可展开常量，体 = 一个固定项（由场景填充）
  *
- * ⚠ 每个场景**重新初始化 arena**（同一块 buf、同一 term_cap）
+ *  每个场景**重新初始化 arena**（同一块 buf、同一 term_cap）
  *   ⇒ 句柄逐个相同、arena 状态逐位相同 ⇒ 两次调用之间唯一的变量是面配置。
  *   构造是确定性的（无 hash/无时间）⇒ 该因果成立。
  */
@@ -120,7 +120,7 @@ static void v_mk_env(lz2_env *env) {
 
 #define VT_CAP   4096u
 #define VBUF_BYTES (sizeof(struct lz2_tnode) * VT_CAP + 256u)
-/* ⚠ **不能靠 `#pragma pack` 缩小 lz2_tnode**（那是内核的布局事实）。
+/*  **不能靠 `#pragma pack` 缩小 lz2_tnode**（那是内核的布局事实）。
  *   这里给一个与其它测试同量级的 buf。 */
 static unsigned char g_buf[4u << 20] __attribute__((aligned(8)));
 
@@ -206,7 +206,7 @@ static lz2_term scene_build(unsigned id, const char **desc, lz2_env *env) {
     go[1].has_body = 1; go[1].transparent = 1;  go[1].body = lamx;
     go[2].has_body = 1; go[2].transparent = 1;  go[2].body = pi1;
     /* 3 在下面填（递归，需要自身句柄） */
-    /* ⚠ **下标 == 常量号**。句柄 0 是 LZ2_TERM_NONE，不可用作常量号；
+    /*  **下标 == 常量号**。句柄 0 是 LZ2_TERM_NONE，不可用作常量号；
      *   所以"4 号常量"是 go[4]，不是 go[3]。
      *   （本文件第一版把 go[4] 当成"3 号"用 —— 于是 opaque 那几条
      *     打到了 4 号，而 c[3] 是**没有体**的 4 号 ⇒ δ 本就不该发生，
@@ -380,7 +380,7 @@ static lz2_term scene_build(unsigned id, const char **desc, lz2_env *env) {
 /* ------------------------------------------------------------------ */
 /* 三入口配置（VIS-02 步 B：原「面配置」的替换）                        */
 /* ------------------------------------------------------------------ */
-/* ⚠ **历史段（不要删）**
+/*  **历史段（不要删）**
  *
  * 本文件在 VIS-02 之前测的是 K-4.6 的「可见面」。当时的配置是：
  *
@@ -485,7 +485,7 @@ static int obs_same(const lz2_arena *a, const v_obs *x, const v_obs *y) {
     if (x->v.has_err != y->v.has_err) return 0;
     if (x->v.cut != y->v.cut) return 0;
     if (x->v.err != y->v.err) return 0;
-    /* ★ R707\uff08\u5ba1\u6838 #699 \u7684 C-1\uff09\uff1a`lz2_struct_eq` \u7684\u5951\u7ea6\u6539\u4e86 \u2014\u2014 **\u65e0\u6548\u53e5\u67c4\u4e0d\u518d\u76f8\u7b49**\uff08`NONE` \u81ea\u6bd4\u5f97 0\uff09\u3002
+    /*  R707\uff08\u5ba1\u6838 #699 \u7684 C-1\uff09\uff1a`lz2_struct_eq` \u7684\u5951\u7ea6\u6539\u4e86 \u2014\u2014 **\u65e0\u6548\u53e5\u67c4\u4e0d\u518d\u76f8\u7b49**\uff08`NONE` \u81ea\u6bd4\u5f97 0\uff09\u3002
      * \u672c\u5939\u5177\u8981\u7684\u662f"\u4e24\u8fb9\u90fd\u6ca1\u6709\u8f93\u51fa \u21d2 \u89c6\u4e3a\u76f8\u540c"\u8fd9\u4e2a**\u8c03\u7528\u65b9\u7ea6\u5b9a**\uff0c\u5b83\u5fc5\u987b\u5728**\u8fd9\u91cc**\u8868\u8fbe\uff0c
      * \u800c\u4e0d\u662f\u9760\u88ab\u8c03\u65b9\u628a `NONE` \u5f53\u6210\u5408\u6cd5\u9879\u3002 */
     if (x->out == LZ2_TERM_NONE || y->out == LZ2_TERM_NONE) {
@@ -600,7 +600,7 @@ int main(void) {
     }
 
     /* ================================================================ */
-    /* [2] ★ 主判据：同一项，三个入口两两比较                            */
+    /* [2]  主判据：同一项，三个入口两两比较                            */
     /* ================================================================ */
     printf("\n[2] ★ 主判据：typing vs conv vs nodelta\n");
     {
@@ -637,7 +637,7 @@ int main(void) {
             }
 
             /* ------------------------------------------------------------------
-             * [2c] ★ 引用完整性：**与 δ 无关**
+             * [2c]  引用完整性：**与 δ 无关**
              * ------------------------------------------------------------------
              * 应当分开的两件事：
              *   ① 引用完整性   **无条件**：看到一个 Const，它必须存在（K-2.6 / K-7.1b.2）
@@ -649,10 +649,10 @@ int main(void) {
              *       nodelta => YES（安静成功）
              *   3 个 MISSING 项（#12 / #50 / #51）把它照了出来。
              *
-             * ⇒ 判据（**收紧过，见下面的 ⚠**）：
+             * ⇒ 判据（**收紧过，见下面的 **）：
              *   对"引用不存在的常量"的拒绝，**不得**由 `allow_delta` 决定。
              *
-             * ⚠ **第一次写成"三个入口必须给出完全相同的错误"——那是错的**，
+             *  **第一次写成"三个入口必须给出完全相同的错误"——那是错的**，
              *   本条随即在 #53 变红，而 #53 的差异**不是缺陷**：
              *
              *       #53 = App(Const1, App(Const9, junk))
@@ -677,7 +677,7 @@ int main(void) {
              *        ⇒ 只要求"**若**某入口访问到了它，**则**它必须报错"，
              *          已由 (i) 的逻辑在每个入口各自满足。
              *
-             * ⚠ 只有 `LZ2_LOOKUP_MISSING` 才是"引用不存在"。`NO_BODY`
+             *  只有 `LZ2_LOOKUP_MISSING` 才是"引用不存在"。`NO_BODY`
              *   （opaque / assume / 只有签名）是**合法**的常量，不得报错。 */
             if (o[P_CONV].v.has_err && o[P_CONV].v.err == LZ_E_BAD_REF &&
                 o[P_CONV].ndelta == 0u) {
@@ -740,12 +740,12 @@ int main(void) {
 
         ck(cells == NSCENE * NENTRY, "(2a) 每个项都跑了全部 3 个入口");
 
-        /* ★ 这就是主判据 */
+        /*  这就是主判据 */
         ck(diff_tc == 0u,
            "(2b) ★ typing 与 conv 在**全部** 60 项上逐位相同"
            "（原 540 格的结论：面 2 与面 4 在归约上不可区分）");
 
-        /* ★ 引用完整性与 δ 无关 —— 这是本文件发现的那个缺陷的**回归钉子**。
+        /*  引用完整性与 δ 无关 —— 这是本文件发现的那个缺陷的**回归钉子**。
          * 门禁：分母必须非空，否则这条是空的（"0 个 MISSING 项"也满足 0 差异）。 */
         ck(refint_cases > 0u,
            "(2c 门禁) 项集里**确实**含引用不存在的常量"
@@ -770,7 +770,7 @@ int main(void) {
     }
 
     /* ================================================================ */
-    /* [3] ★★ 红探针：测试自身必须能判红                                  */
+    /* [3]  红探针：测试自身必须能判红                                  */
     /* ================================================================ */
     /* 原文件的 [4] 段用"故意错配 face/vis"作红探针。位集删掉后"错配"不存在了，
      * 但**判据的形式**必须保留：我们必须证明"若三个入口真的不同，本文件看得见"。

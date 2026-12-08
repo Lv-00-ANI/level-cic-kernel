@@ -3,11 +3,11 @@
 
 /* 四个回调的 `ctx` 都是 `lz2_obj_pool *`（由 `lz2_env_from_obj` 设置）。
  *
- * ⚠ `lz2_obj_pool` 是**不透明**类型，所以这里只能 `(const lz2_obj_pool *)`
+ *  `lz2_obj_pool` 是**不透明**类型，所以这里只能 `(const lz2_obj_pool *)`
  *   造型后交给 `obj.h` 的读函数 —— 本模块**不**知道池的布局。
  *   这正是 K-7.7 想要的方向：适配器只知道"问什么"，不知道"怎么存"。 */
 
-/* R194：从 ctx 取出 pool 与世代号，并校验该声明属于同一世代。
+/* 从 ctx 取出 pool 与世代号，并校验该声明属于同一世代。
  * 不符 ⇒ MISSING（仅"**这个世代未知道这个常量**"）。 */
 static int ea_epoch_ok(const lz2_env_obj_ctx *c, uint32_t obj)
 {
@@ -18,11 +18,11 @@ static int ea_epoch_ok(const lz2_env_obj_ctx *c, uint32_t obj)
     if (c->magic != LZ2_ENV_OBJ_CTX_MAGIC) return 0;   /* freed / forged ctx */
     if (c->pool == NULL) return 0;
     if (c->arena == NULL || c->gen == 0u) return 0;    /* unknown generation */
-    /* ★ **R274（审核 #21 的 D4）**：旧版只比"两边都记录过的" (arena, gen)，从不问 arena
+    /*  **R274（D4）**：旧版只比"两边都记录过的" (arena, gen)，从不问 arena
      * **当前** gen ⇒ 同一个 arena 重新 init 之后，陈旧 ctx 仍会作答，而 `infer` 会拿到
      * 上一代的类型（假 YES）。当前 gen 与 ctx 记录的不符 ⇒ 这个 ctx 已过期。 */
     if (lz2_arena_gen(c->arena) != c->gen) return 0;
-    /* ⚠ **审核 #22 的 D7（诚实边界）**：本守卫能抓住"对同一个活 arena 重新 init"（gen 递增），
+    /*  **D7（诚实边界）**：本守卫能抓住"对同一个活 arena 重新 init"（gen 递增），
      * 但抓不住"先把 arena 的内存 memset（magic 丢失）再 init" —— 那时 gen 从 1 重新开始，
      * 而陈旧 ctx 记录的也恰好是 1，于是 (arena, gen) 双双命中。要抓住它需要一个**不随 arena
      * 内存复位而归零**的序列号，而那种东西不属于对象层。

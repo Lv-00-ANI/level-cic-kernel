@@ -104,7 +104,7 @@ static void ck_fixed(int cond, const char *what) {
 
 /* **当前缺陷实现**的行为（修复后这些断言应当翻转）。
  *
- * ⚠ **SF-01 修复完成后本函数没有调用点** —— 四个缺陷都已修，
+ *  **SF-01 修复完成后本函数没有调用点** —— 四个缺陷都已修，
  *   没有"旧行为"需要继续断言。它被保留是为了**回退验证（R-8）**：
  *   把修复回退后，用它写"回退后应当 YES"的断言即可，不必另造工具。
  *   main 里用 `(void)ck_buggy;` 引用一次以免 `-Wunused-function`。 */
@@ -437,7 +437,7 @@ static void p0_3_positive_control(sf_fixture *f) {
  *   ⇒ 结果 = `Π (x : Prop). a[a := P]` = `Π (x : Prop). P`
  *
  * ============================================================================
- * ⚠ 这个用例我**第一版写错了**（P-5 的形态：手写期望错）
+ *  这个用例我**第一版写错了**（P-5 的形态：手写期望错）
  * ============================================================================
  *
  *   错版：`infer((λa:Prop.λx:Prop.a) Prop)`，我期望 YES。
@@ -565,7 +565,7 @@ static void p0_3_positive_control_dependent(sf_fixture *f) {
  *       (c) x : T      —— 同上 ⇒ ✓
  *       p ≠ q（Var 1 ≠ Var 0）⇒ 结构比较给 NO ⇒ **YES 只能来自 R-PI**
  *
- *   ⚠ **de Bruijn 的索引漂移**：Θ 里第 k 层存的是"推入时刻的类型项"。
+ *    **de Bruijn 的索引漂移**：Θ 里第 k 层存的是"推入时刻的类型项"。
  *   先 push T（sp=1），再 push 类型为 Var0 的 x（sp=2），再 push 类型为
  *   Var1 的 y（sp=3）。此时"T 本身"在栈顶视角下有**两个**索引：
  *   · 作为类型被记录时它写的是 `Var 0`（push 那一刻的索引）
@@ -574,7 +574,7 @@ static void p0_3_positive_control_dependent(sf_fixture *f) {
  *   本测试用**直接写对索引**的方式构造：把 T 的**名字**放在最外层，
  *   再让 x、y 的类型项写成 `Var 2`（sp=3 时指向 T）。
  *   ⇒ 这一步是**正确**的，因为 Θ 存的是"开放项的语法"，调用者负责任。
- *   ⚠ 但它暴露一个**真实缺口**：`lz2_theta_push` 不做 lift，
+ *    但它暴露一个**真实缺口**：`lz2_theta_push` 不做 lift，
  *     ⇒ 依赖类型的 Θ 会**静默错位**（本测试靠手工写对索引绕过）。
  *     这条登记为 **P0-8**，不在本次修复范围内。 */
 static void p0_2_behavior(sf_fixture *f) {
@@ -652,7 +652,7 @@ static void p0_2_behavior(sf_fixture *f) {
         lz2_var(&f->ar, 1u, &px);              /* x */
 
         /* 前提自检：x 与 y 的类型都应当是 T。
-         * ⚠ 用 `lz2_struct_eq` 而不是句柄相等：rebase 会**分配新句柄**，
+         *  用 `lz2_struct_eq` 而不是句柄相等：rebase 会**分配新句柄**，
          *   值相等而句柄不等。句柄相等是"不 rebase 的实现"的实现细节，
          *   断言它等于把缺陷钉进测试。 */
         {
@@ -767,9 +767,9 @@ int main(void) {
     printf("\n[SUBST-ERR：arena 耗尽 ⇒ conv 不得 YES]\n");
     {
         /* 小 arena：够建项，不够把两侧各归约 60 层 */        /*
-         * ⚠️ **R555：本夹具靠“λx.x 的 β 会复制”来耗尽 arena**。
+         *  **本夹具靠“λx.x 的 β 会复制”来耗尽 arena**。
          *
-         * 审核 #546 的 D-2 建议给 `subst_var` 加 `offset == 0` 恒等短路（共享而非复制）；
+         * D-2 建议给 `subst_var` 加 `offset == 0` 恒等短路（共享而非复制）；
          * 实测：加上后本夹具的三条断言**全部失败** —— 因为共享后 `(λx.x) S0` **不再分配**
          * ⇒ arena **不会耗尽** ⇒ conv 给 YES 而不是 `INC/CUT_RESOURCE/ARENA_FULL`。
          *
@@ -798,11 +798,11 @@ int main(void) {
             lz2_term dom = 0, v0 = 0;
             if (lz2_sort(&sa, 0u, &dom) != LZ_OK) built = 0;
             if (built && lz2_var(&sa, 0u, &v0) != LZ_OK) built = 0;
-            /* ★ **R557**：体改为 `x x`，使每一步 β **必然分配**。
+            /*  **R557**：体改为 `x x`，使每一步 β **必然分配**。
              *
              * 旧体是 `x`：`(λx.x) S0` 通过 `subst_var` 把 `S0` 放进体里 —— 在“命中即复制”的实现下
              * 这会分配，于是 arena 耗尽；但那是**实现策略带来的副作用**，不是语义。
-             * 一旦实现改为共享（审核 #546 D-2 建议的恒等短路），本夹具就**不再耗尽**，
+             * 一旦实现改为共享（D-2 建议的恒等短路），本夹具就**不再耗尽**，
              * 而它断言的本是“资源错误的形状”。
              *
              * `x x` 的 β 每步都必须构造一个新的 `App`（无论共享策略如何），
@@ -844,7 +844,7 @@ int main(void) {
                 ck_fixed(lz2_v_is_inc(v),
                    "小 arena：conv 应给 INC（判不了 ≠ 判得了相等）");
 
-                /* ★ **加强（agent-7 的 P0-2）**：只断言 `is_inc` 钉不住"为什么"——
+                /*  **加强（agent-7 的 P0-2）**：只断言 `is_inc` 钉不住"为什么"——
                  * 一个把失败统一折成 `INC + CUT_DEPTH` 的实现也能全绿。
                  * `[实测]` 真实 verdict 是 `cut=5(RESOURCE) / err=1(ARENA_FULL)`。 */
                 ck_fixed(v.cut == LZ2_CUT_RESOURCE,
@@ -862,7 +862,7 @@ int main(void) {
      * `[实测]` 本轮修复同时改了 `lz2_lift` 与 `lz2_lower` 的 err 传播，
      * 而 `lz2_lower` 在 `tests/kernel2/` 下的全部测试里**调用次数为 0**
      * ⇒ 只回退 `lz2_lower` 那一处，`test_soundness` 仍 38/38 全绿
-     *   （对抗性审核 agent-7 实测）。⇒ 这一段补上。
+     *   （对抗性实测）。⇒ 这一段补上。
      *
      * 构造：一个小 arena，让 `lz2_lower` 在重建项时耗尽。
      * 断言：返回值**不是** LZ_OK（失败必须浮出，不得静默返回半成品）。

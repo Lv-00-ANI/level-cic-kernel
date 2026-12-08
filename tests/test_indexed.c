@@ -10,7 +10,7 @@
  *   ⑤ **AUTO 档不收紧**：`indices` 空 ⇒ 形态 A 照样进得了 arena（零回归）
  *   ⑥ `lz2_construct_indices` 对 `Vec` 的 `nil` / `cons` 算出 `[0]` / `[S n]`
  *   ⑦ 实参个数错 ⇒ `LZ_E_BAD_REF`（B1-U0，不补参、不猜参）
- *   ⑧ ★ **de Bruijn 代入顺序**：`cons` 的 4 个实参**两两不同** ⇒
+ *   ⑧  **de Bruijn 代入顺序**：`cons` 的 4 个实参**两两不同** ⇒
  *      错序（把 `rev_args` 写成恒等）立刻红
  *
  * ## 为什么**不**测 D1（ι 与 motive 无关）
@@ -133,7 +133,7 @@ typedef struct {
     lz2_term cons_sig;
 } vec_world;
 
-/* ★ **de Bruijn 记账的唯一写法**：把整条链**按外层视角一次写死**。
+/*  **de Bruijn 记账的唯一写法**：把整条链**按外层视角一次写死**。
  *
  * 下面每一行的 `Var i` 都是**在同一视角**（`Pi(A). Pi(n). Pi(x). Pi(xs). ret`）
  * 里写的 —— 也就是"把链展开成文本"时的那个视角。**不**在后面补 lift：
@@ -365,7 +365,7 @@ int main(void) {
         ck_err(lz2_ind_is_indexed(a, ind, &idx), LZ_OK, "⑤c is_indexed 可读");
         ck(idx == 0, "⑤d 它是 AUTO 档");
 
-        /* ★ **CIC-B3 的修法（2026-11-09，协调者裁定）**：AUTO 档 ⇒ **OK + 空表**
+        /*  **CIC-B3 的修法（2026-11-09，协调者裁定）**：AUTO 档 ⇒ **OK + 空表**
          *
          * 修前这里断言的是 `LZ_E_INTERNAL`（"没有索引可算 ⇒ 不该调"）。
          * 那个契约**逼出第二份实现**：`infer(Construct)` 要给 AUTO 档另写一条
@@ -375,7 +375,7 @@ int main(void) {
          * ⇒ 新契约：AUTO 档的索引集合是**空表**（平凡结果，不是错误）。
          *   调用者读**长度**就知道拿到了什么（长度 0 = 没有索引 = 答案）。
          *
-         * ⚠ 这条断言**不是**"随便让它过"：它同时钉住
+         *  这条断言**不是**"随便让它过"：它同时钉住
          *   ① 返回 OK（不是 INTERNAL / 不是 BAD_REF）
          *   ② 表**可读**且长度 **恰好 0**（不是"判了但长度不对"）
          *   ③ 形态 A（裸参数类型，没有应用串体）**也**走通 —— 因为"后 0 个位置"
@@ -560,7 +560,7 @@ int main(void) {
         }
     }
 
-    /* ---- R203 (audit #12 S1): AUTO must NOT skip the idx validity check ---- */
+    /* ----  AUTO must NOT skip the idx validity check ---- */
     {
         lz2_term none3[1];
         lz2_table e3;

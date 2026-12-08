@@ -1,7 +1,7 @@
 /* LevelZero 内核 v2 · Θ（局部上下文）—— **实现**（KERNEL.md §7A.1 的 M1T）
  *
  * ============================================================================
- * ★ M1T：这一段**逐字**从 `infer.c` 搬来（T2，纯结构性重构）
+ *  M1T：这一段**逐字**从 `infer.c` 搬来（T2，纯结构性重构）
  * ============================================================================
  *
  * ## 搬的是什么
@@ -32,7 +32,7 @@
  *   `subst.h`   `lz2_lift`（MX_SUB）—— `push_ex` 的 lift 1 与 `lookup_ex` 的 rebase
  *   `term.h`    显式写出"本文件用 `lz2_term` / `lz2_err`"，不靠传递包含
  *
- *   ⚠ **不** include `infer.h`：那是 M8。`theta.c` 若依赖 M8，
+ *    **不** include `infer.h`：那是 M8。`theta.c` 若依赖 M8，
  *     `level.c → theta.c` 就又会把 M1 拖回 M8（同一个环的第二种形态）。
  *     本文件不需要 `inf_ctx` / `lz2_infer` 的任何东西 ⇒ 这条边**不该存在**。
  */
@@ -51,7 +51,7 @@
  * 说的"存时 lift（P0-8）/ 取时 rebase（P0-11）由这对入口唯一决定"
  * 不再是纪律，而是**类型强制**的：绕不过去。
  *
- * ⚠ 一个 C 的边界，必须诚实说明：**不完全类型不能按值定义**。
+ *  一个 C 的边界，必须诚实说明：**不完全类型不能按值定义**。
  *   所以本 `struct` 的定义只能出现在**本 TU**里；调用者若写 `lz2_theta th;`
  *   （而不是 `lz2_theta *`）—— 也就是只要碰 `sizeof(lz2_theta)` ——
  *   就会得到 "invalid use of incomplete typedef" 编译错误。
@@ -70,7 +70,7 @@ struct lz2_theta {
 };
 
 /* ============================================================================
- * ★ THETA-POOL-01：槽位池**已删**，改成「调用者提供存储」
+ *  THETA-POOL-01：槽位池**已删**，改成「调用者提供存储」
  * ============================================================================
  *
  * ## 为什么删（不是"改写"）
@@ -95,7 +95,7 @@ struct lz2_theta {
  *   调用者自己持有那块内存（局部变量 / 自己的 static / arena）⇒ **生命周期写在签名里**。
  *   本文件里不再有任何"记录哪些 Θ 还活着"的表 ⇒ R1 成立、P-56 ② 成立。
  *
- *   ⚠ 三件事在这里**不再可能**：① 池满② 忘了归还③ 不对外暴露 `sizeof`
+ *    三件事在这里**不再可能**：① 池满② 忘了归还③ 不对外暴露 `sizeof`
  *     ①② 本来就是"池"的副产品 —— 不存在池就不存在泄漏。
  *     ③ 代价是 `lz2_theta_sizeof()`：调用者要自带缓冲，就必须知道多大。
  *        这是**有界的**破坏封装：它只告诉你"多大"，不告诉你"有哪些字段"。
@@ -117,7 +117,7 @@ lz2_theta *lz2_theta_placement_new(void *buf) {
     if (buf == NULL) return NULL;
     th = (lz2_theta *)buf;
 
-    /* ⚠ 不可省。`_Alignof` 与 `sizeof` 对不上时，`buf` 说不定没对齐
+    /*  不可省。`_Alignof` 与 `sizeof` 对不上时，`buf` 说不定没对齐
      * （实测：gcc/x86-64 上它不会，但签名里只写 `void *` ⇒ 编译器**不保证**）。
      * 对齐错了是"在哪都不该出现的 UB"—— 与不可靠输入同类 ⇒ 显式报错，不静默。 */
     if ((size_t)buf % _Alignof(lz2_theta) != (size_t)0) return NULL;
@@ -141,7 +141,7 @@ lz2_err lz2_theta_init(lz2_theta *th, lz2_term *types, uint32_t *names,
 }
 
 void lz2_theta_clear(lz2_theta *th) {
-    /* ★ **R434（审核 #433 的 D2）**：NULL 必须**不崩**。审核实测：传 NULL 时
+    /*  **R434（D2）**：NULL 必须**不崩**。审核实测：传 NULL 时
      * 旧版直接 **0xC0000005**；而 `lookup`/`lookup_ex`/`depth` 已有守卫（A14-02）。
      * `clear` 是**空操作语义**（没有返回值）：NULL 什么也不做。 */
     if (th == NULL) return;
@@ -159,7 +159,7 @@ uint32_t lz2_theta_depth(const lz2_theta *th) {
 /* push（**正确版**）：把 `type` 放进「新的第 (sp+1) 层绑定之下」。
  *
  * ============================================================================
- * ★ P0-8：这里**必须** lift 1
+ *  P0-8：这里**必须** lift 1
  * ============================================================================
  *
  * Θ 存的是**类型项**，不是符号表。类型项是**开放项** —— 它引用的那些绑定
@@ -209,7 +209,7 @@ lz2_err lz2_theta_push_ex(lz2_arena *a, lz2_theta *th, lz2_term type,
 
     /* P0-8：整个类型项 lift 1，再存。
      *
-     * ★ **R284（审核 #20 的 P2）**：**闭项的 lift 是恒等** ⇒ 不复制。
+     *  **R284（P2）**：**闭项的 lift 是恒等** ⇒ 不复制。
      * 旧版每层 binder 都把整棵域项复制一份存进 Θ ⇒ 嵌套 Π 深度 n 时
      * 分配 Θ(n²) 个节点（审核实测：n=891 吃光 400000）。现在它是 Θ(n)。 */
     {
@@ -232,15 +232,15 @@ lz2_err lz2_theta_push_ex(lz2_arena *a, lz2_theta *th, lz2_term type,
 
 /* 兼容入口 —— **不 lift**（P0-8 之前的语义）。
  *
- * ⚠ 保留它只有一个理由：`lz2_theta` 结构里**没有 arena**，而 lift 要分配。
- * ⚠ 任何**新**调用点都必须用 `lz2_theta_push_ex`：本函数存在的意义是让
+ *  保留它只有一个理由：`lz2_theta` 结构里**没有 arena**，而 lift 要分配。
+ *  任何**新**调用点都必须用 `lz2_theta_push_ex`：本函数存在的意义是让
  *   "我没 lift"在调用点**可见**（grep `lz2_theta_push(` 能找出所有还没
  *   迁移的地方），而不是把它藏进一个签名里。 */
 lz2_err lz2_theta_push(lz2_theta *th, lz2_term type, uint32_t name,
                        uint32_t *depth_out) {
     if (th == NULL) return LZ_E_INTERNAL;
     if (th->sp >= th->cap) return LZ_E_DEPTH_EXCEEDED;
-    th->types[th->sp] = type;        /* ⚠ 未 lift —— 见上 */
+    th->types[th->sp] = type;        /*  未 lift —— 见上 */
     if (th->names != NULL) th->names[th->sp] = name;
     th->sp += 1u;
     if (depth_out != NULL) *depth_out = th->sp;
@@ -248,7 +248,7 @@ lz2_err lz2_theta_push(lz2_theta *th, lz2_term type, uint32_t name,
 }
 
 lz2_err lz2_theta_pop_to(lz2_theta *th, uint32_t depth) {
-    /* ★ **R434（审核 #433 的 D2）**：同一族契约 —— NULL ⇒ `LZ_E_INTERNAL`（"**你没给我句柄**"），
+    /*  **R434（D2）**：同一族契约 —— NULL ⇒ `LZ_E_INTERNAL`（"**你没给我句柄**"），
      * **不是** `BAD_DEBRUIJN`（"这一层查不到"）。审核实测：旧版传 NULL 直接 0xC0000005。 */
     if (th == NULL) return LZ_E_INTERNAL;
     if (depth > th->sp) return LZ_E_INTERNAL;
@@ -257,7 +257,7 @@ lz2_err lz2_theta_pop_to(lz2_theta *th, uint32_t depth) {
 }
 
 /* ============================================================================
- * ★ 查第 i 个绑定 —— **唯一的解引用点**（P0-11 的根因修法）
+ *  查第 i 个绑定 —— **唯一的解引用点**（P0-11 的根因修法）
  * ============================================================================
  *
  * ## 缺陷（修复前）
@@ -315,13 +315,13 @@ lz2_err lz2_theta_lookup_ex(lz2_arena *a, const lz2_theta *th, uint32_t i,
 
 /* 兼容入口 —— **不 rebase**（P0-11 之前的语义）。
  *
- * ⚠ 与 `lz2_theta_push` 是**同一对**：
+ *  与 `lz2_theta_push` 是**同一对**：
  *   push    （不 lift）  ↔ lookup   （不 rebase）
  *   push_ex （lift 1）   ↔ lookup_ex（rebase）
  *   混用任意一对都会错位。**新调用点一律用 `_ex`**。
- * ⚠ 保留它是因为 `lz2_theta` 结构里没有 arena，而 rebase 要分配。 */
+ *  保留它是因为 `lz2_theta` 结构里没有 arena，而 rebase 要分配。 */
 lz2_err lz2_theta_lookup(const lz2_theta *th, uint32_t i, lz2_term *type_out) {
-    /* ★ **A14-02（2026-11，对抗性审核 ②）**：NULL 检查。
+    /*  **A14-02（2026-11，对抗性审核 ②）**：NULL 检查。
      *
      * 修前本函数**首行直接解引用 `th->sp`**，没有任何 NULL 检查。
      * `[实测]`（**已固化为** `tests/kernel2/test_null_contract.c` 断言 A ——
@@ -363,7 +363,7 @@ lz2_err lz2_theta_lookup(const lz2_theta *th, uint32_t i, lz2_term *type_out) {
  *   与 Lean 的 `lookupByName` 内部调 `lookupEx th i` 一一对应
  * · 找不到 ⇒ `LZ_E_BAD_DEBRUIJN`（K-4.5：查不到就报错，不静默返回）
  *
- * ## ⚠ 下标 vs 层号的换算（最容易错的地方）
+ * ##  下标 vs 层号的换算（最容易错的地方）
  *
  * `push_ex` 把新项写进 `th->types[sp]` 再 `sp += 1`
  *   ⇒ `j = 0` 是**最外层**（最早推入），`j = sp-1` 是**最内层**（最新推入）。
@@ -382,7 +382,7 @@ lz2_err lz2_theta_lookup_by_name(lz2_arena *a, const lz2_theta *th,
          * `lz2_theta_init` 允许 `names == NULL`（纯 de Bruijn 用法）。 */
         return LZ_E_BAD_DEBRUIJN;
     }
-    /* R534 (audit #534 D1, P1): scan from the INNERMOST outward.
+    /*  scan from the INNERMOST outward.
      * C names[] is append-order (names[0] = oldest) while Lean pushEx prepends
      * (list head = newest), so "first match" lands on OPPOSITE ends.
      * Measured: name 7 pushed twice -> old code returns Sort0 (outer); correct is Sort1. */

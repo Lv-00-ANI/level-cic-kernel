@@ -1,7 +1,6 @@
 /* test_obj_recycle.c - bind_const recycles; same-name writes are not self-conflict
  *
- * ## 来自审核 #18 的两条缺陷（R258）
- *
+ * ## 来自的两条缺陷*
  *   D6  `bind_const` 曾自己手写分配（不走 free-list、不初始化 `gen`）
  *       ⇒ 常量绑定**永不回收**；现在与 `create` 共用同一个 `alloc_slot`。
  *   D12 `locate` 的自指比较用**无世代的下标** ⇒ 在回收槽上重复写同一个名字
@@ -11,7 +10,7 @@
  * 后者看"同一个对象同名两次"是否都返回 OK。
  */
 #include "obj.h"
-#include "obj_limits.h"   /* R739: 位宽以权威为准，本文件不再写死 4096 / 20 位 */
+#include "obj_limits.h"   /*  位宽以权威为准，本文件不再写死 4096 / 20 位 */
 #include "term.h"
 
 #include <stdio.h>
@@ -115,7 +114,7 @@ int main(void)
 
         ck(q != NULL && lz2_obj_pool_init(q, slim, sizeof slim, 1u) == LZ_OK,
            "D4: a cap=1 pool");
-        for (n = 0u; n < (uint32_t)LZ2_OBJ_REUSE_PER_SLOT + 64u; n += 1u) {   /* R739: derived, was 5000 */
+        for (n = 0u; n < (uint32_t)LZ2_OBJ_REUSE_PER_SLOT + 64u; n += 1u) {   /*  derived, was 5000 */
             lz2_handle t = LZ2_HANDLE_NONE;
 
             e = lz2_obj_bind_const(&g_a, q, 900u + n, ind, &t);
@@ -134,7 +133,7 @@ int main(void)
     {
         static _Alignas(8) unsigned char tiny[512];
 
-        /* ⚠ **R739**：上限从 `obj_limits.h` 派生（旧写硬编码 `0x100000u` / `0xFFFFFu`）。
+        /*  **R739**：上限从 `obj_limits.h` 派生（旧写硬编码 `0x100000u` / `0xFFFFFu`）。
          * 它钉的**行为不变**：超过下标空间的 cap 必须被拒（否则句柄截断 ⇒ 两个活对象共享句柄）。 */
         ck(lz2_obj_pool_init(p, tiny, sizeof tiny, (uint32_t)LZ2_OBJ_MAX_CAP + 1u) == LZ_E_BAD_REF,
            "D1: **cap beyond the index space is REFUSED** (was: OK + silent truncation "
@@ -172,11 +171,11 @@ int main(void)
 
         ck(r != NULL && lz2_obj_pool_init(r, slim, sizeof slim, 1u) == LZ_OK,
            "D3: a cap=1 pool");
-        /* ★ 确切轮数取决于**哪一个操作先撞墙**（bind 还是 init）：
+        /*  确切轮数取决于**哪一个操作先撞墙**（bind 还是 init）：
          * 每槽 `LZ2_OBJ_REUSE_PER_SLOT` 代可用，而两边各自在自己的第一步发现它。判据取**下界**：
          * 旧 bug 下这个数是它的一半（每次 init 白烧一代），所以"上界减一"足以区分。
          *
-         * ⚠ **R739**：旧写硬编码 `5000` / `4094` —— 那是 12 位世代（4096）时的数。
+         *  **R739**：旧写硬编码 `5000` / `4094` —— 那是 12 位世代（4096）时的数。
          * 现在从 `obj_limits.h` 派生，改位宽时本判据自动跟随，而它钉的**行为**不变。 */
         for (n = 0u; n < (uint32_t)LZ2_OBJ_REUSE_PER_SLOT + 64u; n += 1u) {
             lz2_handle t = LZ2_HANDLE_NONE;

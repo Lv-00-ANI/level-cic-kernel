@@ -28,7 +28,7 @@ lz2_lvl lz2t_expect_pi_level(lz2_lvl dom_lvl, lz2_lvl cod_ty_lvl) {
         return 0u;                    /* Π-1 */
     }
     {
-        /* R413：与 `level.c` 同一语义 ⇒ `max(dom_lvl, cod_ty_lvl)`。 */
+        /* 与 `level.c` 同一语义 ⇒ `max(dom_lvl, cod_ty_lvl)`。 */
         return (dom_lvl > cod_ty_lvl) ? dom_lvl : cod_ty_lvl;
     }
 }
@@ -50,7 +50,7 @@ lz2_lvl lz2t_expect_dom_lvl_of_sort(lz2_lvl sort_of_A) {
      *   s=0  (A = Prop)    ⇒  1   ✓  dom_lvl(Prop) = 1
      *   s=1  (A = Type 0)  ⇒  2   ✓  dom_lvl(Type 0) = 1？**不是 2**
      *
-     * ⚠ 上面第二行暴露了一个更深的问题。请看下面 `为什么这是刻意这样做的`。
+     *  上面第二行暴露了一个更深的问题。请看下面 `为什么这是刻意这样做的`。
      *
      * ───────────────────────────────────────────────────────────────
      * **为什么这是刻意这样做的**（K-2.8 的两种读法，必须选定一种）

@@ -1,4 +1,4 @@
-/* test_arena_rewind.c - R566: a FAILED inductive declaration must not leak arena nodes.
+/* test_arena_rewind.c -  a FAILED inductive declaration must not leak arena nodes.
  *
  * Why this test exists (audit #468, closed in R565): every failed `lz2_declare_inductive` used to leave
  * +4 nterms / +1 ntbl behind. The reason was not a forgotten cleanup: the arena has no rollback primitive

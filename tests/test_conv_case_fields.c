@@ -1,7 +1,6 @@
 /* test_conv_case_fields.c - `conv` 必须区分 Case 的 motive 与 scrutinee
  *
- * ## 为什么需要（R224，变异测试的结论）
- *
+ * ## 为什么需要*
  * 变异体 M21（`conv.c` 的 `conv_fields_conv` 把 motive(a)/scrutinee(b) 交叉比较）
  * **没有被任何测试抓到**，而它产生的正是最危险的方向 —— **假 YES**：
  *

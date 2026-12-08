@@ -145,7 +145,7 @@ int main(void)
        "5: and the invariant reports the dangling link (INTERNAL, not OK)");
 
     
-    /* ---- R191 (audit #10 D2): reuse must NOT reissue handles ---- */
+    /* ----  reuse must NOT reissue handles ---- */
     {
         lz2_handle h1b = 0, h2b = 0;
         lz2_obj_pool *q;
@@ -181,7 +181,7 @@ int main(void)
     }
 
 
-    /* ---- R198 (audit #11 D5): an exhausted pool says so AT INIT ---- */
+    /* ----  an exhausted pool says so AT INIT ---- */
     {
         _Alignas(8) unsigned char cb5[512];      /* OWN control block: g_ctlbuf is in use */
         _Alignas(8) unsigned char sb5[4096];
@@ -191,7 +191,7 @@ int main(void)
 
         ck(q5 != NULL && lz2_obj_pool_init(q5, sb5, sizeof sb5, 4u) == LZ_OK,
            "R198: pool with cap=4");
-        /* ★ **R255（审核 #18 的 D4/D5）**：有回收之后，"历史数量上限"不再限制创建。
+        /*  **R255（D4/D5）**：有回收之后，"历史数量上限"不再限制创建。
          * 旧断言（建满 cap 个后 `pool_init` 报 ARENA_FULL）钉的是无回收的年代。
          * 现在的真相是反过来的：一个 cap=4 的池能建**远超 4 个**（每次释放都被回收）。 */
         for (k5 = 0u; k5 < 100u; k5 += 1u) {

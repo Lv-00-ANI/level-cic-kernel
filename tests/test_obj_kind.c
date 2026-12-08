@@ -23,7 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define KCAP 64u   /* R275: the D2 block needs room for kinds + declarations */
+#define KCAP 64u   /*  the D2 block needs room for kinds + declarations */
 
 static lz2_arena g_a;
 static _Alignas(8) unsigned char g_abuf[LZ2_ARENA_MIN(20000u)];
@@ -247,12 +247,12 @@ int main(void)
         ck(lz2_obj_decl_view_341(p, 800u, &r) == LZ_OK && r.delta_vis == LZ2_DVIS_FULL &&
            r.conv == LZ2_KCONV_YES,
            "7: **the view is the KindType's own row** (no modifier yet)");
-        /* R347（OM-18）：行上的两列现在是 `sig_change` 与 `body_change`（= `prop`）。
+        /* 行上的两列现在是 `sig_change` 与 `body_change`（= `prop`）。
      * `has_body` 不在行上了 —— 它是**记录**的字段，已由 `test_obj_kind_defaults` 钉住。
      * 这里钉的是"归纳型隐藏它的体"在行上的两个可观测侧面。 */
     ck(lz2_obj_decl_view_sig(p, 800u, &sg) == LZ_OK && sg.sig_change == 0 &&
            sg.body_change == LZ2_PROP_YES, "7: sig view: inductive hides its body");
-        /* R347（OM-18）：三列都是**派生量** —— trust 为 NONE ⇒ assume_like，且不是 trusted_base。 */
+        /* 三列都是**派生量** —— trust 为 NONE ⇒ assume_like，且不是 trusted_base。 */
         ck(lz2_obj_decl_view_trust(p, 800u, &tr) == LZ_OK && tr.assume_like == 1 &&
            tr.trusted_base == 0,
            "7: trust view: no evidence => assume_like, not trusted_base");
@@ -310,7 +310,7 @@ int main(void)
 
         /* the kind is now referenced by the declaration */
         ck(lz2_obj_find(p, (uint32_t)LZ2_KIND_ABBREV, &kh8) == LZ_OK, "8: the kind object");
-        /* ★ **R380（审核 #376 的 D-1）**：旧断言写的是**引用**契约（refcount 2）——那个契约正是
+        /*  **R380（D-1）**：旧断言写的是**引用**契约（refcount 2）——那个契约正是
          * 缺陷本身：声明的持有与调用者的引用不可区分 ⇒ 两次 `unref` 就能杀死一个活声明
          * 仍指名的 kind（实测 `invariant=255`）。现在声明持有的是 **pin**：refcount 仍为 1。 */
         ck(lz2_obj_refcount(p, kh8) == 1u,
@@ -336,7 +336,7 @@ int main(void)
         ck(lz2_obj_invariant(p) == LZ_OK, "8: the invariant holds (nothing names a dead kind)");
     }
 
-    /* ★ **R355（审核 #45 的 D5）**：对**全部 13 个默认**逐一验证三列是**派生量**而非任意值：
+    /*  **R355（D5）**：对**全部 13 个默认**逐一验证三列是**派生量**而非任意值：
      * `assume_like + trusted_base == 1`（trust 只有两个取值）、`opaque_like == (down != YES)`、
      * 三列都只能是 0/1。`opaque_like` 在此以前**一条行为判据都没有**。 */
     {
@@ -359,7 +359,7 @@ int main(void)
         ck(all_ok, "**9: the three trust columns are DERIVED, for every kind**");
     }
 
-    /* ★ **R358（审核 #46 的 D6）**：上面那条对 13 个默认**没有鉴别力**（它们在 trust
+    /*  **R358（D6）**：上面那条对 13 个默认**没有鉴别力**（它们在 trust
      * 三列上完全同值）。这里用一条**不同**的合法记录（`trust=EVIDENCE`、`down=NO_ALL`）
      * 把映射钉住：期望 `(assume_like, opaque_like, trusted_base) == (0, 1, 1)`。
      * 若 `opaque_like` 或 `trusted_base` 被改成常量，这一条会红。 */

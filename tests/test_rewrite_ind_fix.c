@@ -24,7 +24,7 @@
  *   ⑤ Fix 的 F 里的 binder      ⇒ 内层受绑的 Var **不动**（de Bruijn）
  *   ⑥ 对照组：无 Var 的 Ind/Fix ⇒ lift 后**逐字节相同**（句柄相同）
  *
- * ⚠ 断言全部用**逐字段 / 逐元素**的方式（`lz2_struct_eq` 对 `Ind` / `Fix`
+ *  断言全部用**逐字段 / 逐元素**的方式（`lz2_struct_eq` 对 `Ind` / `Fix`
  *   在 `test_subst_leaf.c` 里记着是"阶段 A 的占位"）—— 见那个文件头。
  */
 #include "term.h"
@@ -187,14 +187,14 @@ int main(void) {
         e = lz2_lift(a, ind, 1u, &out);
         if (e == LZ_OK) {
             ck_flow(ind_elem0(a, out, 2, &got), "③ 读 ctors[0]");
-            /* ★ **R395（审核 #391 的 D-2，并排对照的结果）**：这里原写 `binding_bod(a, **gdom**, ...)`
+            /*  **R395（D-2，并排对照的结果）**：这里原写 `binding_bod(a, **gdom**, ...)`
              * —— 把 `got` 的**域**当成了项。而且整段在 `if (e == LZ_OK)` 里，修前 `e` 恒为 255
              * （rewrite 拒绝重建 ctors）⇒ **这两条断言从未执行过**（死代码）。
              * D-2 修好后它们第一次真跑，且立刻暴露了这个 typo。 */
             ck(lz2_try_binding_dom(a, got, &gdom) == LZ_OK &&
                lz2_try_binding_bod(a, got, &gbod) == LZ_OK,
                "③ ctors[0] 仍是 2 层 Pi 链");
-            /* R395：`gbod` 是**内层 Pi**本身（不是 Var）。并排探针实测：
+            /* `gbod` 是**内层 Pi**本身（不是 Var）。并排探针实测：
              * 内层 Pi 的**域**与**体**均为 `Var 3` ⇒ 取域再判。 */
             {
                 lz2_term gin = 0;
@@ -203,8 +203,8 @@ int main(void) {
                    "③ 内层域 Var 2 ⇒ **Var 3**（offset 1 层 + lift 1）");
             }
         }
-        /* ★ **R395**：旧版在这里断言 `LZ_E_INTERNAL`（"H-B7-1：ctor 表装不下新句柄"）。
-         * 审核 #391 实测该理由**在代码顺序上不成立**（`lz2_fill` 在 `lz2_ind` 之前），
+        /*  **R395**：旧版在这里断言 `LZ_E_INTERNAL`（"H-B7-1：ctor 表装不下新句柄"）。
+         * 实测该理由**在代码顺序上不成立**（`lz2_fill` 在 `lz2_ind` 之前），
          * 并且修好后 ctor 表确实被正确重建（并排探针：`Pi(S0, Pi(Var 3, Var 3))`）。
          * ⇒ 断言改成"被改写且结果不是原项"。 */
         ck(e == LZ_OK && out != ind,

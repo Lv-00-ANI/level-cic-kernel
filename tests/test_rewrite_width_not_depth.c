@@ -1,6 +1,6 @@
 /* test_rewrite_width_not_depth.c - table WIDTH is not structural DEPTH (audit #694 D4)
  *
- * ## 缺陷（审核 #694 D4，实测）
+ * ## 缺陷（D4，实测）
  *
  * `rewrite.c` 有两处把**表宽**当**结构深度**拒：
  *

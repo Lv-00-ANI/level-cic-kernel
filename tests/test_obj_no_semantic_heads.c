@@ -13,7 +13,7 @@
  *     decl_type / decl_body(has) / decl_height / decl_transparent / find(cid)
  * 它们必须对"可选头"和"两个计数"**完全不敏感**。
  *
- * ⚠ **有意的语义例外**：`NAME` / `EXTENDED` 两个位**确实是**语义载体 —— 名字是
+ *  **有意的语义例外**：`NAME` / `EXTENDED` 两个位**确实是**语义载体 —— 名字是
  * `locate` 的查找键（L2/L3 的命名面）。本判据把它们**排除**，并把这件事写在结论里，
  * 而不是假装 ACC-OM-4 对所有位都成立。
  *

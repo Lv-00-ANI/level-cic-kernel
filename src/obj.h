@@ -92,7 +92,7 @@ enum {
 /* 对象类型的保留区间：`type_id` 必须 >= 本值，否则 `LZ2_OBJ_TYPE_MIN` 以下的
  * 编号（CIC 的 11 个构造子所在的语义区间）会被误当成对象类型。
  *
- * ⚠ 本常量是**语义下界**，不是"对象类型只有到 16 为止"。
+ *  本常量是**语义下界**，不是"对象类型只有到 16 为止"。
  *   它的判据：`lz2_obj_layer_ok(type_id)` 对 `type_id < 16` 返回 0。 */
 #define LZ2_OBJ_TYPE_MIN 16u
 
@@ -104,21 +104,21 @@ typedef uint32_t lz2_handle;
 /* ------------------------------------------------------------------ */
 /* L1：对象池（不透明 —— K-7A.3）                                       */
 /* ------------------------------------------------------------------ */
-/* **OBJ-CAP-CEILING (R264)**: a handle stores `idx+1` in **20 bits**, so a pool may hold
+/* **OBJ-CAP-CEILING **: a handle stores `idx+1` in **20 bits**, so a pool may hold
  * at most `LZ2_OBJ_MAX_CAP` slots. `lz2_obj_pool_init` refuses a larger `cap` with
  * `LZ_E_BAD_REF` -- pre-R264 it accepted it and **silently truncated** the index, which
  * made two live objects share a handle and let a stale `unref` kill the wrong one. */
-/* ★★ **R739**：上限**派生自** `obj_limits.h`（旧写是硬编码 `0xFFFFFu`）。
+/*  **R739**：上限**派生自** `obj_limits.h`（旧写是硬编码 `0xFFFFFu`）。
  * 同一个上限曾在四处各写一遍（本行 / 句柄的下标掩码 / 世代位移 / 退役阈值），
  * 而四者必须一致却没有任何检查。 */
-/* R739：LZ2_OBJ_MAX_CAP **现由 `obj_limits.h` 提供**（旧写是本行的硬编码 `0xFFFFFu`）。
+/* LZ2_OBJ_MAX_CAP **现由 `obj_limits.h` 提供**（旧写是本行的硬编码 `0xFFFFFu`）。
  * 同一个上限曾在四处各写一遍（本行 / 句柄的下标掩码 / 世代位移 / 退役阈值），
  * 而四者必须一致却没有任何东西检查它们 ⇒ 现在只有一个来源。 */
 _Static_assert(LZ2_OBJ_MAX_CAP > 0u, "cap must be positive");
 
-/* ★ **OBJ-Q12（R271）**：`design/kernel/OBJECT-MODEL.md` §12 五条待裁项在**本模型**里的处置。
+/*  **OBJ-Q12**：`design/kernel/OBJECT-MODEL.md` §12 五条待裁项在**本模型**里的处置。
  *
- * ❗ 先读契约、再映射条文（R268 的教训：直接映射一个规范术语曾破坏 38 条断言）。
+ * ❗ 先读契约、再映射条文。
  *
  *   Q-1  L1 的 NAME_INFO 恒为 1，保留还是省略？
  *        ⇒ **不适用**。本模型没有 L1/L2/L3 层，`info_mask` 是**每条记录**的属性
@@ -127,7 +127,7 @@ _Static_assert(LZ2_OBJ_MAX_CAP > 0u, "cap must be positive");
  *   Q-2  INV-C3（handle_count = 0 ⇒ 名字移除）是否成立？
  *        ⇒ **不适用**。本模型的名字是**声明的一个属性**（`set_name`/`locate`），
  *          不是"可增删的命名空间条目" ⇒ 关掉句柄不会、也不应该把名字移除。
- *          tombstone 规则也不需要：本模型用**世代号**而非 id 回收来防 ABA（R253）。
+ *          tombstone 规则也不需要：本模型用**世代号**而非 id 回收来防 ABA。
  *
  *   Q-3  句柄的"间接 + 权限"是否在 L2 完整引入？
  *        ⇒ 本模型已按该条的**预期结论**实现：`handle_count` 只是**寻址**
@@ -149,7 +149,7 @@ typedef struct lz2_obj_pool lz2_obj_pool;
 
 /* 容纳 `cap` 个对象所需的**最小字节数**。
  *
- * ⚠ 与 `term.h` 的 `LZ2_ARENA_MIN` 同一条纪律：**调用者不得手算缓冲大小**
+ *  与 `term.h` 的 `LZ2_ARENA_MIN` 同一条纪律：**调用者不得手算缓冲大小**
  *   （P-36：把输入大小写死是缺陷的来源）。本函数是唯一权威。 */
 size_t lz2_obj_pool_bytes(uint32_t cap);
 
@@ -164,7 +164,7 @@ size_t lz2_obj_pool_bytes(uint32_t cap);
  *     lz2_obj_pool *p = lz2_obj_pool_placement_new(pbuf);
  *     lz2_obj_pool_init(p, slots, slots_len, cap);
  */
-/* ★ **OBJ-IDENTITY（R235，审核 #15 的 L）**：两扇门的**身份**语义不同，这一点必须写下来
+/*  **OBJ-IDENTITY**：两扇门的**身份**语义不同，这一点必须写下来
  *
  * ```
  *   pool_init(p, buf, len, cap)   同一个身份重入   ⇒ `used` **保留**（S-24）
@@ -187,7 +187,7 @@ size_t lz2_obj_pool_bytes(uint32_t cap);
  *   —— **`used` 下降 ⇒ 身份已更换 ⇒ 手中所有句柄作废**。这条检查拐不了那个 ABA，
  *   但它让"我到底还能不能用这个句柄"从**猜**变成**问**。
  *
- * ⚠ 不要用 `placement_new` 当"重置存活对象的池"—— 那把活对象孤儿化，且不报错。
+ *  不要用 `placement_new` 当"重置存活对象的池"—— 那把活对象孤儿化，且不报错。
  *   重置活池 ⇒ `pool_init` 会拒绝（`live != 0`），那是**有意**的。 */
 
 size_t lz2_obj_pool_sizeof(void);
@@ -204,7 +204,7 @@ lz2_obj_pool *lz2_obj_pool_placement_new(void *buf);
  *     具体错误（见实现：`LZ_E_INTERNAL` 表示参数错，`LZ_E_ARENA_FULL` 表示不够）。
  *
  * `buf` 必须 8 字节对齐（`alignof(max_align_t)` 的下界，够放 `uint32_t` 组）。 */
-/* ★ **R401（审核 #398 的缺陷 2，裁定为文档）**：**复用控制块时，槽缓冲必须是同一块**。
+/*  **R401（的缺陷 2，裁定为文档）**：**复用控制块时，槽缓冲必须是同一块**。
  *
  * 反 ABA 的世代号存在**槽条目**里，而槽缓冲属于调用者。`pool_init` 复用时保留 `used`
  * （让新对象拿新句柄）。若换一块**全新**的缓冲，那些槽里的世代号也跟着归零
@@ -213,13 +213,13 @@ lz2_obj_pool *lz2_obj_pool_placement_new(void *buf);
  *
  * ⇒ 契约：**若要保留 `used`（即保留"陈旧句柄永远 BAD_REF"），就必须用同一块缓冲**。
  * 若你要换一块缓冲（例如用擦干净的新缓冲重建），那就**不能**指望陈旧句柄失效 ——
- * 那是一次**新的池**。实测（审核 #398）：`init(p,bufA); create->h0; unref(h0); init(p,bufB); create->h1` 时 `h1 == h0`。
+ * 那是一次**新的池**。实测（）：`init(p,bufA); create->h0; unref(h0); init(p,bufB); create->h1` 时 `h1 == h0`。
  *
  * （实现上一旦把身份记进控制块并拒绝不同缓冲，`test_obj_zeroinit` 的三条用例会红 ——
  * 它们正是"用擦干净的新缓冲重建"的合法用法。） */
 lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap);
 
-/* ★ **OBJ-REUSE-GEN**（R191，审核 #10 D2）**：**复用池不得重发句柄**。
+/*  **OBJ-REUSE-GEN****：**复用池不得重发句柄**。
  *
  * `lz2_obj_pool_init` 可以对**同一个控制块**重复调用（池可复用），但：
  *
@@ -283,7 +283,7 @@ lz2_err lz2_obj_unref(lz2_obj_pool *p, lz2_handle h);
  *     而对象池可以重用。⇒ 调用者必须保证"载荷指向的项还活着"。
  *   · 0 表示"无载荷"（与 `LZ2_TERM_NONE` 同值）。
  *
- * ## ★ **R338（审核 #42 的 B-1）：`payload` 是**按 `type_id` 的联合**，不是"一个自由字段"
+ * ##  **`payload` 是**按 `type_id` 的联合**，不是"一个自由字段"
  *
  * 同一字段在四种保留形状上各有**确定含义**，且每一条都由 `lz2_obj_invariant` 检查：
  *
@@ -328,7 +328,7 @@ lz2_err lz2_obj_payload(const lz2_obj_pool *p, lz2_handle h, lz2_term *out);
  *     不在判定热路径上（K-7.6 / K-7.7）。
  *   · `const_id == 0` 被拒绝（它是"无绑定"哨兵）。
  *   · **重复绑定同一个 `const_id` ⇒ `LZ_E_BAD_REF`**（不静默覆盖）。 */
-/* ★ **OBJ-BIND-ARENA**（R187）：绑定也必须验证 `ind` **真的存在**。
+/*  **OBJ-BIND-ARENA**：绑定也必须验证 `ind` **真的存在**。
  *
  * 与 `lz2_obj_declare` 的 D2 同形：本函数的 `payload` 之后会被当作
  * **`Ind` 句柄**使用（`lz2_obj_resolve_const` → `inf_case`），
@@ -337,7 +337,7 @@ lz2_err lz2_obj_payload(const lz2_obj_pool *p, lz2_handle h, lz2_term *out);
  *   `a == NULL`                ⇒ `LZ_E_INTERNAL`（不能验 ⇒ 不绑定）
  *   `lz2_get(a, ind) == NULL`  ⇒ `LZ_E_BAD_REF`
  *
- * ⚠ 只验"存在"，不验"是不是 `Ind`"（那需要更强的契约，不在本块声明）。 */
+ *  只验"存在"，不验"是不是 `Ind`"（那需要更强的契约，不在本块声明）。 */
 lz2_err lz2_obj_bind_const(const lz2_arena *a, lz2_obj_pool *p, uint32_t const_id,
                            lz2_term ind, lz2_handle *out);
 
@@ -365,27 +365,27 @@ lz2_err lz2_obj_resolve_const(const lz2_obj_pool *p, uint32_t const_id,
  *     ⇒ 否则 `BAD_REF`（不静默接受一个自相矛盾的声明）。
  *   · `const_id == 0` 拒绝（它是"无绑定"哨兵）。
  *   · **重复声明同一个 `const_id`** ⇒ `LZ_E_BAD_REF`（不静默覆盖）。
- *   · `info_mask`（R184 新增）：声明也是一个普通对象，**可以**带 K-7.2 可选头
+ *   · `info_mask`：声明也是一个普通对象，**可以**带 K-7.2 可选头
  *     —— 否则它永远拿不到 NAME，也就永远无法参与 K-7.4 重名裁决。
  *
- * ⚠ 与 `lz2_obj_bind_const` 的关系：后者是"绑定 `Const(id) ↔ Ind`"（引理目的）；
+ *  与 `lz2_obj_bind_const` 的关系：后者是"绑定 `Const(id) ↔ Ind`"（引理目的）；
  *   本函数是"声明一个常量的**内核语义**"。两张表都用 `cid`，但**目的不同**；
  *   同一个 `const_id` 不得同时出现在两边⇒ 本函数检查已存在的 `cid`。
  */
 #define LZ2_OBJ_FLAG_TRANSPARENT 0x01u
 
-/* ★ **OBJ-DECL-ARENA**（R186 审核 D2）**：声明必须验证 `type`/`body` **真的存在**。
+/*  **OBJ-DECL-ARENA****：声明必须验证 `type`/`body` **真的存在**。
  *
- * `[R183 审核实测]` 修前只查 `type != NONE`：
+ * `` 修前只查 `type != NONE`：
  *
  *     declare(500, (lz2_term)0x7FFFFFFF, body, ...)  == LZ_OK
  *     infer(Const 500)                               == **YES**（型是一个不存在的句柄）
  *
  * ⇒ 本函数现在收 `a`，并用 `lz2_get` 验两个句柄。
  *   `a == NULL` ⇒ `LZ_E_INTERNAL`（不能验就不能声明 —— 宁报错不给错）。 */
-/* ★ **OBJ-DECL-EPOCH**（R194，审核 #10 D8）**：声明必须记下**arena 世代**。
+/*  **OBJ-DECL-EPOCH****：声明必须记下**arena 世代**。
  *
- * `[R190 审核实测]` 池复用 + **arena 重置** ⇒ 声明仍指向旧句柄
+ * `` 池复用 + **arena 重置** ⇒ 声明仍指向旧句柄
  * ⇒ `infer(Const)` **假 YES（类型是错的）**，`whnf` δ 展开到**无关项**。
  *
  * 内核**无法自己知道** "arena 有没有被重置"（它只看到一个指针），
@@ -394,7 +394,7 @@ lz2_err lz2_obj_resolve_const(const lz2_obj_pool *p, uint32_t const_id,
  *   世代不符 ⇒ 适配器回 `MISSING` ⇒ 判定报 `BAD_REF`（而不是假 YES）。
  *
  * `arena_epoch` 的含义由调用者定义（通常是"每次 lz2_arena_init 加 1"）。 */
-/* ★ **OBJ-PRECHECK / OBJ-CAPACITY（R231，审核 #15 的 O1+O2）**
+/*  **OBJ-PRECHECK / OBJ-CAPACITY**
  *
  * ## 为什么
  *
@@ -413,23 +413,23 @@ lz2_err lz2_obj_resolve_const(const lz2_obj_pool *p, uint32_t const_id,
  *     ③ 两者都过了才逐条 `lz2_obj_declare`（单条本就原子）
  *     ⇒ 得到"要么全成、要么全不成"，**不需要**槽位回滚。
  *
- * ⚠ `declare_check` 与 `declare` **共用同一份校验**（`decl_validate`）。两份写法就是
+ *  `declare_check` 与 `declare` **共用同一份校验**（`decl_validate`）。两份写法就是
  * "预检说可以、真实声明却拒绝"的来源，而那种不一致比没有预检更坏。 */
 lz2_err lz2_obj_declare_check(const lz2_arena *a, const lz2_obj_pool *p,
                               uint32_t const_id, lz2_term type, lz2_term body,
                               int transparent);
 
-/* ★ 容量 / 已消耗槽数（只读）。`used` 是**历史总数**（S-24：只增，
+/*  容量 / 已消耗槽数（只读）。`used` 是**历史总数**（S-24：只增，
  * `unref` 不回收），所以"剩余" = `capacity - used`。`p == NULL` 或魔数不对 ⇒ 0。 */
-/* ★ **OBJ-CID-ADDRESSING（R232）**：句柄只在 `declare` 时出现一次、之后无法从 cid
+/*  **OBJ-CID-ADDRESSING**：句柄只在 `declare` 时出现一次、之后无法从 cid
  * 取回 ⇒ 前端被迫外挂一张表。而前端的稳定主键是 **cid**，不是句柄。
  *
  *   find(p, cid, &h)     ⇒ `LZ_OK` + 活句柄；不存在 ⇒ `LZ_E_OBJ_NOT_FOUND`
  *   undeclare(p, cid)    ⇒ find + `unref`。**不回收容量**（S-24：`used` 只增）。
- *                          ⚠ 不是"强制删"：前端若额外 `ref` 过，它只减一个引用。
+ *                           不是"强制删"：前端若额外 `ref` 过，它只减一个引用。
  *   next(p, from, &h)    ⇒ 按句柄升序的下一个活对象；`from = LZ2_HANDLE_NONE` 从头开始；
  *                          尾部 ⇒ `LZ_E_OBJ_NOT_FOUND`。 */
-/* ★ **R402（审核 #398 的第 6 项）**：**这几个 `const` 读取会隐式写索引**。
+/*  **R402（的第 6 项）**：**这几个 `const` 读取会隐式写索引**。
  *
  * cid 索引是**懒建**的：`find_cid_c` 在未命中时会把条目回填进索引。
  * 因此 `p` 是 `const` 并**不**意味着调用不改内存：两个线程并发调
@@ -439,12 +439,12 @@ lz2_err lz2_obj_find(const lz2_obj_pool *p, uint32_t const_id, lz2_handle *out);
 lz2_err lz2_obj_undeclare(lz2_obj_pool *p, uint32_t const_id);
 lz2_err lz2_obj_next(const lz2_obj_pool *p, lz2_handle from, lz2_handle *out);
 
-/* ★ **R252**：还能放多少个。有 free-list 之后 used == cap 不再等于满：
+/*  **R252**：还能放多少个。有 free-list 之后 used == cap 不再等于满：
  * room = (cap - used) + 回收槽数。declare_check 按它判定。 */
-/* ★ **OBJ-RECYCLE（R253，Stage B）**：容量**可回收**，句柄**带世代**。
+/*  **OBJ-RECYCLE**：容量**可回收**，句柄**带世代**。
  *
  * 旧契约（S-24 / R191）：`used` 只增、槽位永不回收 ⇒ 一个 create+delete 循环会在
- * `cap` 次之后**永久耗尽**（`[R229 实测]` cap=64 ⇒ 第 65 次就死）。
+ * `cap` 次之后**永久耗尽**（`` cap=64 ⇒ 第 65 次就死）。
  *
  * 现在：
  *
@@ -455,8 +455,8 @@ lz2_err lz2_obj_next(const lz2_obj_pool *p, lz2_handle from, lz2_handle *out);
  *     · **容量不再看 `used`**：`lz2_obj_room(p) = (cap - used) + 回收槽数`，
  *       `lz2_obj_declare_check` 按 `room == 0` 判定（与 `declare` 同答案）。
  *
- * ⚠ `lz2_obj_used(p)` 仍是**历史分配游标**（只增）；不要把它当"已用容量"。
- * ⚠ 并发：池由调用者拥有，单线程下成立。 */
+ *  `lz2_obj_used(p)` 仍是**历史分配游标**（只增）；不要把它当"已用容量"。
+ *  并发：池由调用者拥有，单线程下成立。 */
 
 uint32_t lz2_obj_room(const lz2_obj_pool *p);
 
@@ -468,7 +468,7 @@ lz2_err lz2_obj_declare(const lz2_arena *a, lz2_obj_pool *p, uint32_t const_id,
                         uint32_t height, uint8_t info_mask, lz2_handle *out);
 
 /* 读某条声明记下的世代号。未声明 ⇒ `LZ_E_OBJ_NOT_FOUND`。 */
-/* R197: the recorded identity is `(arena pointer, arena->gen)` -- NOT a number the
+/*  the recorded identity is `(arena pointer, arena->gen)` -- NOT a number the
  * caller supplies. A stale generation (the arena was re-initialised) or a different
  * arena both fail the comparison, and `gen == 0` (never initialised) never matches. */
 lz2_err lz2_obj_decl_origin(const lz2_obj_pool *p, uint32_t const_id,
@@ -487,7 +487,7 @@ int      lz2_obj_decl_transparent(const lz2_obj_pool *p, uint32_t const_id);
 uint32_t lz2_obj_decl_height(const lz2_obj_pool *p, uint32_t const_id);
 
 /* ------------------------------------------------------------------ */
-/* K-7.1/K-7.2：八个可选头的**值**（R181）                          */
+/* K-7.1/K-7.2：八个可选头的**值***/
 /* ------------------------------------------------------------------ */
 /*
  * 修前只有"存在性"（`info_mask`）：能问"有没有 NAME 头"，
@@ -510,7 +510,7 @@ uint32_t lz2_obj_decl_height(const lz2_obj_pool *p, uint32_t const_id);
  *   · 对已失效句柄 ⇒ `LZ_E_BAD_REF`
  *   · 项类头写 `LZ2_TERM_NONE` ⇒ `LZ_E_BAD_REF`（"有头但值为空"自相矛盾）
  */
-/* **OBJ-SCALAR32 (R263)**: the scalar heads are stored in **32 bits**.
+/* **OBJ-SCALAR32 **: the scalar heads are stored in **32 bits**.
  * `set` takes `uint64_t` but **refuses anything above 0xFFFFFFFF** with
  * `LZ_E_BAD_REF` -- an error, never a silent truncation. `get` returns
  * `uint64_t` zero-extended. The six heads are metadata, so 32 bits is ample;
@@ -520,9 +520,9 @@ lz2_err lz2_obj_set_info_scalar(lz2_obj_pool *p, lz2_handle h, uint8_t bit,
                                 uint64_t v);
 lz2_err lz2_obj_get_info_scalar(const lz2_obj_pool *p, lz2_handle h, uint8_t bit,
                                 uint64_t *out);
-/* ★ **OBJ-INFO-ARENA**（R192，审核 #10 D7）**：项类头的值也必须**存在**。
+/*  **OBJ-INFO-ARENA****：项类头的值也必须**存在**。
  *
- * `[R190 审核实测]` 旧版没有 arena 参数 ⇒ **任何非 0 句柄**都能存。
+ * `` 旧版没有 arena 参数 ⇒ **任何非 0 句柄**都能存。
  * 而一个悬空的 NAME 会让 `locate` 与**任何**名字都冲突（因为比较失败
  * 走了保守分支），而 `invariant` 看不见。
  *
@@ -535,7 +535,7 @@ lz2_err lz2_obj_get_info_term(const lz2_arena *a, const lz2_obj_pool *p,
                               lz2_handle h, uint8_t bit, lz2_term *out);
 
 /* ------------------------------------------------------------------ */
-/* K-7.4：`locate` —— 重名冲突由**内核**裁决（R181）                    */
+/* K-7.4：`locate` —— 重名冲突由**内核**裁决*/
 /* ------------------------------------------------------------------ */
 /*
  * KERNEL.md §7.2 逐字：
@@ -551,12 +551,10 @@ lz2_err lz2_obj_get_info_term(const lz2_arena *a, const lz2_obj_pool *p,
  *   · 没找到 ⇒ `LZ_OK`，`*out_conflict == LZ2_HANDLE_NONE`。
  *   · `name == LZ2_TERM_NONE` ⇒ `LZ_E_BAD_REF` · `*out_conflict == NULL` ⇒ `LZ_E_INTERNAL`
  *   · 空对象层（`p == NULL`）⇒ `LZ_OK`且无冲突（不崩），
- *     **不需要 `a`**（R184：修前先判 `a == NULL` ⇒ 与本行矛盾）
- *
- * ## 不可判 ⇒ **按冲突计**（R184，安全方向）
- *
+ *     **不需要 `a`***
+ * ## 不可判 ⇒ **按冲突计***
  * `lz2_struct_eq` 在**步数预算耗尽**时返回 0（"不等"，CONST-01）。
- * `[R183 审核 D5]` 本函数曾把那个 0 当成"确实不同"
+ * `` 本函数曾把那个 0 当成"确实不同"
  * ⇒ **超大的同名对象被静默放行**。那是危险方向。
  *
  * ⇒ 现在：先有界地数两侧的节点数。
@@ -568,10 +566,10 @@ lz2_err lz2_obj_get_info_term(const lz2_arena *a, const lz2_obj_pool *p,
  *
  * 为什么需要 `a`：名字是**项**，而项的结构相等需要 arena
  * （`lz2_struct_eq` 从 `term.h`，M0 —— 不引入新依赖）。
- * ⚠ 必须用**结构**相等而不是句柄相等：两个同名对象很可能
- *   拿着命名不同句柄的同一个名字（`[R178]` 刚经历过这个形态）。
+ *  必须用**结构**相等而不是句柄相等：两个同名对象很可能
+ *   拿着命名不同句柄的同一个名字（`` 刚经历过这个形态）。
  */
-/* ★ **OBJ-SET-NAME（R233）**：写名字前**先问 `lz2_obj_locate`**。
+/*  **OBJ-SET-NAME**：写名字前**先问 `lz2_obj_locate`**。
  *
  * `lz2_obj_set_info_term` 不查重名 ⇒ 前端可以把同一个名字写到若干个对象上而
  * 永远不知道；而为此存在的 `LZ_E_OBJ_BAD_NAME`(66) 在全 `src/` 没有发射者。
@@ -587,7 +585,7 @@ lz2_err lz2_obj_locate(const lz2_arena *a, const lz2_obj_pool *p, lz2_term name,
                        lz2_handle self, lz2_handle *out_conflict);
 
 /* ------------------------------------------------------------------ */
-/* K-7.3：类型与实例二分（R182）                                */
+/* K-7.3：类型与实例二分*/
 /* ------------------------------------------------------------------ */
 /*
  * KERNEL.md §7.2 逐字：
@@ -620,9 +618,9 @@ lz2_err lz2_obj_locate(const lz2_arena *a, const lz2_obj_pool *p, lz2_term name,
  *   · 已绑定过 ⇒ `LZ_E_BAD_REF`（不静默改类）
  *   · 任一方已失效 ⇒ `LZ_E_BAD_REF`
  */
-/* ★ **OBJ-TYPESPLIT**（R184 审核 D3/D4）**：`type_id` 的三种**保留含义必须分开**。
+/*  **OBJ-TYPESPLIT****：`type_id` 的三种**保留含义必须分开**。
  *
- * `[R183 审核实测]` 三者曾经共用 `16`，于是：
+ * `` 三者曾经共用 `16`，于是：
  *   · `is_type(常量声明) == 1`            ⇐ 声明被当成对象类型
  *   · `bind_instance(I, 常量声明)` 被接受   ⇐ 声明可做类型
  *   · `resolve_const(声明)` 返回它的 **body**  ⇐ 声明与绑定不分
@@ -635,21 +633,21 @@ lz2_err lz2_obj_locate(const lz2_arena *a, const lz2_obj_pool *p, lz2_term name,
  *     BIND  17  `Const(c) ↔ Ind` 登记表的一条绑定
  *     DECL  18  常量**声明**（类型/体/可展开/高度）
  *
- * ⚠ `LZ2_OBJ_TYPE_MIN` 仍然是**层下界**（K-7.5）；三个保留值都 `>= MIN` ⇒ 都合法。 */
-/* `locate` 的“小到可以相信 `struct_eq`”的节点上界（R184）。
+ *  `LZ2_OBJ_TYPE_MIN` 仍然是**层下界**（K-7.5）；三个保留值都 `>= MIN` ⇒ 都合法。 */
+/* `locate` 的“小到可以相信 `struct_eq`”的节点上界。
  * 遵据 `struct_eq` 的步数预算（`cap * 8`，cap = 2048 ⇒ 16384），8192 留 2× 余量。 */
-/* ★ **R190**：上限从 8192 降到 **1024**。
- * `[R189 审核 D1]` 旧值是假命题：`struct_eq` 不只在**步数**预算
+/*  **R190**：上限从 8192 降到 **1024**。
+ * `` 旧值是假命题：`struct_eq` 不只在**步数**预算
  * （`cap*8 = 16384`）耗尽时返 0，它在**表压不进 2048 槽栈**时也返 0。
  * ⇒ 可信区上界必须**同时低于** 2048（槽栈）与 16384（步数）。
  * 1024 留 2× 余量，且 `node_count_bounded` 现在**递归计表元素**
  * ⇒ 两侧都 ≤ 1024 时，`struct_eq` 的步数与槽数都不可能超限。 */
-/* ★★ **R709（审核 #708 的 D1）**：这个常量必须**从 `struct_eq` 的槽容量派生**。
+/*  **R709（D1）**：这个常量必须**从 `struct_eq` 的槽容量派生**。
  *
  * 旧写是硬编码 `1024u`，理由写着"两侧都 ≤ 1024 节点 ⇒ `struct_eq` 不可能耗尽预算"。
  * **那个理由是假的**：`struct_eq` 的待定对栈是 `LZ2_MAX_TERM_STR_CAP`（= 2×`LZ2_MAX_STRUCT_DEPTH`）。
  *
- * `[实测，审核 #708，cap=16]两条独立构造、结构相等、共同名字：
+ * `[实测，，cap=16]两条独立构造、结构相等、共同名字：
  *
  *     depth=255（size=511） ⇒ `struct_eq`=1 ⇒ `locate` 报冲突 ⇒ `set_name`=66（拒绝，**正确**）
  *     depth=256（size=513） ⇒ `struct_eq`=0（**槽栈耗尽**）⇒ `locate` 当成不同 ⇒ `set_name`=**0**（**重名被静默接受**）
@@ -658,9 +656,9 @@ lz2_err lz2_obj_locate(const lz2_arena *a, const lz2_obj_pool *p, lz2_term name,
  * ⇒ "可信区"必须从槽容量派生，而且**留一个槽的余量**（根对先入栈）。定小了的方向是安全的：
  *   更多的名字会走"不可数 ⇒ 保守当冲突"的分支（**拒绝**，而不是静默接受）。
  *
- * ⚠ 本常量与 `node_count_bounded` 的 `limit` 参数同源；后者的栈容量也是 `LZ2_MAX_STRUCT_SIZE_MAX`。 */
+ *  本常量与 `node_count_bounded` 的 `limit` 参数同源；后者的栈容量也是 `LZ2_MAX_STRUCT_SIZE_MAX`。 */
 #define LZ2_OBJ_LOCATE_NODES ((uint32_t)((LZ2_MAX_TERM_STR_CAP) - 1u))
-/* R709：常量与槽容量的关系必须在**编译期**成立 —— 否则 D1 会静默回来。
+/* 常量与槽容量的关系必须在**编译期**成立 —— 否则 D1 会静默回来。
  * （用 `_Static_assert` 而不是 `#if`：后者无法求值强制转换。） */
 _Static_assert((LZ2_MAX_TERM_STR_CAP) >= 2u,
                "LZ2_OBJ_LOCATE_NODES must leave at least one slot of headroom");
@@ -669,9 +667,9 @@ _Static_assert((LZ2_MAX_TERM_STR_CAP) >= 2u,
 #define LZ2_OBJ_TYPE_BIND (LZ2_OBJ_TYPE_MIN + 1u) /* 17 */
 #define LZ2_OBJ_TYPE_DECL (LZ2_OBJ_TYPE_MIN + 2u) /* 18 */
 
-#define LZ2_OBJ_TYPE_KIND (LZ2_OBJ_TYPE_MIN + 3u) /* 19 -- OBJ-KIND (R266) */
+#define LZ2_OBJ_TYPE_KIND (LZ2_OBJ_TYPE_MIN + 3u) /* 19 -- OBJ-KIND */
 
-/* ★ **OBJ-KIND（R266）：**kind 是对象**。来源 `design/kernel/OBJECT-MODEL.md` §16。
+/*  **OBJ-KIND：**kind 是对象**。来源 `design/kernel/OBJECT-MODEL.md` §16。
  *
  * D-12：两层语法。底座是 HARD-11（Sort/Var/Const/Pi/Lam/App/Ind/Construct/Case/Fix/LetIn，
  * 判据：内核的判定规则里对它取分支）；KIND-12 在**对象层**。
@@ -752,7 +750,7 @@ typedef struct lz2_kind_type {
 } lz2_kind_type;
 
 /* 注册（OM-17：域检查 + 五条交叉约束 + 重复/退役）。成功时 `*out` 是该 kind 对象的句柄。 */
-/* ★ **OBJ-TWO-COUNTERS（R267）**：OBJECT-MODEL §4.4 / INV-OM-4 的**双计数**。
+/*  **OBJ-TWO-COUNTERS**：OBJECT-MODEL §4.4 / INV-OM-4 的**双计数**。
  *
  *     ref_count      被需要的根数 —— 对象因"被依赖"而活
  *     handle_count   未结束的 open 数（0..65535）—— 对象因"被寻址"而可访问
@@ -770,7 +768,7 @@ lz2_err lz2_obj_kind_get(const lz2_obj_pool *p, lz2_kind k, lz2_kind_type *out);
 
 /* 按句柄取（验类型与世代）。 */
 lz2_err lz2_obj_kind_at(const lz2_obj_pool *p, lz2_handle h, lz2_kind_type *out);
-/* ★ **OBJ-KIND-DEFAULTS（R276，OM-17.1）**：内核**自带**那十三条 KindType 记录。
+/*  **OBJ-KIND-DEFAULTS**：内核**自带**那十三条 KindType 记录。
  *
  * 三张"表"是它们的**投影**，由 `tools/gen_kind_views.py` 生成到
  * `design/kernel/generated/KIND-VIEWS.md`，并以 `--check` 做"删掉、重生、逐字节复原"的判据。
@@ -792,7 +790,7 @@ typedef struct lz2_kind_row_341 {   /* §3.4.1 的五列 */
     lz2_kind_trust     trust;
 } lz2_kind_row_341;
 
-/* ★ **R347（U-4 / OM-18）**：列名与语义按 §16.4 重建。映射在 `OBJ-V2` §15.7.1：
+/*  **R347（U-4 / OM-18）**：列名与语义按 §16.4 重建。映射在 `OBJ-V2` §15.7.1：
  *   `sig_change  := sig_visible`（mod 非 none 时归 0）
  *   `body_change := prop` —— **直接就是那个三值**，不是再派生一个 int。
  * 旧版把它写成 `{has_body, sig_visible}` ⇒ 不是 OM-18 的行。`has_body` 仍在**记录**里
@@ -802,7 +800,7 @@ typedef struct lz2_kind_row_sig {
     lz2_kind_prop body_change;
 } lz2_kind_row_sig;
 
-/* ★ **R347（U-4 / OM-18）**：`§8.2.2` 的三列。映射（§15.7.1）：
+/*  **R347（U-4 / OM-18）**：`§8.2.2` 的三列。映射（§15.7.1）：
  *   `trusted_base := (trust == LZ2_TRUST_EVIDENCE)`   —— OM-18 逐字给出
  *   `assume_like  := (trust == LZ2_TRUST_NONE)`       —— 两值枚举的另一半
  *   `opaque_like  := (down != LZ2_DOWN_YES)`          —— 不向内核/所有人下沉 ⇒ 对观察者像 opaque */
@@ -819,7 +817,7 @@ void lz2_obj_kind_view_sig(const lz2_kind_type *kt, lz2_kind_mod mod,
 void lz2_obj_kind_view_trust(const lz2_kind_type *kt, lz2_kind_mod mod,
                              lz2_kind_row_trust *out);
 
-/* ★ **OBJ-DECL-KIND（R269）**：`kind` 与 `mod` 是**声明**的属性（D-13.2）。
+/*  **OBJ-DECL-KIND**：`kind` 与 `mod` 是**声明**的属性（D-13.2）。
  *
  * 存储在 `flags`（条目不变）：bit0 TRANSPARENT，bit1-2 mod，bit3-6 kind，bit7 闭。
  * `set_kind` 要求该 kind **已注册**：—— kind 是对象，声明不得指向一个不存在的对象。
@@ -842,7 +840,7 @@ lz2_err lz2_obj_bind_instance(lz2_obj_pool *p, lz2_handle inst,
 
 /* 三个查询。对无效句柄：`is_*` 返 0，`instance_type` 返 `BAD_REF`。 */
 int      lz2_obj_is_type(const lz2_obj_pool *p, lz2_handle h);
-/* OBJ-THREE-WAY (R196, audit #11): every LIVE handle is exactly one of three.
+/* OBJ-THREE-WAY : every LIVE handle is exactly one of three.
  *
  *   type (META)          is_type=1  is_instance=0  is_record=0
  *   instance (plain)     is_type=0  is_instance=1  is_record=0
@@ -851,7 +849,7 @@ int      lz2_obj_is_type(const lz2_obj_pool *p, lz2_handle h);
  *
  * Before this, a record and a dead handle were both (0,0) -> the classification
  * was incomplete at the observable level. */
-/* ★ **命名澄清（R236）**：`lz2_obj_is_record` 问的是**"登记记录"**（`cid != 0`，BIND 也算），
+/*  **命名澄清**：`lz2_obj_is_record` 问的是**"登记记录"**（`cid != 0`，BIND 也算），
  * **不是**"CIC 的 record 类型"。CIC 的记录字段属于 term 层（`Ind`/`Construct`/`Case`），
  * 对象层不提供也不应提供它们的读写。
  *
@@ -872,11 +870,11 @@ int lz2_obj_layer_ok(uint32_t type_id);
  *   `LZ_E_INTERNAL`⇒ 破坏（`used > cap` / 活动槽的 `refcount == 0` / 空闲槽的
  *                     `refcount != 0`）
  *
- * ⚠ 它**不**改变任何判定 —— 调用它是为了诊断，不是为了"通过检查后就能用"。 */
+ *  它**不**改变任何判定 —— 调用它是为了诊断，不是为了"通过检查后就能用"。 */
 lz2_err lz2_obj_invariant(const lz2_obj_pool *p);
 
 
-/* ★ **Stage E（R248）：对象表的序列化**。项的身份由调用者提供。
+/*  **Stage E：对象表的序列化**。项的身份由调用者提供。
  *
  * 与 K-7A.2 "不引入序列化"的关系：那条禁令的理由是"声明绑定 `(arena 指针, gen)`"。
  * 本接口**不**序列化指针与 gen：项由 `term_id`/`term_of` 在两侧映射。
@@ -885,7 +883,7 @@ lz2_err lz2_obj_invariant(const lz2_obj_pool *p);
  * 外部不可信（R2）：`lz2_obj_load` 对每一个字段取证（魔数/版本/计数/cid 唯一/term id 可译/装得下）。
  * **错误后池处于未定义状态** ⇒ 调用者应重新 `lz2_obj_pool_init`。
  *
- * ## ★ **R687（审核 #680 的 D1 剩余半）**：两条以前**没写**的语义
+ * ##  **R687（D1 剩余半）**：两条以前**没写**的语义
  *
  *   1  **`epoch` 是信息，不是闸门。** 流里的 `epoch` 是源 arena 声明时的世代；载入不要求它相等
  *      （否则一个被复用过的源 arena 产的流永远装不进新进程）。载入条目一律盖章
@@ -895,9 +893,9 @@ lz2_err lz2_obj_invariant(const lz2_obj_pool *p);
  *      **每一条声明持有 1 个引用**。源端 `refcount = 3` 的条目载回来就是 1。
  *      理由：handle 本身不被序列化，把 `refcount > 1` 还原成一个没有对应 handle 的计数
  *      会造出 `invariant` 无法解释的形状。需要多重引用的调用者应在载入后自行 `ref`。 */
-/* The stream is **version 4** (R684: `ty`/`payload` now travel as `term_id`s instead of arena
+/* The stream is **version 4** ( `ty`/`payload` now travel as `term_id`s instead of arena
  * handles -- before that a load into another arena silently bound the WRONG terms, which is the one
- * thing this interface promises not to do). Version 3 (R352) added `retired_mask`; R263 narrowed the
+ * thing this interface promises not to do). Version 3 added `retired_mask`; R263 narrowed the
  * scalar heads to 32 bits (one u32 each instead of two). **A stream of any other version is rejected
  * by the version check rather than misread** -- so a v3 stream is refused, not silently re-interpreted
  * (the caller must re-save with the current build). */
@@ -910,7 +908,7 @@ typedef struct lz2_obj_io {
     void *ctx;
 } lz2_obj_io;
 
-/* ★ **R337（U-9 / INV-OM-5 / OM-4.1a）**：对象表的**只读转储**。
+/*  **R337（U-9 / INV-OM-5 / OM-4.1a）**：对象表的**只读转储**。
  *
  * 存在的理由：`INV-OM-5` 要求"两个计数的差异可被报告"，而实现里只有**单对象查询**
  * （`lz2_obj_refcount` / `lz2_obj_handle_count`）—— 没有一个面能回答"整张表现在长什么样"。

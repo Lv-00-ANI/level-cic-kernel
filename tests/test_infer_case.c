@@ -26,7 +26,7 @@
  * 本文件用**同一种**构造（`Sort k` 当占位元素）—— `argcheck.c` 的组 A 也这么做
  * （`test_theta_args.c` 的文件头 §"大量用例落在元素层对宇宙层上"）。
  *
- * ⚠ 这套夹具**不**声称"这就是一个真的 CIC 世界"（`Sort` 既当宇宙又当元素
+ *  这套夹具**不**声称"这就是一个真的 CIC 世界"（`Sort` 既当宇宙又当元素
  *   在真世界里是不合法的）。它只用来**触发**本块的规则，并把**规则本身**
  *   的每一格钉住 —— 与 `test_theta_args.c` 的既有做法**同一条**纪律。
  */
@@ -67,7 +67,7 @@ static void ck_err(lz2_err got, lz2_err want, const char *what) {
 /* 「**确定**的拒绝」= `kind == INC` 且 `has_err` 且 `err == LZ_E_STUCK`。
  * 依据：`lz2_v_err`（`term.c:71-85`）把每个错误码都映射成 INC；上层要区分的
  * 是 `has_err`（"我们知道它错"）而不是 `kind`（"这个判定确定不确定"）。
- * ⚠ 这一条**不是** B8 引入的：`inf_app` / `inf_ty_eq` 一直是这个口径，
+ *  这一条**不是** B8 引入的：`inf_app` / `inf_ty_eq` 一直是这个口径，
  *   `test_theta_args.c` 的 `ck_stuck` 与它**同一条**。 */
 static void ck_stuck(lz2_verdict v, const char *what) {
     if (lz2_v_is_inc(v) && lz2_v_has_err(v) && v.err == LZ_E_STUCK) {
@@ -192,13 +192,13 @@ static lz2_err build_nat(nat_world *w) {
  * `A = Var3  n = Var2  x = Var1  xs = Var0`（整条链的外层视角）。
  * 头部是 `Const(900)`（`sig.h` 明写"头部不要求是本 `Ind` 节点"）。
  *
- * ## ★ 不可达分支靠什么造出来
+ * ##  不可达分支靠什么造出来
  *
  *   `nil` 的返回索引 = `i`（**就是它的参数**），`cons` 的返回索引 = `n`。
  *   ⇒ 把 motive 的索引 binder 换一个**不同的常量**（如 `Sort 9`），
  *     `scrut` 的索引是 `Sort 8` 而 `nil` 的 `indices_k` 是 `Sort 9`
  *     ⇒ `conv` 判 **NO** ⇒ 该分支**不可达**（D5）。
- *     ⚠ 这里 `Vec` 的索引是 `Nat`，而 `Sort 9` 只是"一个不同的项"——
+ *      这里 `Vec` 的索引是 `Nat`，而 `Sort 9` 只是"一个不同的项"——
  *       本文件的 `Vec` 只是**形状**夹具，不声称它是真的 `Nat`。 */
 typedef struct {
     lz2_term vconst;
@@ -277,7 +277,7 @@ int main(void) {
     printf("\n[组 L  LetIn：类型 = bod 的类型，出 binder 时 lower 1 层]\n");
     /* ================================================================== */
     {
-        /* ★ **Q1 的判据**（本文件的重心）：`bod = Var 0` 时结果必须 lower。
+        /*  **Q1 的判据**（本文件的重心）：`bod = Var 0` 时结果必须 lower。
          *
          *   Θ = [P : Prop, v : P]            ⇒ Var 0 = v, Var 1 = P
          *   项 = `LetIn(ty := P, val := Var 0, bod := Var 0)`
@@ -295,7 +295,7 @@ int main(void) {
          *       ⑤ `lower 1` ⇒ `T`
          *   ⇒ 结果必须是 `T`（`Var 0`），**不是** `Var 1`。
          *
-         *   ⚠ 若漏掉 ⑤，结果是 `Var 1` —— 在**原** Θ（深度 1）里越界，
+         *    若漏掉 ⑤，结果是 `Var 1` —— 在**原** Θ（深度 1）里越界，
          *     表现为 `BAD_DEBRUIJN`。⇒ 这条断言**同时**钉住"lower 发生了"。 */
         lz2_term base[1];
         lz2_term li = LZ2_TERM_NONE;
@@ -305,7 +305,7 @@ int main(void) {
         lz2_verdict v;
         uint32_t d0;
 
-        /* ⚠ **三个句柄必须预先取好**：`lz2_letin(g_a, srt(1u), vvar(0u), vvar(0u))`
+        /*  **三个句柄必须预先取好**：`lz2_letin(g_a, srt(1u), vvar(0u), vvar(0u))`
          *   的两个 `vvar(0u)` 在**同一次**函数调用里 ⇒ 参数求值顺序**未指定**
          *   ⇒ `[实测]` gcc 下 `bod` 字段可能是**另一个** `Var 0` 节点的句柄。
          *   语义上无害（同一个索引），但断言 `ty == vvar(0)` 就成了"比句柄"，
@@ -330,14 +330,14 @@ int main(void) {
            "L-4 ★ Θ 深度回到 1（inf_letin 的 pop 有效）");
     }
     {
-        /* ⚠ **Q2**：`ty` / `val` **不**多占一层。
+        /*  **Q2**：`ty` / `val` **不**多占一层。
          *
          *   `LetIn(Type0, Var0, Var1)`：
          *     `bod = Var 1` 在扩展 Θ（`[T, T]`）下是 **T 自己**（跳过刚推的
          *     `x : T`）⇒ `infer` = `Sort 1`；出 binder 后无自由 Var
          *     ⇒ 结果 `Sort 1`。
          *
-         *   ⚠ 若实现把 `ty` 也当成一层绑定（`Θ' = [T, ty, T]`），`Var 1`
+         *    若实现把 `ty` 也当成一层绑定（`Θ' = [T, ty, T]`），`Var 1`
          *     会指到 `ty` 而不是 `T` ⇒ 结果变 `Var *` ⇒ 本格红。
          *   ⇒ 这一格钉的是 **Q2**（`ty`/`val` 不多占一层）。 */
         lz2_term base[1];
@@ -400,7 +400,7 @@ int main(void) {
         ck_err(lz2_letin(g_a, tv, v0, v0, &li), LZ_OK,
                "L-10 夹具：LetIn(Type0, Var0, Var0)");
         v = infer_t(th, li, &ty);
-        /* ★ **实测推翻了这个用例的预期，登记在这里（P-65：明说）**
+        /*  **实测推翻了这个用例的预期，登记在这里（P-65：明说）**
          *
          *   预期是"`P : Prop` 而 `ty = Type 0` ⇒ `check` 不等 ⇒ 拒绝"。
          *   `[实测]` **它给出 YES**，根因**不在** `inf_letin`：
@@ -414,7 +414,7 @@ int main(void) {
          *         `lz2_conv_core` 的直接探针（同一对句柄 ⇒ NO）不一致**
          *     ⇒ 差异**只**在"Θ 非空 + 项来自 `infer`"这一种组合上出现。
          *
-         *   ⚠ 本块**不去改 `conv`**：它是 B8 明确不许动的文件（任务书：
+         *    本块**不去改 `conv`**：它是 B8 明确不许动的文件（任务书：
          *     不动 whnf.c / posjudge.c / argcheck.c / sig.c / rewrite.c），
          *     而 `conv.c` 的更动会动 96+46+34 条已校准断言。
          *   ⇒ 本格**不**断言"拒绝"（那是假的），只钉一条**真**的：
@@ -425,7 +425,7 @@ int main(void) {
          */
         /* 实测：lz2_check(P : Type 0) 单独调用 = YES（与 conv_core 直接探针不一致，
          * 登记在 TODO-B8-5）。本格只钉一条真的：LetIn 的裁决**不是** YES。 */
-        /* ★ **RPIA-03（2026-11）**：断言从 `is_no` 改为 `is_inc`。
+        /*  **RPIA-03（2026-11）**：断言从 `is_no` 改为 `is_inc`。
          *
          * ## 为什么改（这不是"把红线改绿"）
          *
@@ -473,7 +473,7 @@ int main(void) {
          *   `scrut = Ind(Nat)` 本身（AUTO 档：`infer(scrut)` 的 whnf 是
          *     `App(…Ind…)`？—— 不：`infer(Ind)` 给的是 `Sort k`，见下。
          *
-         * ⚠ **本仓的一个真实限制**（B8 实测发现，登记 §TODO-B8-2）：
+         *  **本仓的一个真实限制**（B8 实测发现，登记 §TODO-B8-2）：
          *   `infer(scrut = Ind(Nat))` 的 whnf 是 **`Sort k`**（块 2 的规则：
          *   `Ind` 的类型是 `Π…s`，零参数零索引 ⇒ 直接 `Sort s`）。
          *   而 `Case` 要的是 `scrut` 的**类型**是归纳实例（`Nat` 本身）——
@@ -487,7 +487,7 @@ int main(void) {
          *     没有可构造的夹具**：`Ind` 是一个**声明**节点，不是"类型宇宙里
          *     的一个常量"（没有 `Const` 指向它 ⇒ 无法把它当类型用）。
          *     ⇒ 本组只钉"**不炸、不假 YES**"，并在文件尾登记。
-         *     ⚠ 真正的解除条件：给 `Ind` 一个能被 `infer` 当成"类型"的形态
+         *      真正的解除条件：给 `Ind` 一个能被 `infer` 当成"类型"的形态
          *       （`Const` 或一个新的 `Type` 构造子）—— 属表示层，不在 B8。 */
         lz2_term mot = lam(nw.nat, srt(0u));
         lz2_term br = lam(vvar(0u), srt(1u));
@@ -560,13 +560,13 @@ int main(void) {
          *   `scrut : App(Const 900, …)` —— `Const` 当归纳头。
          *   ⇒ 内核查不到构造子表 ⇒ `LZ2_CUT_LOOKUP`（与 `inf_construct` 同一条）。
          *
-         *   ⚠ 本格要**绕过** S1（`infer(scrut)` 要先给出那个类型）。
+         *    本格要**绕过** S1（`infer(scrut)` 要先给出那个类型）。
          *   ⇒ 用 `Θ = [u : Vec-型]` 不行（Θ 存的是类型项，可以放
          *     `App(Const900, …)`！）—— 那正是这里要的：
          *     `base[0] = App(vconst, Sort 8)`，`scrut = Var 0`
          *     ⇒ `infer(Var 0)` = `App(Const900, Sort8)` ⇒ `whnf` 是应用串
          *     ⇒ `I = Const 900` ⇒ `!lz2_is_ind` ⇒ **INC + LOOKUP**。
-         *     ⚠ 但 `n_a = 1` 而 `Const` 的 `Ind` 表查不到 ⇒ 在 INC 之前
+         *      但 `n_a = 1` 而 `Const` 的 `Ind` 表查不到 ⇒ 在 INC 之前
          *       不会走到 S4（INC 在 S1 的 `is_ind` 判据处就返回）。✓ */
         lz2_term base[1];
         lz2_term mot = lam(vw.ty0, lam(ap(vw.vconst, vvar(0u)), srt(0u)));
@@ -597,7 +597,7 @@ int main(void) {
          * `motive`/`scrut` 两个字段必须**原样**保留（`rewrite.c` 的 Q3：
          * 两者都在 `offset`，不换视角）。⇒ 这里用 `lz2_try_case_*` 读回来比。
          *
-         * ⚠ 它钉的是**表示层**而不是类型规则 —— 之所以放在本文件，是因为
+         *  它钉的是**表示层**而不是类型规则 —— 之所以放在本文件，是因为
          *   块 4 的 Q3（"`Case` 不占绑定层"）**两条**结论里有一条是
          *   "结果 = `App(motive, scrut)`，不 lower"，而那条的另一半
          *   （字段原样）在这里可测。 */
@@ -645,7 +645,7 @@ int main(void) {
      *     branch = λ(A : Type0). Prop                 构造子 1 层 ⇒ 期望 `Π(Type0). T_k`
      *     T_k    = `Prop`（链体）                        ⇒ 期望 = `Π(Type0). Prop`
      *
-     * ⚠ `motive` 的第二层 binder（`y : Prop`）在本形态里是**占位**：
+     *  `motive` 的第二层 binder（`y : Prop`）在本形态里是**占位**：
      *   `n_indices = 0` 时 S3 只剥 1 层，第 2 层只是让 `whnf(m_ty)` 有足够层数。
      *   它不是"真实的索引 binder"—— 见 §TODO-B9-1（`n_indices >= 1` 时
      *   S2 与 S3 的要求**互相冲突**，那是规则层面的问题，不是夹具问题）。 */
@@ -678,7 +678,7 @@ int main(void) {
            "S-3 ★ `infer(App(Ind,Sort0))` = **Sort**（应用后是类型表达式）");
 
         /* motive：首层域必须是 Z（S2），层数 2（S3 剥 n_indices+1 = 1 层之后仍有余） */
-        motive = lam(Z, srt(1u));   /* R612: one fewer Pi (audit #593 D-1) */
+        motive = lam(Z, srt(1u));   /*  one fewer Pi (audit #593 D-1) */
         v = infer_t(th, motive, &m_ty);
         ck(lz2_v_is_yes(v) && lz2_is_pi(g_a, m_ty),
            "S-4 ★ `infer(motive)` = **Π**（motive 的类型是一条 Π 链）");
@@ -713,7 +713,7 @@ int main(void) {
     }
     {
         /* ================================================================
-         * **S-12 / S-13 ★★★ D3 的入口（2026-11-14 第 183 轮补）**
+         * **S-12 / S-13  D3 的入口（2026-11-14 补）**
          *
          * ## 为什么必须补这一格（对抗性审核 7 的 M3 实验）
          *
@@ -739,7 +739,7 @@ int main(void) {
          *     ⇒ 它的类型是 `Π(Type0). Type0` ≠ `Π(Type0). Prop`
          *     ⇒ D3 要求：可达分支**必须**比过 ⇒ 裁决**不得**是 YES
          *
-         * ⚠ **诚实边界**：本格钉的是"**不会假 YES**"，不是"一定是 NO"。
+         *  **诚实边界**：本格钉的是"**不会假 YES**"，不是"一定是 NO"。
          *   若 `inf_case_branch` 在别的环节先给出 INC（例如可达到性判不了），
          *   本格仍然成立（INC 也不是 YES）。这与 D-2 的口径一致。 */
         lz2_term pv[1], c1[1], bv[1], base[1];
@@ -764,7 +764,7 @@ int main(void) {
         ck(theta_reset(th, base, 1u) == 1u, "S-13 夹具 Θ = [u : Z]");
         scr = vvar(0u);
 
-        /* ★ 错的分支体：`λ(A : Type0). Type0`，而期望是 `Π(Type0). Prop` */
+        /*  错的分支体：`λ(A : Type0). Type0`，而期望是 `Π(Type0). Prop` */
         br2 = lam(srt(1u), srt(1u));
         bv[0] = br2;
         bt = tbl(bv, 1u);
@@ -823,7 +823,7 @@ int main(void) {
  * §TODO-B9 —— CIC-B9 的实测修正（**推翻 B8 的两条判断**）
  * ============================================================================
  *
- * ## B9-0  ★ B8 的判断**错了**，parent 是对的：`Ind` **能**当类型构造器用
+ * ## B9-0   B8 的判断**错了**，parent 是对的：`Ind` **能**当类型构造器用
  *
  *   `[实测, work/cic_b9/probe_ind4.c]`（可复跑）：
  *
@@ -847,7 +847,7 @@ int main(void) {
  *   修法：按 `n_indices` 遍历 + 参数位置填新 `Var`（与 S5 同一个占位理由）。
  *   ⇒ 组 S 的 10 条断言就是这次修复的判据。
  *
- * ## B9-2  ★ D5（不可达分支）**仍然做不到** —— 这次是**实现层**的原因
+ * ## B9-2   D5（不可达分支）**仍然做不到** —— 这次是**实现层**的原因
  *
  *   `[实测, work/cic_b9/probe_b9_d5.c]`（`n_indices = 1`，两个同形构造子，
  *   motive 用 3 层 —— 见 B9-3）：

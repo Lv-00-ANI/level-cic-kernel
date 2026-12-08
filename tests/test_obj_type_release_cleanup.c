@@ -1,7 +1,7 @@
 /* test_obj_type_release_cleanup.c - a legal create/bind/unref sequence must leave the pool consistent
  *                                    (audit #708 D3)
  *
- * ## 缺陷（审核 #708 D3，实测）
+ * ## 缺陷（D3，实测）
  *
  * `lz2_obj_unref` 有一条"**类型被降到 0 引用**"的分支。它清了字段，但比普通释放路径**漏了四件事**：
  *

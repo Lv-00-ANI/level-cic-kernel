@@ -27,7 +27,7 @@
  *   offset <= i < offset+k     ⇒ lift(args[i - offset], offset)
  *   Var(i), i >= offset + k    ⇒ Var(i - k)
  *
- * ⚠️ **R478 修正（审核 #477 实测）**：旧行写的 `args[k-1-i]` 是**错的**，与下面
+ *  **R478 修正（实测）**：旧行写的 `args[k-1-i]` 是**错的**，与下面
  * "与实现一致" 的两行互相矛盾；实测：`Var(1), k=2, [C5,C7] -> Const(7)`（错公式会得 C5）。
  *
  * **args 的顺序**：args[0] 对应**最内层**的绑定（即 Var(0)），
@@ -68,7 +68,7 @@ lz2_err lz2_subst_var(lz2_arena *a, lz2_term body, uint32_t k,
  * **为什么它必须走 `lz2_rewrite`**（K-7B.1）：全内核只有一处结构遍历。
  * 这里**不允许**另写一份递归。
  *
- * ## ★ REFACT-01 / P1：`d == 0` 是**恒等**，且**不分配**
+ * ##  REFACT-01 / P1：`d == 0` 是**恒等**，且**不分配**
  *
  * 出处：[Agda `Substitute/Class.hs`](https://github.com/agda/agda/blob/master/src/full/Agda/TypeChecking/Substitute/Class.hs#L174-L178)
  * `liftS 0 rho = rho`、`composeS rho IdS = rho`。
@@ -82,7 +82,7 @@ lz2_err lz2_subst_var(lz2_arena *a, lz2_term body, uint32_t k,
  * 结果**仍然正确**（rewrite 对 0 位移是恒等），所以**没有任何测试会红**
  * ⇒ 这正是必须写进头文件的那种前提。
  *
- * ⚠ 不要因为"已经实现了"就把这条删掉：`[实测]` 它**曾经只在** `infer.c`
+ *  不要因为"已经实现了"就把这条删掉：`[实测]` 它**曾经只在** `infer.c`
  * 的 `i == 0` 分支里（局部短路），对所有其它以 0 调用的地方不起作用。
  *
  * ## 判据（PORT-01 / A1，`tools/py/gen_a1_shortcircuit.py`）
@@ -98,7 +98,7 @@ lz2_err lz2_subst_var(lz2_arena *a, lz2_term body, uint32_t k,
  *
  * ⇒ 三层的分工：① 管文本，③ 管行为。只做 ① 的话，把判断挪进 `lift_cb`
  *   就能绕过；只做 ③ 的话，"不分配但遍历"（省一次 rewrite 的拷贝）看不出来。
- * ⚠ **诚实边界**：②③ 证明的是 `d == 0` 这一条路径，**不是**"lift 整体正确"。
+ *  **诚实边界**：②③ 证明的是 `d == 0` 这一条路径，**不是**"lift 整体正确"。
  *   lift 的整体正确性由 `lz2_rewrite` 的判据与 `test_regress_round2` 承担。 */
 lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out);
 
@@ -113,7 +113,7 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out);
  * 扩展后它们的视角变了；推完之后得到的结果又回到旧视角
  * （因为它要和 `dom` 一起构成 Π）。⇒ 一进一出，两个方向都要。
  *
- * ⚠ **前提**：`t` 里的自由 Var 索引都 >= d。若出现 `Var i`（i < d），
+ *  **前提**：`t` 里的自由 Var 索引都 >= d。若出现 `Var i`（i < d），
  *   它指向"外面"，不属于本次下降的范围 —— 这种项不是合法的下降输入。
  *   本函数**不报错**，因为 `lz2_rewrite` 的回调签名没有错误通道；
  *   调用方（`inf_pi` / `inf_lam`）由 construction 保证前提成立。
@@ -128,12 +128,12 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out);
  * 的 `SHAPE` 表有两条）。 */
 lz2_err lz2_lower(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out);
 
-/* ★ **R283/R284（审核 #20 的 P2）**：该项在深度 `depth` 下是否**没有自由 Var**。
+/*  **R283/R284（P2）**：该项在深度 `depth` 下是否**没有自由 Var**。
  * 用途：闭项的 `lift` 是恒等 ⇒ 调用者可以省掉那份副本（不改 `lz2_lift` 的契约）。
  * `*budget` 是节点预算；耗尽 ⇒ 返 0（"未证明闭"），调用者退回普通路径。 */
 int lz2_term_is_closed(const lz2_arena *a, lz2_term t, uint32_t depth, uint32_t *budget);
 
 #endif /* LZ2_SUBST_H */
 
-/* R420: binder-aware "does `t` mention Var k" (conservative on table-bearing shapes). */
+/*  binder-aware "does `t` mention Var k" (conservative on table-bearing shapes). */
 int lz2_mentions_var(const lz2_arena *a, lz2_term t, uint32_t k);

@@ -356,7 +356,7 @@ int main(void) {
         lz2_theta_clear(th);
         ck(lz2_theta_push_ex(a, th, s0, 42u, &depth) == LZ_OK,
            "P0-8 ① push T : Prop");
-        /* ⚠ 两次 push 的**存时深度**不同 ⇒ 自然写法也不同：
+        /*  两次 push 的**存时深度**不同 ⇒ 自然写法也不同：
          *     push x 时 sp=1 ⇒ 要让 x : T 只写 `Var 0`
          *     push y 时 sp=2 ⇒ 要让 y : T 只写 `Var 1`
          *   `push_ex` 各自 rebase。**不能用同一个句柄** —— 一条句柄
@@ -435,7 +435,7 @@ int main(void) {
                "P0-11 ⑫d T 的**推入时刻**句柄（Var 0，= inf_lam 推 dom 时用）");
             ck(lz2_var(a, 0u, &vZ) == LZ_OK, "P0-11 ⑫e z 的内视角句柄（Var 0）");
             /* 门禁（P0-11 的教训：先钉住前提，再判结论）。
-             * ⚠ 两个 T 句柄的区别**只有索引**：Var 1 与 Var 0 指同一层绑定，
+             *  两个 T 句柄的区别**只有索引**：Var 1 与 Var 0 指同一层绑定，
              *   但 inf_lam 把 `dom` 原样交给 `theta_push_ex`，而后者会再 lift 1
              *   ⇒ `dom` 必须按**推入时刻**写（`Var 0`）。
              *   写成 `Var 1` ⇒ 变成 Var 2 ⇒ 越界（实测，见 build/_diag5 的表）。 */
@@ -481,7 +481,7 @@ int main(void) {
      *   | Π(x:T). Prop              | YES Sort 1          | YES Sort 1   | YES Sort 1          |
      *   | Π(x:Prop). T（cod=V1）    | YES Sort 0          | YES Sort 0   | YES Sort 0          |
      *
-     * ⚠ **`dom` 与 `cod` 的写法不同，这是 LZ 级的必然结果：**
+     *  **`dom` 与 `cod` 的写法不同，这是 LZ 级的必然结果：**
      *     `dom`（域）在 λ/Π **之外**被解释 ⇒ 写推入时刻的索引（sp=1 时 `Var 0`）。
      *     `cod`（余域）在 **x 的 binder 之内**被解释 ⇒ 写外一层的索引（`Var 1`）。
      *   两者不是"同一个视角的选择"，而是**各自所在的位置**决定的。
@@ -560,7 +560,7 @@ int main(void) {
      * ⇒ 原因：`whnf` 只到**头部**，`struct_eq` 逐字段 ⇒ 只有"Π 的**体**里有 β"
      *   这一类会漏掉。**P0-5 就是这一个缺陷，不多不少。**
      *
-     * ⚠ 曾经用过的例子 `T3 = (λ (y : Π(x:Prop).Prop). y) T1` **测不到 P0-5**：
+     *  曾经用过的例子 `T3 = (λ (y : Π(x:Prop).Prop). y) T1` **测不到 P0-5**：
      *   它的 β 在**头部**，`whnf(T3)` 一次就回 T1 ⇒ 修前也是 YES。
      *   （`tools/p0r05_probe4.py` 实测。留着这条记录防止再被拿回来。） */
 

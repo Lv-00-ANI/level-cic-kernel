@@ -63,7 +63,7 @@ typedef enum {
                      *   · **绑定变量** 走这里（conv_to_ne：lookup_idx 命中栈内绑定）
                      *   · **自由变量** 走 NE_CONST（占位常量 0xF0000000+k）
                      *
-                     * ⚠ 原注释写成"自由变量"是**错的**（与实现相反）。
+                     *  原注释写成"自由变量"是**错的**（与实现相反）。
                      *   见 VERIFICATION.md 的 R-10：注释是整体印象，代码是逐构造子。
                      *   修正于 2026-11，当时 R-9（映射逐构造子验证）直接抓到了它。 */
     NE_CONST = 2,
@@ -112,7 +112,7 @@ lz2_err ne_to_term(ne_arena *na, lz2_arena *a, ne_term t,
 
 /* 名字项上的弱头归约（β + δ）。
  *
- * ⚠ **NE-COV-01 ⑤（签名变更）**：本函数**必须**收 `lz2_arena *a`。
+ *  **NE-COV-01 ⑤（签名变更）**：本函数**必须**收 `lz2_arena *a`。
  *
  *   原因：δ 需要"常量体 → 名字项"的转换，而那一步需要 arena
  *   （`ne_const_body` ⇒ `ne_of_term(na, a, bod, &v)`）。
@@ -144,7 +144,7 @@ lz2_err ne_whnf_ex(ne_ctx *c, ne_arena *na, ne_term t, ne_term *out,
 
 /* 对拍：对同一批输入，索引求值器与名字求值器必须给出同一结构的结果。
  *
- * 返回三种，**语义互不重叠**（R516 修正：原来后两种共用 `INTERNAL`）：
+ * 返回三种，**语义互不重叠**：
  *   `LZ_OK`         两路一致
  *   `LZ_E_INTERNAL` **不一致** —— 测试应当判红
  *   `LZ_E_STUCK`    **该形状名字路径不支持**（如 `Ind`/`Case`/`Fix`/`LetIn`）—— **不是红**，是覆盖缺口

@@ -1,9 +1,9 @@
 /* test_obj_io_dupname.c - the Theta(n^2) in `load` when many declarations share ONE name, measured and bounded
  *
- * ## 为什么有这个文件（审核 #680 的 D3）
+ * ## 为什么有这个文件（D3）
  *
  * `set_info_term` 允许两个（甚至更多）对象持有**同名**的名字；`invariant` 也允许。这是合法形状。
- * 但名字桶是**开放寻址且只追加**（R295：不能复用槽，否则"第一个人被第二个人压掉"），
+ * 但名字桶是**开放寻址且只追加**，
  * 于是第 i 个同名条目插入时要扫 i 个槽 ⇒ **Sum(i) = n^2/2**。
  *
  * `[审核实测]` 同名声明的 `load`：5k=104ms · 10k=485ms · 20k=2405ms · 40k=11578ms（每翻倍 ≈4.8×），

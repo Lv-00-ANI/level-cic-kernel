@@ -1,5 +1,4 @@
-/* test_cic_auto_fix.c - the AUTO Fix (R = wf = 0) must be liftable and keep its sentinel (R305)
- *
+/* test_cic_auto_fix.c - the AUTO Fix (R = wf = 0) must be liftable and keep its sentinel *
  * `refs` legally stores 0 for R and wf: the AUTO form. Before R305 `rw_fix` rejected any 0 field,
  * so a Fix containing a free Var could not be lifted at all -- and before R302 the closed-term scan
  * hid that by claiming the term was closed (so it was never lifted either, silently unshifted).

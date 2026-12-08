@@ -5,7 +5,7 @@
  *   产品构建（不带 `-DLZ2_TEST_BUILD`）下本文件预处理成**空翻译单元**
  *   ⇒ 零符号、零字节、零暴露。`[实测]` 产品 `.o` 的 `nm` 输出：0 个定义符号。
  *
- * ## ★ T3（2026-11-13）：这三段原先是 `infer.c` 的末尾
+ * ##  T3（2026-11-13）：这三段原先是 `infer.c` 的末尾
  *
  *   搬过来的东西（**逐字**，只改了 `static` 函数的**调用名**，见下）：
  *
@@ -30,7 +30,7 @@
  *   **不**造第二份常量（见下方"NE_MAX_DELTA"一段）。
  *
  * ============================================================================
- * ★ P-56：`g_l23_wf_arg` 的**提升**（3 处欠账里唯一一处真缺陷）
+ *  P-56：`g_l23_wf_arg` 的**提升**（3 处欠账里唯一一处真缺陷）
  * ============================================================================
  *
  * ## 修前
@@ -56,7 +56,7 @@
  *     ```text
  *     l23_get_type(ctx, ...)   ⇒  l23_ctx *k = ctx;
  *                                 a       = k->a;         // 原来就有
- *                                 wf_arg  = k->wf_arg;     // ★ 签名带进来的
+ *                                 wf_arg  = k->wf_arg;     //  签名带进来的
  *     ```
  *
  *   ⇒ `l23_get_type` 的**参数**现在真的能枚举它用的每一个输入
@@ -67,8 +67,8 @@
  *
  *   `inf_ctx`（`infer.h:87`）是**产品**结构：加一个字段会改
  *   `sizeof(struct lz2_inf_ctx)` ⇒ 产品二进制的布局变化 ⇒ 违反本轮的
- *   ★★ **2026-11 更正（Round 41，审核 agent-11 的 D4）**：
- *      上面这条"不得改 `inf_ctx` 布局"的约束**已经被 Round 31 打破了**
+ *    **2026-11 更正（，D4）**：
+ *      上面这条"不得改 `inf_ctx` 布局"的约束**已经被 打破了**
  *      （加了 `const lz2_resolver *res;`，`sizeof` 352→360）。
  *      ⇒ 本条**不再是约束**，改为一条**更强的**要求：
  *
@@ -88,7 +88,7 @@
  *   而产品路径**从不**读它（`l23_get_type` 只在 `testif.c` 里注册）。
  *   ⇒ 一个产品永远不读、却真实存在的可写文件级状态 ⇒ 就该消失。
  *
- * ## ⚠ 剩下的 2 处（`g_l23_align_calls` / `g_l23_align_kind`）
+ * ##  剩下的 2 处（`g_l23_align_calls` / `g_l23_align_kind`）
  *
  *   它们随本文件一起**搬离** `infer.c`。它们仍然在这里是文件级的，理由是：
  *
@@ -119,7 +119,7 @@
 /* 修前用 `infer.c` 的文件内宏（现在是 `config/limits.h:166` 的 `#define`，
  * 由 `term.h` → `config.h` → `config/limits.h` 链带进来，`infer.h` 也可见）。
  *
- * ⚠ 我第一版在这里写了一份 `#define LZ2_NE_MAX_DELTA 64u` —— 那是**第二份常量**
+ *  我第一版在这里写了一份 `#define LZ2_NE_MAX_DELTA 64u` —— 那是**第二份常量**
  *   （P-47.1：同一个语义只能有一个权威位置），而且 `config/limits.h` 的
  *   `#ifndef` 允许测试用 `-DNE_MAX_DELTA=8` 覆盖 ⇒ 硬编码会让夹具在
  *   "Delta 容量 = 8" 的构建里用 64 ⇒ 静默地测另一条路径。
@@ -138,7 +138,7 @@
  * ⇒ 而 `inf_case_matches` 的**输入**（`idxk` 表 + `actual` 数组）可以直接构造
  * ⇒ 加这个钩子就能**单独测 D5**，不走完整 Case
  *
- * ⚠ 它内部**只调** `lz2_inf_case_matches`（P-47.1），不重复任何判定逻辑。
+ *  它内部**只调** `lz2_inf_case_matches`（P-47.1），不重复任何判定逻辑。
  */
 lz2_verdict lz2_test_case_matches(lz2_arena *a, lz2_theta *th,
                                   lz2_delta *delta,
@@ -152,15 +152,15 @@ lz2_verdict lz2_test_case_matches(lz2_arena *a, lz2_theta *th,
         return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
     }
     /* 最小 `inf_ctx`：只有 D5 需要的四个字段。
-     * ⚠ 其余字段置 0/NULL —— `inf_case_matches` 不读它们（请核实现）。
+     *  其余字段置 0/NULL —— `inf_case_matches` 不读它们（请核实现）。
      *
-     * ★ **P-67**：`delta` 现在抄进本上下文的 `dl`（带自己的存储）。
+     *  **P-67**：`delta` 现在抄进本上下文的 `dl`（带自己的存储）。
      *   `inf_case_matches` 里两次 `lz2_conv` 用的是 `&c->dl` ⇒ 与产品路径
      *   **同一个 Δ 来源**（否则这里测的是另一条路）。 */
     memset(&c, 0, sizeof c);
     c.a = a;
     c.th = th;
-    /* ★★ **R523（审核 #522 的 D1）**：**这里必须有非 NULL 的 `c.env`**。
+    /*  **R523（D1）**：**这里必须有非 NULL 的 `c.env`**。
      *
      * 旧写只设 `c.a/c.th`，且上面那句"其余字段置 0/NULL —— `inf_case_matches` 不读它们"
      * **是假的**：`lz2_inf_case_matches` 会把 `c->env` 传给 whnf/conv，conv 的 R-PI 回调再进 infer，
@@ -218,7 +218,7 @@ lz2_verdict lz2_test_case_matches(lz2_arena *a, lz2_theta *th,
  *    本钩子内部**只调** `lz2_inf_ty_eq`（P-47.1），输入是两个项
  *    （`wf_arg` 与 `fr`），输出是它们是否 conv。
  *
- * ## ⚠ 与 `lz2_test_case_matches` 同一协议
+ * ##  与 `lz2_test_case_matches` 同一协议
  *
  *    · 只在 `LZ2_TEST_BUILD` 下存在（产品构建零成本）
  *    · 内部**不**复制判定逻辑
@@ -233,7 +233,7 @@ lz2_verdict lz2_test_fix_wf_align(lz2_arena *a, lz2_env *env,
 
     if (a == NULL || th == NULL) return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
 
-    /* ★★ **CTX-ZERO（2026-11，对抗性审核 agent-11 的 D1）**：必须 `memset`。
+    /*  **CTX-ZERO（2026-11，对抗性D1）**：必须 `memset`。
      *
      * `[实测]` 修前本函数**不** memset ⇒ `inf_ctx::res` 是栈上的**垃圾指针**
      * （gdb 实测 `0xfefefefefefefefe`），而 `inf_case` 会**解引用**它：
@@ -244,7 +244,7 @@ lz2_verdict lz2_test_fix_wf_align(lz2_arena *a, lz2_env *env,
      *   差分证据：`-ftrivial-auto-var-init=zero` ⇒ `YES, exit=0`；
      *             `-ftrivial-auto-var-init=pattern` ⇒ SIGSEGV。
      *
-     * ⚠ 可达性比想象中宽：`inf_case` 不只在 `infer` 顶层可达 ——
+     *  可达性比想象中宽：`inf_case` 不只在 `infer` 顶层可达 ——
      *   `conv` 的 R-PI 钩子 `inf_conv_type_of` 会**回指** `inf`，
      *   所以任何含 `Case` 子项的项只要进 `lz2_inf_ty_eq` 就会触发。
      *
@@ -252,9 +252,9 @@ lz2_verdict lz2_test_fix_wf_align(lz2_arena *a, lz2_env *env,
      *   本函数当初漏了 —— 而新增字段让它从"无害"变成"崩溃"。 */
 
     /* 与 `lz2_test_case_matches` 逐字同形的 ctx 初始化（P-47.1）。 */
-    memset(&c, 0, sizeof c);   /* ★ CTX-ZERO：见上一条注释（`inf_ctx::res` 不得是垃圾） */
+    memset(&c, 0, sizeof c);   /*  CTX-ZERO：见上一条注释（`inf_ctx::res` 不得是垃圾） */
     {
-        /* ★ **R523（审核 #522 的 D2）**：**不能让 `c.env` 指向块作用域的 `tmp`**。
+        /*  **R523（D2）**：**不能让 `c.env` 指向块作用域的 `tmp`**。
          * 旧写在 `{}` 内取地址，块结束后下面的 `lz2_inf_ty_eq(&c, …)` 仍在用它
          * ⇒ **use-after-scope UB**（C11 6.2.4p2）。审核：本工具链无 ASan 运行时，故无动态复现；
          * 但同文件的兄弟钩子就是正确写法（`c.env = &c.env_buf`）。这里一律改用静态存储。 */
@@ -331,14 +331,14 @@ lz2_verdict lz2_test_fix_wf_align(lz2_arena *a, lz2_env *env,
 #define L23_WF  910u   /* WellFounded : (A->A->Type) -> Type（**opaque**）*/
 #define L23_WFTERM 920u /* wf（那个证明），声明类型 = App(WF, R) */
 
-/* ★ **P-56 的修法**：修前这里是一个**文件级** `static lz2_term g_l23_wf_arg`，
+/*  **P-56 的修法**：修前这里是一个**文件级** `static lz2_term g_l23_wf_arg`，
  *   `l23_get_type` 直接读它 —— 那个输入**不在任何签名里**。
  *
  * 修后：它进 `lz2_env.ctx` 指向的这块结构。`lz2_env` 的**每一个**回调
  * 第一个参数就是 `ctx`（`whnf.h:46-60`）⇒ `l23_get_type` 要用的两个输入
  * （arena、`wf_arg`）现在**都在参数里**。
  *
- * ⚠ 生命周期：本结构是 `lz2_test_inf_fix_wf_align` 的**栈局部**，
+ *  生命周期：本结构是 `lz2_test_inf_fix_wf_align` 的**栈局部**，
  *   而 `env` 也只在那一次 `lz2_inf_fix` 调用期间有效 ⇒ `ctx` 不逃逸。
  *   （修前的文件级变量恰恰是**会逃逸**的那种：上一次调用的值留到下一次，
  *    只是被"每次都重新赋值"掩盖住了。） */
@@ -347,7 +347,7 @@ typedef struct l23_ctx {
     lz2_term wf_arg;   /* `L23_WFTERM` 的类型 = `App(WF, wf_arg)` */
 } l23_ctx;
 
-/* ⚠ **必须**返回 `NO_BODY`（不是 `MISSING`）：
+/*  **必须**返回 `NO_BODY`（不是 `MISSING`）：
  *   `MISSING` 表示"无此常量" ⇒ `whnf` 报 `E_BAD_REF` ⇒ ③-2 拒绝。
  *   `NO_BODY` 表示"有常量但无体" ⇒ opaque ⇒ δ 不展开 ⇒ `App(WF,R)` 保持 App 形态。 */
 static lz2_lookup l23_get_body(void *ctx, uint32_t id, lz2_term *out) {
@@ -368,9 +368,9 @@ static uint32_t l23_get_height(void *ctx, uint32_t id) {
 }
 
 /* `env->get_type`：按 id 返回上表里的类型。
- * ⚠ 返回 `lz2_lookup`（`LZ2_LOOKUP_OK` 表示"有"），**不是** `lz2_err`。
+ *  返回 `lz2_lookup`（`LZ2_LOOKUP_OK` 表示"有"），**不是** `lz2_err`。
  *
- * ★ **P-56**：`ctx` 现在是 `l23_ctx *`（arena + `wf_arg`）。
+ *  **P-56**：`ctx` 现在是 `l23_ctx *`（arena + `wf_arg`）。
  *   两个输入都在签名里 ⇒ 本函数**可枚举**它用的一切。 */
 static lz2_lookup l23_get_type(void *ctx, uint32_t id, lz2_term *out) {
     const l23_ctx *k = (const l23_ctx *)ctx;
@@ -431,15 +431,15 @@ static lz2_lookup l23_get_type(void *ctx, uint32_t id, lz2_term *out) {
 /* ------------------------------------------------------------------ */
 /* 判据计数器（AUDIT-C1 #4）：`inf_fix` ③-4 真正调用 `inf_ty_eq` 的次数   */
 /* ------------------------------------------------------------------ */
-/* ★ 修前它们在 `infer.c` 的**文件级**（`unsigned g_l23_align_calls = 0u;`
+/*  修前它们在 `infer.c` 的**文件级**（`unsigned g_l23_align_calls = 0u;`
  *   在 `#ifdef LZ2_TEST_BUILD` 内 —— 所以它们**不**污染产品二进制，但仍然是
  *   `infer.c` 这个"产品判定文件"里的文件级可变状态）。
  *
- * ★ T3：随本段搬到 `testif.c` ⇒ `infer.c` 里**没有**这两个名字了。
+ *  T3：随本段搬到 `testif.c` ⇒ `infer.c` 里**没有**这两个名字了。
  *   为什么它们仍在这里是文件级、以及为什么这不是白名单：见 `testif.h` 的
  *   "那 2 处"一段（**明说**：它们只能改产品签名才能提升，而产品签名本轮不许变）。
  *
- * ⚠ 不是 `static`：它们由 `lz2_test_inf_fix_align_calls/kind` 读 —— 那是**别的**
+ *  不是 `static`：它们由 `lz2_test_inf_fix_align_calls/kind` 读 —— 那是**别的**
  *   函数、同一个 TU。用 `static` 也照样能读（同 TU）。这里保持 `static`，
  *   让它们**不**出现在链接期（产品构建里本文件是空的，测试构建里也不需要
  *   外部可见）—— `-Wall -Wextra` 下"定义了但没用到"会报，所以必须被读。 */
@@ -453,7 +453,7 @@ lz2_verdict lz2_test_inf_fix_wf_align(lz2_arena *a, lz2_term wf_arg,
     lz2_env env;
     l23_ctx k;
 
-    /* ★ **CTX-ZERO**：与 `lz2_test_fix_wf_align` 同一条理由 ——
+    /*  **CTX-ZERO**：与 `lz2_test_fix_wf_align` 同一条理由 ——
      * `inf_ctx::res` 若不是 0，`inf_case` 会解引用它（崩溃，见上）。 */
     memset(&c, 0, sizeof c);    lz2_theta *th;
     lz2_term A = LZ2_TERM_NONE, R = LZ2_TERM_NONE, P = LZ2_TERM_NONE;
@@ -461,7 +461,7 @@ lz2_verdict lz2_test_inf_fix_wf_align(lz2_arena *a, lz2_term wf_arg,
     lz2_term wf = LZ2_TERM_NONE, fx = LZ2_TERM_NONE;
     lz2_table refs;
     lz2_verdict v;
-    _Alignas(8) unsigned char thbuf[256];   /* R435：`placement_new` 可合法返 NULL，那便是一个真实的安装错误 */
+    _Alignas(8) unsigned char thbuf[256];   /* `placement_new` 可合法返 NULL，那便是一个真实的安装错误 */
     lz2_term tht[16], thn[16];
 
     if (a == NULL) return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
@@ -474,10 +474,10 @@ lz2_verdict lz2_test_inf_fix_wf_align(lz2_arena *a, lz2_term wf_arg,
     if (lz2_const(a, L23_WF, &WF) != LZ_OK) return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
     if (lz2_const(a, L23_F, &F) != LZ_OK) return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
 
-    /* ★ `wf` 是一个**常量**（不是 `App(WF, wf_arg)`），
+    /*  `wf` 是一个**常量**（不是 `App(WF, wf_arg)`），
      *   而它的**类型**由 `l23_get_type` 给出 `App(WF, wf_arg)` ——
      *   这正是 ③ 要的形状（`infer(wf)` 的 whnf 必须是 `App(c, R')`）。
-     *   ★ T3/P-56：`wf_arg` 现在随 `l23_ctx` 经 `env.ctx` **作为参数**传进
+     *    T3/P-56：`wf_arg` 现在随 `l23_ctx` 经 `env.ctx` **作为参数**传进
      *     `l23_get_type`（修前是写一个文件级变量）。 */
     if (lz2_const(a, L23_WFTERM, &wf) != LZ_OK) return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
 
@@ -496,19 +496,19 @@ lz2_verdict lz2_test_inf_fix_wf_align(lz2_arena *a, lz2_term wf_arg,
     if (out_fix != NULL) *out_fix = fx;
     if (out_wf != NULL) *out_wf = wf;
 
-    /* ★ P-56：`wf_arg` 进 `ctx`（**栈局部**，生命周期 = 本次调用）。 */
+    /*  P-56：`wf_arg` 进 `ctx`（**栈局部**，生命周期 = 本次调用）。 */
     k.a = a;
     k.wf_arg = wf_arg;
 
     env.get_type = l23_get_type;
-    env.get_body = l23_get_body;          /* ⚠ 不是 NULL（NULL 会补成返回 MISSING 的 no_body）*/
+    env.get_body = l23_get_body;          /*  不是 NULL（NULL 会补成返回 MISSING 的 no_body）*/
     env.is_transparent = l23_is_transparent;
     env.get_height = l23_get_height;
     env.ctx = (void *)&k;
 
     th = lz2_theta_placement_new(thbuf);
     if (th == NULL) return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
-    /* R435：`init` 的失败不能吞掉 —— 审核 #433 实测：旧版吞掉后 `c.th` 是未初始化的内存。 */
+    /* `init` 的失败不能吞掉 —— 实测：旧版吞掉后 `c.th` 是未初始化的内存。 */
     if (lz2_theta_init(th, tht, thn, 16u) != LZ_OK) return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
 
     c.a = a;
@@ -528,20 +528,20 @@ lz2_verdict lz2_test_inf_fix_wf_align(lz2_arena *a, lz2_term wf_arg,
     return v;
 }
 
-/* ★ 查询：上一次 `lz2_test_inf_fix_wf_align` 调用里 `inf_ty_eq` 被调了几次。
+/*  查询：上一次 `lz2_test_inf_fix_wf_align` 调用里 `inf_ty_eq` 被调了几次。
  *   ⇒ A（对齐）/ B（不对齐）都应当是 **1**；变异「恒真」⇒ **0**。
  *
- * ⚠ 这两个读数**必须**由 `infer.c` 的 ③-4 那一行写。修前写点是
+ *  这两个读数**必须**由 `infer.c` 的 ③-4 那一行写。修前写点是
  *   `infer.c:3213-3214` 的 `#ifdef LZ2_TEST_BUILD` 段；T3 之后那一段
  *   **仍然在 `infer.c`**（判定代码不搬），只是它写的两个名字搬到了这里。 */
 unsigned lz2_test_inf_fix_align_calls(void) { return g_l23_align_calls; }
 
-/* ★ 上一次调用里 `inf_ty_eq(wf_arg, fr)` 的**返回值**（`lz2_vkind`）：
+/*  上一次调用里 `inf_ty_eq(wf_arg, fr)` 的**返回值**（`lz2_vkind`）：
  *   1 = YES（对齐）、2 = INC/NO（不对齐）、**255 = 该行根本没执行**。 */
 unsigned lz2_test_inf_fix_align_kind(void) { return g_l23_align_kind; }
 
 /* ============================================================================
- * ★ 计数器的**唯一写点**（从 `infer.c` 的 `#ifdef LZ2_TEST_BUILD` 段搬来）
+ *  计数器的**唯一写点**（从 `infer.c` 的 `#ifdef LZ2_TEST_BUILD` 段搬来）
  * ============================================================================
  *
  * 修前 `infer.c` 的 ③-4 是：
@@ -568,7 +568,7 @@ unsigned lz2_test_inf_fix_align_kind(void) { return g_l23_align_kind; }
  * 只剩一次**有签名的函数调用** —— 效应 `eᵢ` 从"一个隐形的格子"变成了
  * "一个可以从签名枚举的目标"。
  *
- * ⚠ 为什么不是"把计数器塞进 `inf_ctx`"：那要改 `infer.h` 的
+ *  为什么不是"把计数器塞进 `inf_ctx`"：那要改 `infer.h` 的
  *   `struct lz2_inf_ctx` ⇒ 改**产品**结构布局 ⇒ 产品二进制变化 ⇒
  *   违反本轮"产品零变化"。而本函数在 `#ifdef` 里 ⇒ 产品构建里那一行
  *   **不存在**（`infer.c` 的那两行同样在 `#ifdef` 里）。

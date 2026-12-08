@@ -32,8 +32,8 @@
  *   一个执行 `apply_args(branch, args_of(construct))`，
  *   另一个执行 `apply_args(inst, 剩余参数)` —— **同一个组合动作**。
  *
- * ⚠ 它们**不是**一份新的"代入"实现：代入仍然只有 `lz2_subst_var` 一处。
- * ⚠ **表视图**（"把一个表头当 `lz2_table` 读"）**不在这里** ——
+ *  它们**不是**一份新的"代入"实现：代入仍然只有 `lz2_subst_var` 一处。
+ *  **表视图**（"把一个表头当 `lz2_table` 读"）**不在这里** ——
  *   那是表示层的契约，已收敛到 `term.h` 的 `lz2_table_view`（CIC-A4 任务 4）。
  *   `arg_at` 收的**已经是** `lz2_table`，它不造视图。 */
 
@@ -83,12 +83,12 @@ static lz2_err apply_args(lz2_arena *a, lz2_term head,
 /* Δ                                                                  */
 /* ------------------------------------------------------------------ */
 
-/* ★★ **R535（审核 #534 的 D2：P1）**：四个原语**恢复 v1 的 NULL 守卫**。
+/*  **R535（D2：P1）**：四个原语**恢复 v1 的 NULL 守卫**。
  *
  * 旧写是从 v1（`v1 的 src/kernel/reduce.c（五条守卫那一段）`）退化来的抄本：五条守卫全丢。审核实测：
  *   `add(NULL,·)` / `has(NULL,·)` / `clear(NULL)` / `init(NULL,·,·)` 均 **0xC0000005**；
  *   `init(&d,NULL,4)` 后 `add` 也崩（`ids=NULL` 被静默接受）；
- * 而最重要：它经**公开** `lz2_conv` 可达 —— `conv.c` 已明写 `delta != NULL` 的分支（R364），
+ * 而最重要：它经**公开** `lz2_conv` 可达 —— `conv.c` 已明写 `delta != NULL` 的分支，
  * 即 **NULL Δ = 空 Δ 语义**，所以 `conv(Const7, Sort0, delta=NULL)` 崩溃是接口层的真缺陷。
  *
  * ⇒ 这里恢复守卫，且 **比 v1 多一条**：`ids == NULL` 也当空Δ（v1 只在 `init` 里把 cap 置 0）。 */
@@ -179,7 +179,7 @@ typedef struct {
     int        (*is_transparent)(void *ctx, uint32_t obj);
 } whnf_ops;
 
-/* ★★ **R743（审核 R741 的 #3）：引用完整性的★★唯一实现★★。
+/*  **引用完整性的唯一实现。
  *
  * 旧写是**两份**：① 查"循环当前的整个项"（裸 `Const` 走它），
  * ①' 查"这一轮真正要用的那个头部常量"（`App(Const c, …)` 走它）。
@@ -256,14 +256,14 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
          * ⇒ ① 的唯一正确位置是**快路径之前**：这里 `allow_delta` 尚未参与任何
          *   判断，而 `cur` 正是本轮的头部项。
          *
-         * ⚠ **只有 `MISSING` 才是"引用不存在"**（`whnf.h` 的三态）：
+         *  **只有 `MISSING` 才是"引用不存在"**（`whnf.h` 的三态）：
          *     LZ2_LOOKUP_OK       有体            ⇒ 合法
          *     LZ2_LOOKUP_NO_BODY  有常量但无体    ⇒ **合法**（opaque / assume /
          *                                           只有签名），只是不可展开
          *     LZ2_LOOKUP_MISSING  **无此常量**    ⇒ 必须报 E-BAD_REF
          *   ⇒ 把 NO_BODY 也当错误会让 opaque 无法通过 whnf。
          *
-         * ⚠ **"没有对象层"的唯一判据是 `env == NULL`**（即 `have_env == 0`）。
+         *  **"没有对象层"的唯一判据是 `env == NULL`**（即 `have_env == 0`）。
          *
          *   `env != NULL` 但 `env->get_body == NULL` **不算**"没有对象层"：
          *   本文件第 399 行的 `env->get_body ? env->get_body : no_body` 已经
@@ -293,7 +293,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
         /* 快路径：非 App 且**不满足 δ 前提**的裸项已是 whnf。
          *
          * ====================================================================
-         * ★ XA2-01：**裸 Const 必须走到下面的 δ 闸门**
+         *  XA2-01：**裸 Const 必须走到下面的 δ 闸门**
          * ====================================================================
          *
          * 修前这里是 `if (n->tag != LZ2_T_APP) break;`，注释写的是
@@ -316,17 +316,17 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
          *   `allow_delta == 0`（`lz2_whnf_nodelta` / `lz2_whnf_no_delta` 与
          *   `env == NULL`）时**两者都不成立** ⇒ 与修前逐位相同。
          *
-         * ⚠ **VIS-03 步 B2：`vis`/`face` 已从本函数删除**（K-4.6'）。
+         *  **VIS-03 步 B2：`vis`/`face` 已从本函数删除**（K-4.6'）。
          *   修前的条件是 `allow_delta && (vis & face) != 0`；而 540 格穷举
          *   证明后者在**所有**真实入口下恒真 ⇒ 它对行为**从未**有过贡献，
          *   删掉它是**逐位等价**，不是放松。
          *   ⇒ 剩下的唯一开关是 `allow_delta`（K-4.6'："差异只有 allow_delta"）。
          *
-         * ⚠ 不许把这条改成"裸 Const 一律展开"：那会把 (1e)/(D3)/(B4) 三条
+         *  不许把这条改成"裸 Const 一律展开"：那会把 (1e)/(D3)/(B4) 三条
          *   负向断言连同 opaque 的语义一起丢掉。
          *
          * ====================================================================
-         * ★ CIC-A4：快路径**再多两个"有归约规则"的形状** —— `LetIn` / `Case`
+         *  CIC-A4：快路径**再多两个"有归约规则"的形状** —— `LetIn` / `Case`
          * ====================================================================
          *
          * 修前只有 `App` 与"可展开的裸 Const"能过这条闸门 ⇒ `LetIn` / `Case`
@@ -340,7 +340,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
          *   `Ind` / `Construct` / `Fix` **不进**：它们**没有**归约规则（whnf 上
          *   就是"停在原处"），让它们进循环只会白白消耗 `steps`。
          *
-         * ⚠ **它们不受 `allow_delta` 约束**（`allow_delta` 只管"常量能否展开"）：
+         *  **它们不受 `allow_delta` 约束**（`allow_delta` 只管"常量能否展开"）：
          *   `lz2_whnf_nodelta` 也必须做 ι/ζ —— 否则"关 δ"会顺手关掉归纳计算，
          *   而那是**两件不同的事**（与 ① 引用完整性的分家同理）。 */
         if (n->tag != (uint8_t)LZ2_T_APP &&
@@ -348,7 +348,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
             n->tag != (uint8_t)LZ2_T_CASE &&
             !(n->tag == (uint8_t)LZ2_T_CONST && allow_delta)) {
             /* 
-             * ⚠ **这里没有 ε 例外**：`LetIn` / `Case` **一律**进循环，
+             *  **这里没有 ε 例外**：`LetIn` / `Case` **一律**进循环，
              *   由下面的分支自己决定"能不能归约"。
              *
              * 【实测踩过的一条错路】我一度在这里加过"scrut 已经不会变 ⇒ `break`"
@@ -387,13 +387,13 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
          * 于是下面这段与 β 分支共用**两个**件：`lz2_subst_var`（代入，唯一实现）
          * 与 `apply_args`（重贴剩余参数，见本文件顶部）。**没有**第二份代入。
          *
-         * ⚠ **`ty` 不参与归约**：`LetIn` 的计算规则只有一条
+         *  **`ty` 不参与归约**：`LetIn` 的计算规则只有一条
          *   （`let x : T := v in b  ≡  b[x := v]`），`T` 是**从属类型标注**，
          *   它既不进入结果、也不被检查（检查是 `infer` 的事）。
          *   ⇒ 这里**不读** `n->a`。读它会让"改了一个无关字段"改变归约结果，
          *     而那正是 P-51.4 的"名字是断言、断言是假的"形态。
          *
-         * ⚠ **`bod` 里没有 `Var 0` 也要代入**：`lz2_subst_var` 对
+         *  **`bod` 里没有 `Var 0` 也要代入**：`lz2_subst_var` 对
          *   "不命中"的变量做的是**降 1**（`v >= k` ⇒ `Var(v-k)`）—— 这不是
          *   "什么都没发生"，而是**离开一层绑定**。⇒ 归约**必须**执行到底，
          *   否则 `LetIn` 消失之后外层变量会整体错位一层（静默算错，不是报错）。
@@ -405,7 +405,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
             lz2_term inst = LZ2_TERM_NONE;
             lz2_err ez;
 
-            /* ⚠ **必须先取 `val`，再取 `bod`** —— 而且两个都必须在这里取。
+            /*  **必须先取 `val`，再取 `bod`** —— 而且两个都必须在这里取。
              *
              * `lz2_subst_var` 内部会 `lz2_rewrite`，而 rewrite **分配新节点**
              * （`lz2_lam` / `lz2_letin` …）⇒ `a->terms` 可能**被重分配**
@@ -430,7 +430,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                 if (fuel_out) *fuel_out = fuel;
                 return lz2_v_err(ez, cur);
             }
-            /* ⚠ `n` **从这里开始不再使用**：`lz2_subst_var` 会分配节点，
+            /*  `n` **从这里开始不再使用**：`lz2_subst_var` 会分配节点，
              *   `n` 指向的 `a->terms` 段可能已经搬走。 */
             (void)n;
 
@@ -438,7 +438,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
              * （`instantiate` 的 args 是 Lean 的 rev 顺序；k == 1 时正序 =
              *   倒序，所以直接取地址就是对的 —— 这不是巧合，是 k == 1 的算术语义。）
              *
-             * ⚠ **`args` 里放的是 `LetIn.val`，它可以是任意项**（包括 `Case` /
+             *  **`args` 里放的是 `LetIn.val`，它可以是任意项**（包括 `Case` /
              *   `Construct` —— 交叉-1 / 交叉-2 正是这种形状）。
              *   `lz2_subst_var` 对**命中**的 `args[i]` 会调 `lz2_lift(…, offset)`，
              *   而 `offset == 0` 时那是**恒等短路**（`subst.c`，A1 判据）
@@ -448,7 +448,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
              *   ⇒ 现在按定义走：**只代一次，不预先归约 `val`**（下一轮 whnf
              *     会自己归约它，与 β 的实参一样）。
              *
-             *   ⚠ **"下一轮会归约它"有例外**（审核 #31 实测）：若 `val` 变成应用串的头部
+             *    **"下一轮会归约它"有例外**（实测）：若 `val` 变成应用串的头部
              *   **且那个头是 `CASE`**，本循环会 `break`（CASE 头不在头部派发里），于是
              *   `whnf` 返回的项**不是** whnf。这是**既有**的不完整性（直接写的
              *   `App(Case…, x)` 同样卡住）；conv 侧由 `app_head_gated` 的 CASE 臂守成 INC。 */
@@ -486,7 +486,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
          *
          * ⇒ **不需要新设施**：`lz2_app` 已经是"建应用"的唯一入口，
          *   而 β/δ 分支"重贴剩余参数"用的**就是**这个函数。
-         *   ⚠ 不用 `lz2_subst_var`：这里没有绑定要消 —— 分支的 λ 会在下一次
+         *    不用 `lz2_subst_var`：这里没有绑定要消 —— 分支的 λ 会在下一次
          *     循环迭代里由 β 自己消（**一次归约只做一件事**，与 Lean 的
          *     whnf 逐步推进一致）。
          *
@@ -515,24 +515,24 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
              * 同一个 `allow_delta`、**同一份 Δ**）——
              * ι 不受 Δ 约束，但 scrut 里面的 δ **受**（Δ 是"本次调用内已展开
              * 的常量"，它是**调用级**的不变量，不是某条规则的开关）。
-             * ⚠ **R371（审核 #47 的 D-3，裁定为"**每帧预算**"）**：本实现的 `fuel.red`
+             *  **R371（D-3，裁定为"**每帧预算**"）**：本实现的 `fuel.red`
              * 是**每一帧**的步数预算，**不是**跨递归的总步数：`steps` 是 `whnf_impl` 的
              * 局部量，子调用（scrut / Fix 实参）拿到的是**未扣减**的 `fuel`。
              *
-             * ★ 审核实测：2 步的项、以及深度 5 的 Case 链，`first YES` 的 `red` 都是 **1**。
-             * 改成"总步数"试过三次（R368 量代价、R369/R371 改代码），都回退了：
+             *  审核实测：2 步的项、以及深度 5 的 Case 链，`first YES` 的 `red` 都是 **1**。
+             * 改成"总步数"试过三次，都回退了：
              * 子调用**在父帧扣费之前**就拿到预算 ⇒ 输送必须"下降前预留"，
              * 那是**设计**（每个调用点都成了潜在出口），不是一个宏能解决的。
              *
              * ⇒ **裁定取实现**：本注释从此陈述**每帧**语义（`red` = 这一层的步数上界）。
              * 它是安全的（每层都有上界）但**不是**总工作量上界 —— 若将来要总量，
              * 请按"下降前预留一步 + 扣费后判耗尽"一步做完（并重推 48 个文件的阈值）。 */
-            /* WHNF-DEPTH (R156, audit R155 D4): this is the ONLY recursive
+            /* WHNF-DEPTH : this is the ONLY recursive
              * call. `fuel.depth` was DEAD CODE before: `lz2_fuel_default`
              * set it to LZ2_MAX_STRUCT_DEPTH (1024) at whnf.c:113 and
              * nothing ever read it.
              *
-             * `[R155 audit]` consequence: nesting had no bound at all --
+             * `` consequence: nesting had no bound at all --
              *     Case(Case(... 260 deep)) => 0xC00000FD (STATUS_STACK_OVERFLOW)
              * while the documented structural limit is 1024. `sizeof` the
              * whnf_impl frame is ~8624 B (-O0), so 2 MiB of stack holds only
@@ -542,7 +542,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
              *    nominal structural limit. 128 leaves a ~2x margin over the
              *    measured ~243-level limit.
              *
-             * NOTE: real code never nests deeper than 1 (`[R139]`
+             * NOTE: real code never nests deeper than 1 (``
              * instrumentation over the whole test suite measured depth 1),
              * so this bound costs nothing real and removes a crash.
              */
@@ -550,7 +550,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
              * default bound. It must NOT mean "exhausted": callers that
              * legitimately pass 0 would otherwise start failing
              * (R156 regression: test_a13_case_conv went 10/15 -> red). */
-            /* D7 (R179): a depth of 0 here means the budget is SPENT.
+            /* D7 : a depth of 0 here means the budget is SPENT.
              * The old line REFILLED it to 64, so the counter never
              * bounded anything and ~240-level nesting still crashed with
              * STATUS_STACK_OVERFLOW (measured on unmodified src).
@@ -582,12 +582,12 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                     if (fuel_out) *fuel_out = fuel;
                     return lz2_v_err(LZ_E_BAD_REF, cur);
                 }
-                /* CTOR-APP (R153): an APPLIED constructor has tag APP, not
+                /* CTOR-APP : an APPLIED constructor has tag APP, not
                  * CONSTRUCT, so the check below used to give up and the Case
                  * stayed stuck:
                  *     O   = Construct(nat,0,[])          tag CONSTRUCT -> ok
                  *     S O = App(Construct(nat,1,[]), O)  tag APP       -> stuck
-                 * Per convention (b) [R119] a ctor's FIELDS live in App nodes;
+                 * Per convention (b) a ctor's FIELDS live in App nodes;
                  * the ctor's own table holds params+indices only. */
                 uint32_t n_app = 0u;
                 lz2_term app_buf[LZ2_MAX_STRUCT_DEPTH];
@@ -614,7 +614,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                 if (pn->tag != (uint8_t)LZ2_T_CONSTRUCT) {
                     /* 归约**停在** `Case(_, sw, _)` 上吗？
                      *
-                     * ⚠ 这是一个**判断**，不是随便写写：
+                     *  这是一个**判断**，不是随便写写：
                      *   把 `cur` 改成"scrut 已归约的 Case"是**更强**的 whnf
                      *   （它会改写 Case 的子项），而**归约的定义是"头部"** ——
                      *   弱头归约只在**头位置**推进。若 scrut 是变量，那
@@ -665,7 +665,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                         if (fuel_out) *fuel_out = fuel;
                         return lz2_v_err(ec, cur);
                     }
-                    /* D1 (R155 audit): CONCATENATE, do not replace.
+                    /* D1 : CONCATENATE, do not replace.
                      *
                      * `na = n_app` DROPPED the ctor's own table args
                      * (params+indices). For
@@ -680,7 +680,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                     na = n_sargs + n_app;
 
                     /* **逐项顺序应用**：`((br a0) a1) …`。
-                     * ⚠ 不能用 `lz2_subst_var(br, na, …)` 代替：
+                     *  不能用 `lz2_subst_var(br, na, …)` 代替：
                      *   那样要求分支自己先被归约成 λ（**多做了归约**），
                      *   而 β 会在下一轮做那件事。一次一步，预算才对得上。 */
                     {
@@ -732,9 +732,9 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                 return lz2_v_inc(LZ2_CUT_DEPTH, cur);
             }
 
-            /* FIX-UNFOLD (R165): GUARDED unfolding of `Fix`.
+            /* FIX-UNFOLD : GUARDED unfolding of `Fix`.
              *
-             * `[R163/R164]` the reducer had NO rule for `Fix` at all:
+             * `` the reducer had NO rule for `Fix` at all:
              * `whnf(App(Fix(...), v))` returned itself. A recursive function
              * therefore type-checked and then never computed.
              *
@@ -746,11 +746,11 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
              * the guard: recursion then descends on a subterm, so unfolding
              * is structurally decreasing and cannot loop forever.
              *
-             * Scope note (R160 contract): `whnf` assumes a WELL-TYPED term,
+             * Scope note : `whnf` assumes a WELL-TYPED term,
              * i.e. `infer` has already accepted the `Fix`. Guard CHECKING thus
              * belongs to `infer`, not here. If a badly-guarded `Fix` ever
              * reaches this rule, `fuel` bounds the work -- it cannot hang.
-             * `[R163]` the `Fix` guard check in infer is not yet audited; that
+             * `` the `Fix` guard check in infer is not yet audited; that
              * remains open and must be closed before claiming soundness.
              */
             if (num_args >= 1u) {
@@ -763,7 +763,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                     int auto_sentinel = 0;
                     lz2_err ge = LZ_OK;
 
-                    /* D5 (R167 audit, CIC-A5 S2): the AUTO sentinel
+                    /* D5 : the AUTO sentinel
                      * `Fix(A, R=NONE, wf=NONE, P, F)` must NOT compute.
                      * Conservative: if the two fields cannot even be READ,
                      * we also refuse to compute -- "cannot verify" is not
@@ -776,13 +776,13 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                     }
                     if (lz2_try_fix_a(a, f0, &fA) != LZ_OK) ge = LZ_E_BAD_REF;
 
-                    /* D4/[4c] (R167 audit): the guard spec says "AFTER
+                    /* D4/[4c] : the guard spec says "AFTER
                      * REDUCTION". The first version tested the SYNTAX of
                      * `args[0]`, so `Fix @ (Case ... )` stayed stuck even when
                      * the `Case` reduces to a constructor. Reduce it first,
                      * with the same recursive call the iota rule uses. */
                     if (ge == LZ_OK && !auto_sentinel) {
-                        /* ★★ **R547（审核 #546 的 D1：P1 崩溃）**：**这里必须有 depth 守卫**。
+                        /*  **R547（D1：P1 崩溃）**：**这里必须有 depth 守卫**。
                          *
                          * 上面 Case 的 scrutinee 递归（本文件更早处）已有 `fuel.depth == 0` 守卫
                          * + 递减，而这条 **Fix 实参递归是后来新增的第二处递归调用**，
@@ -820,7 +820,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                                 ahn->tag == (uint8_t)LZ2_T_CONSTRUCT) {
                                 lz2_term cind = LZ2_TERM_NONE;
                                 if (lz2_try_construct_ind(a, ahd, &cind) == LZ_OK) {
-                                    /* R199 (audit #12 1.1): a 0 from `lz2_struct_eq` means
+                                    /*  a 0 from `lz2_struct_eq` means
                                      * "different" **or** "ran out of steps / slot stack".
                                      * `[实测]` with `Fix.A`'s params table at 2047 entries the
                                      * guard fires (struct_eq == 1); at 2048 it does NOT, the
@@ -866,7 +866,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                                     lz2_term acc = LZ2_TERM_NONE;
                                     lz2_err fe2 = lz2_try_fix_f(a, f0, &fbody);
                                     uint32_t k2 = 0u;
-                                    /* D1 (R167): `F @ v @ Fix` -- x first, then
+                                    /* D1 : `F @ v @ Fix` -- x first, then
                                      * the recursive hypothesis. */
                                     if (fe2 == LZ_OK) {
                                         fe2 = lz2_app(a, fbody, vred, &acc);
@@ -878,14 +878,14 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                                          k2 += 1u) {
                                         fe2 = lz2_app(a, acc, args[k2], &acc);
                                     }
-                                    /* D3 (R167): never swallow an allocation
+                                    /* D3 : never swallow an allocation
                                      * failure -- that produced a FALSE YES. */
                                     if (fe2 != LZ_OK) {
                                         if (fuel_out) *fuel_out = fuel;
                                         return lz2_v_err(fe2, cur);
                                     }
                                     cur = acc;
-                                    /* ★ **R283（审核 #20 的 P3）**：这一步重贴了**整个实参向量**，
+                                    /*  **R283（P3）**：这一步重贴了**整个实参向量**，
                                      * 而 `steps += 1` 只记"展开了一次" ⇒ `fuel` 是步数上界、**不是工作量**上界
                                      * （实测：2 倍 fuel ⇒ 4 倍 节点，Θ(fuel²)）。现在把实参个数也计入。 */
                                     steps += (num_args > 0u) ? num_args : 1u;
@@ -907,7 +907,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                 /* ------------------------------------------------------------------
                  * ①' 引用完整性：**App 的头部**也要查（与上面 ① 同一件事）
                  * ------------------------------------------------------------------
-                 * ⚠ **这是 ① 的一半，不是第二套规则**。上面的 ① 查的是 `n`
+                 *  **这是 ① 的一半，不是第二套规则**。上面的 ① 查的是 `n`
                  * （循环当前的整个项），而 `n` 是 `App(Const c, …)` 时 tag 是 APP
                  * ⇒ ① 不触发；真正被当作"头部常量"使用的 `c` 从来没被查过。
                  *
@@ -918,7 +918,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                  *
                  * ⇒ 判据位置必须在这里：`head` 是"这一轮真正要用的那个 Const"。
                  *   放在剥应用串之后、λ/δ 分派之前 ⇒ 与"要不要展开它"彻底解耦。 */
-                /* ⚠ **CIC-A4 的边界 + R322 之后的事实（实测钉住，不是推论）**：
+                /*  **CIC-A4 的边界 + R322 之后的事实（实测钉住，不是推论）**：
                  *
                  * `hn` 是**剥掉应用串之后**的头部。本段只判 `tag == CONST`：
                  *
@@ -926,26 +926,26 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                  *   · δ 情况只判 `hn->tag == CONST` ⇒ 也不会误用；
                  *   · ζ（`LETIN` 头）与 ι（**裸** `CASE` 头）由**各自的块**处理，不在这里。
                  *
-                 * ⚠ **R322 改了 `LETIN` 的命运**：ζ 现在作为**头部规则**就地执行（本函数的 ζ 块，
+                 *  **R322 改了 `LETIN` 的命运**：ζ 现在作为**头部规则**就地执行（本函数的 ζ 块，
                  *   用 `apply_args` 正序重贴实参）⇒ `App(LetIn…)` **不再**停在这里。所以下面关于
                  *   "不能对 `hn` 递归 whnf" 的论证**只适用于其余非可应用的头**（例如非归纳应用的
                  *   `Const`）；ζ 不属于"对 `hn` 递归"，它是**就地代入**（不深入子项）。
                  *
-                 * ⚠ **`CASE` 头仍然停在这里**（实测：`App(Case(ctor,[…]), x)` 原样返回）—— 这是
+                 *  **`CASE` 头仍然停在这里**（实测：`App(Case(ctor,[…]), x)` 原样返回）—— 这是
                  *   **既有的不完整性**，不是 ζ 引入的；conv 侧由 `app_head_gated` 守成 INC。
                  *
                  * ⇒ 剩下的分派都不成立时仍 `break`（停在 whnf）。**那个 `break` 对这个头是对的**：
                  *   它的归约必须先归约**那个节点**，而它在**子项位置**（与 `App(Var, a)` 停在 whnf
                  *   同构）。
                  *
-                 * ⚠ **这里绝不能改成"对 `hn` 递归 whnf"**：那会让这类应用变成"内层先归约"，与弱头归约
+                 *  **这里绝不能改成"对 `hn` 递归 whnf"**：那会让这类应用变成"内层先归约"，与弱头归约
                  *   的定义相反；而且会把头部换成一个**新分配的**展开体 ⇒ "头部不变"这条性质丢掉 ⇒
                  *   应用串的**实参顺序**会错位（`cur` 与 `args[]` 就来自同一个剥皮动作，两者必须同源）。
                  *
                  * ⇒ **只有 CONST 头部才在这里查引用完整性**。其余头部的**子项**由各自的分支递归检查
                  *   —— 不重复、不遗漏。
                  *
-                 * ⚠ 这与 ① 的分工：① 查"循环当前的整个项"（裸 `Const` 走这里），
+                 *  这与 ① 的分工：① 查"循环当前的整个项"（裸 `Const` 走这里），
                  *   ①' 查"这一轮真正要用的那个头部常量"（`App(Const c, …)` 走这里）。 */
                 if (have_env && hn->tag == (uint8_t)LZ2_T_CONST && ref_missing(ops, env_ctx, hn)) {
                     if (fuel_out) *fuel_out = fuel;
@@ -995,7 +995,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
 
                         /* 代入**被 m 个 lambda 消耗的那 m 个参数**。
                          *
-                         * ★ **BETA-ARGSLICE（2026-11 修）**：修前这里写的是
+                         *  **BETA-ARGSLICE（2026-11 修）**：修前这里写的是
                          *   `instantiate(a, body, m, args, &inst)`，即取 rev 的**头部**。
                          *   那只在 `m == num_args`（恰好用完全部实参）时才对。
                          *
@@ -1018,7 +1018,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                          *   ⇒ 代入取**尾部**；剩下的 `rev[0 .. num_args-m-1]`
                          *     按**逆序**贴回（因为 rev 是反的，逆着贴还原应用顺序）。
                          *
-                         * ⚠ 不要把"反转整个数组"改成"只反转前 m 个" —— 那只是把
+                         *  不要把"反转整个数组"改成"只反转前 m 个" —— 那只是把
                          *   `((λx.x) A) B` 碰巧改对，`(λx.λy.x) A B C` 仍然错。
                          *   **唯一正确形态是切片。** */
                         e = instantiate(a, body, m, args + (num_args - m), &inst);
@@ -1051,7 +1051,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                     }
                 }
 
-                /* ★ **R322（审核 #29 的长期修法，形状已由探针确认）**：
+                /*  **R322（的长期修法，形状已由探针确认）**：
                  * **ζ 是一条 weak-head 规则**。旧注释说"`LetIn` 头不是可应用的
                  * 东西"——那把"不是 λ/δ redex"与"不是头部规则"混为一谈；CIC 里
                  * `whnf (LetIn _ v b) = whnf (b[v/0])`。
@@ -1073,7 +1073,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                         if (fuel_out) *fuel_out = fuel;
                         return lz2_v_err(ze, cur);
                     }
-                    /* ★ **R323（审核 #40 的 D1）**：`args[]` 是**正序**（`lz2_get_app_args`
+                    /*  **R323（D1）**：`args[]` 是**正序**（`lz2_get_app_args`
                      * 已经反转成正序）。β 块之所以能用倒序循环，是因为它**先就地
                      * 反转了数组**；R322 照拄了循环形状却漏了那次反转 ⇒ `num_args ≥ 2` 时
                      * 实参**倒序**贴回 ⇒ `whnf` 返回错误的 reduct（同时造成假 NO 与假 YES）。
@@ -1096,7 +1096,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                 /* ------------------------------------------------------------------
                  * ② 需要 δ 吗：**有条件**（allow_delta ∧ 可展开 ∧ 不在 Δ）
                  * ------------------------------------------------------------------
-                 * ⚠ VIS-03 步 B2：修前这里还有一项 `(vis & face) != 0`。
+                 *  VIS-03 步 B2：修前这里还有一项 `(vis & face) != 0`。
                  *   它不是"被简化"，而是**被证伪**：test_faces_equiv 的 540 格
                  *   面间差异 0 处、62/62 红探针全中 ⇒ 那一项在所有真实入口下
                  *   恒真，一个恒真的闸门不控制任何东西（P-53 / K-4.7' 的删除理由）。 */
@@ -1115,7 +1115,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                         return lz2_v_err(LZ_E_BAD_REF, cur);
                     }
                     if (lk == LZ2_LOOKUP_OK) {
-                        lz2_err e = lz2_delta_add(delta, hn->a);   /* R-δ-ONCE的「记」那一半（R361 恢复） */
+                        lz2_err e = lz2_delta_add(delta, hn->a);   /* R-δ-ONCE的「记」那一半*/
                         if (e != LZ_OK) {
                             if (fuel_out) *fuel_out = fuel;
                             return lz2_v_err(e, cur);
@@ -1244,7 +1244,7 @@ static lz2_verdict whnf_named(lz2_arena      *a,
 
     if (a == NULL || out == NULL) return lz2_v_err(LZ_E_INTERNAL, t);
 
-    /* D7 (R179): normalise the depth budget ONCE, here. Callers that pass
+    /* D7 : normalise the depth budget ONCE, here. Callers that pass
      * 0 (a legitimate "no budget set") get the default 64; anything above
      * the stack-derived bound is clamped. Deeper recursion then only
      * DECREMENTS, and 0 means spent (see the recursion site). */
@@ -1297,7 +1297,7 @@ lz2_verdict lz2_whnf_conv(lz2_arena      *a,
  *   但**收 env 与 Δ**：Δ 仍然初始化（`whnf_impl` 在 allow_delta == 0 时不碰它），
  *   保留它是为了让"没有 Δ 时行为如何"不被隐式依赖（XA2-06）。 */
 
-/* ★ **R756**：带缓存的转换侧归约入口。
+/*  **R756**：带缓存的转换侧归约入口。
  *
  * 与 `lz2_whnf_conv` 的唯一差别是它接受一块调用者提供的记忆化表。缓存的**生存期必须
  * 等于一次判定**：键里含 `delta` 的长度，而该长度在判定边界被清零，跨越一次清零的
@@ -1305,7 +1305,7 @@ lz2_verdict lz2_whnf_conv(lz2_arena      *a,
  *
  * `cache == NULL` 时与 `lz2_whnf_conv` 逐字等价。
  *
- * ⚠ 缓存只在 `ldelta` 的长度于本次计算期间未改变时写入条目（见
+ *  缓存只在 `ldelta` 的长度于本次计算期间未改变时写入条目（见
  * `lz2_whnf_cache_should_insert`）：Δ 记录"哪些常量已展开过"，因此展开更多不是
  * "归约更彻底"，而是另一种归约。 */
 lz2_verdict lz2_whnf_conv_cached(lz2_arena        *a,

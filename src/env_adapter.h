@@ -44,9 +44,9 @@
 
 /* 用对象池 `p` 填充一个内核级的 `lz2_env`。
  * 四个回调由本模块提供；`env->ctx` 指向 `p`（**不拷贝**池）。 */
-/* ★ **EA-EPOCH**（R194，审核 #10 D8）**：适配器必须拒绝**旧世代**的声明。
+/*  **EA-EPOCH****：适配器必须拒绝**旧世代**的声明。
  *
- * `[R190 审核实测]` 池复用 + arena 重置 ⇒ 声明仍指向旧句柄
+ * `` 池复用 + arena 重置 ⇒ 声明仍指向旧句柄
  * ⇒ `infer(Const)` **假 YES**（类型是错的），`whnf` δ 展开到**无关项**。
  *
  * 内核看不出"arena 有没有重置"，且文件级可变状态在本仓禁止（P-51.1）
@@ -56,16 +56,16 @@
 #define LZ2_ENV_OBJ_CTX_MAGIC 0x454F424Au   /* "EOBJ" */
 
 typedef struct lz2_env_obj_ctx {
-    uint32_t            magic;   /* R197 (audit #11 D7): a freed ctx => MISSING, not UB */
+    uint32_t            magic;   /*  a freed ctx => MISSING, not UB */
     const lz2_obj_pool *pool;
     const lz2_arena    *arena;   /* the generation the caller is asking about */
     uint32_t            gen;     /* = arena->gen at construction time (0 = unknown) */
 } lz2_env_obj_ctx;
 
-/* R197: the generation comes FROM THE ARENA, not from the caller. */
+/*  the generation comes FROM THE ARENA, not from the caller. */
 void lz2_env_obj_ctx_init(lz2_env_obj_ctx *c, const lz2_obj_pool *p,
                           const lz2_arena *a);
-/* R269: the adapter answers "what kind / what mod does this declaration have",
+/*  the adapter answers "what kind / what mod does this declaration have",
  * and "what do OM-18's projections say about it". They are the consumers of
  * lz2_obj_decl_kind / _mod / _view_341 (epoch-guarded like the other four). */
 lz2_err lz2_env_obj_kind(const lz2_env_obj_ctx *c, uint32_t obj, lz2_kind *out);

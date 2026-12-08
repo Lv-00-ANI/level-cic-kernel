@@ -1,5 +1,4 @@
-/* test_obj_survey.c - U-9 / INV-OM-5: the object table can be INSPECTED as a whole (R337)
- *
+/* test_obj_survey.c - U-9 / INV-OM-5: the object table can be INSPECTED as a whole *
  * Before this round the object layer could answer questions about ONE handle and nothing about the
  * table as a whole, so the design's "report the two counters' discrepancies" had no surface at all.
  * `lz2_obj_survey` is that surface: a const read over the live slots, delivered to a callback.

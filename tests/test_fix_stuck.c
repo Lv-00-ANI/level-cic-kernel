@@ -2,10 +2,10 @@
  *
  * ## Why this test exists
  *
- * `[R163]` grep over whnf.c: zero occurrences of `LZ2_T_FIX`. The reducer has a
+ * `` grep over whnf.c: zero occurrences of `LZ2_T_FIX`. The reducer has a
  * zeta rule (`LetIn`) and an iota rule (`Case`) but NO rule for `Fix`.
  *
- * `[R164]` confirmed with a real term:
+ * `` confirmed with a real term:
  *
  *     lz2_fix(...)            = OK, fx = Fix node
  *     App(fx, O)              = App node
@@ -20,7 +20,7 @@
  * It pins the CURRENT behaviour (stuck), so that the day a guarded unfolding
  * rule lands, this file FAILS and forces the author to flip the assertion.
  *
- * ⚠ DO NOT DELETE this test when that happens. Change it:
+ *  DO NOT DELETE this test when that happens. Change it:
  *
  *       ck(w != app, "...")        ->     ck(w == <expected reduct>, "...")
  *
@@ -136,15 +136,15 @@ int main(void)
     v = lz2_whnf_typing(&g_a, &g_env, &g_dl, lz2_fuel_default(), app, &w, &fo);
     ck(lz2_v_is_yes(v), "C: whnf \u4e0d\u62a5\u9519\uff08\u5361\u4f4f\u662f\u5408\u6cd5 whnf\uff0c\u4e0d\u662f\u9519\u8bef\uff09");
 
-    /* ⚠ \u672c\u6761\u9489\u7684\u662f**\u5f53\u524d\u884c\u4e3a**\u3002\u5b9e\u73b0\u5b88\u536b\u5f0f\u5c55\u5f00\u540e\u5b83**\u5fc5\u987b\u7ffb\u7ea2**\u3002 */
-    /* ★ **R165 已实现**：守卫式展开。本条已按 R164 写下的约定**翻转**。
+    /*  \u672c\u6761\u9489\u7684\u662f**\u5f53\u524d\u884c\u4e3a**\u3002\u5b9e\u73b0\u5b88\u536b\u5f0f\u5c55\u5f00\u540e\u5b83**\u5fc5\u987b\u7ffb\u7ea2**\u3002 */
+    /*  **R165 已实现**：守卫式展开。本条已按 R164 写下的约定**翻转**。
      * `F = λf. λx. x` ⇒ `App(Fix, O)` 展开为 `F @ Fix @ O` ⇒ β ⇒ **`O`**。 */
     ck(lz2_v_is_yes(v) && w != app,
        "C: **Fix 已展开**（不再原样返回）—— 修前卡在 App");
     ck(lz2_v_is_yes(v) && w != 0 && lz2_struct_eq(&g_a, w, o),
        "C: **展开结果是 O**（F @ Fix @ O ⇒ β ⇒ O）");
 
-    /* ---- ★ 反向判据一：实参**不是**构造子头 ⇒ 必须卡住 ----
+    /* ----  反向判据一：实参**不是**构造子头 ⇒ 必须卡住 ----
      *
      * 守卫的全部意义就在这里。若 `Fix` 对**任意**实参都展开，
      * 就不再是结构递减的归约 ⇒ 强规范化被破坏。
@@ -162,12 +162,12 @@ int main(void)
            "D: **实参不是构造子 ⇒ Fix 不展开（原样卡住）**");
     }
 
-    /* ---- ★ 反向判据二：守卫**不良**的 Fix 必须被 fuel 兜住，不得挂死 ----
+    /* ----  反向判据二：守卫**不良**的 Fix 必须被 fuel 兜住，不得挂死 ----
      *
      * `F = λf. λx. f x` ⇒ `Fix @ O` 展开为 `f x` ⇒ `Fix @ O` ⇒ 无限。
      * 这个 Fix **不是**结构递减的（`x` 不变）。
      * ⇒ 应当返回 `INC`（fuel 耗尽）而**不是**挂死或崩溃。
-     * ⚠ 真正的修法是 `infer` 拒绝这个 Fix（守卫检查）；本条只验证
+     *  真正的修法是 `infer` 拒绝这个 Fix（守卫检查）；本条只验证
      *   `whnf` 在它漏过时**不会挂死**。 */
     {
         lz2_term refs2[5];
@@ -190,7 +190,7 @@ int main(void)
            "E: **守卫不良的 Fix 不得假成功**（fuel 耗尽 ⇒ INC）");
     }
 
-    /* ---- ★ **索引判别**判据（R167 审核 D1）----
+    /* ----  **索引判别**判据----
      *
      * 审核明确要求：必须有一条判据能区分 binder 顺序，
      * 否则两种顺序都可能通过。
@@ -224,7 +224,7 @@ int main(void)
     }
 
 
-    /* ---- R199 (audit #12 1.1): a 0 from struct_eq means "different" OR
+    /* ----  a 0 from struct_eq means "different" OR
      * "ran out of budget". When the two inductives are structurally EQUAL but too
      * big to compare, the Fix guard must NOT conclude "different" -- that made
      * whnf report YES on a term that still contained a reducible `Fix @ ctor`. ---- */

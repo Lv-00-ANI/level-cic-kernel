@@ -1,7 +1,6 @@
 /* test_obj_is_record.c - the two predicates that had NO caller and NO criterion
  *
- * ## 为什么有这个文件（R689，对象层 API 覆盖矩阵）
- *
+ * ## 为什么有这个文件*
  * 把 `obj.h` 的 **64** 个公开 `lz2_obj_*` 函数逐个对 `tests/` 做覆盖扫描，结果是 **62 covered / 2 uncovered**：
  *
  *     lz2_obj_is_record
@@ -9,9 +8,9 @@
  *
  * 两者既**没有任何测试**，也**在 `src/` 里没有任何调用者** —— 也就是说它们是**零判据的公开面**。
  * 公开函数没有判据，等于把"它到底怎么判"交给下一个人去猜；而这两个的名字本身就是一次踩坑记录
- * （R236：`is_record` 会被读成"CIC 的 record 类型"，实际问的是**登记记录** = `cid != 0`，BIND 也算）。
+ * （`is_record` 会被读成"CIC 的 record 类型"，实际问的是**登记记录** = `cid != 0`，BIND 也算）。
  *
- * ⇒ 本文件把它们的语义钉住，并额外钉住**别名与本体必须永远一致**（R236 的契约："纯加性，契约不变"）。
+ * ⇒ 本文件把它们的语义钉住，并额外钉住**别名与本体必须永远一致**。
  *
  * ## 判据
  *
@@ -100,7 +99,7 @@ int main(void)
     ck(lz2_obj_is_registry_record(p, (lz2_handle)0x00FFFFFFu) == 0, "4: out-of-range handle => 0");
     ck(lz2_obj_is_record(p, (lz2_handle)0x00FFFFFFu) == 0, "4: legacy name agrees on the oob handle");
 
-    /* 5: the alias is the SAME predicate on every shape (R236's contract) */
+    /* 5: the alias is the SAME predicate on every shape */
     {
         lz2_handle shapes[4];
         int same = 1;

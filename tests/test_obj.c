@@ -29,7 +29,7 @@ static void ck_err(lz2_err got, lz2_err want, const char *what)
 
 /* 池缓冲区：8 字节对齐（`lz2_obj_pool_init` 要求）。 */
 static _Alignas(8) unsigned char g_buf[1u << 16];
-/* R187：`bind_const` 现在验证 `ind` 存在 ⇒ 本段需要一个**真 arena**。
+/* `bind_const` 现在验证 `ind` 存在 ⇒ 本段需要一个**真 arena**。
  * 修前它用 `rt1` 这种**不存在的句柄**做夹具，
  * 而那正是 R187 要禁止的形态。 */
 static lz2_arena g_oa;
@@ -96,7 +96,7 @@ int main(void)
 
     /* ---------------- K-7.5 / K-7.2：create 的两个拒绝面 ---------------- */
     printf("\n[create 的拒绝面]\n");
-    /* ★ **K-7.5 的专用错误码（2026-11）**：v1 有 `LZ_E_OBJ_WRONG_LAYER = 67`
+    /*  **K-7.5 的专用错误码（2026-11）**：v1 有 `LZ_E_OBJ_WRONG_LAYER = 67`
      * （`src/kernel/term.h:54-55`），v2 曾经丢掉 ⇒ 报成 `LZ_E_BAD_REF`
      * （把"你对象化了底座"说成"你的句柄坏了"）。
      * 而 `KERNEL.md` 的 K-8.1 闭集表与 K-7.5 都写着 `E-OM-WRONG-LAYER`。 */
@@ -247,7 +247,7 @@ int main(void)
 
     /* ---------------- OBJ-ALIAS / OBJ-ALIGN / OBJ-MAGIC ----------------
      *
-     * 三条都来自对抗性审核 agent-8 的实测：
+     * 三条都来自对抗性的实测：
      *   · `init(p == buf, cap=4)` ⇒ **0xC0000005**（槽 0 覆盖 p 的头两个字段）
      *   · `init(p = ctl+1, ...)` ⇒ **OK**（之后每次访问都是对齐 UB）
      *   · 把 `p->cap` 改大 ⇒ `invariant` 的循环上界跟着变大 ⇒ 越界读（guard page 实测崩）

@@ -155,7 +155,7 @@ static int is_sort_n(const lz2_arena *a, lz2_term t, lz2_lvl n) {
 
 /* 把 `Π` 链的**域类型**逐个收集出来（正序），并数层数。
  *
- * ⚠ 只用于"形状"断言（块 2 的类型就是一条 `Pi` 链）。
+ *  只用于"形状"断言（块 2 的类型就是一条 `Pi` 链）。
  * 用 `lz2_try_binding_*`（X-19：不用会静默返回 0 的旧访问器）。 */
 #define MAX_DOMS 8
 static uint32_t pi_doms(const lz2_arena *a, lz2_term t,
@@ -178,7 +178,7 @@ static uint32_t pi_doms(const lz2_arena *a, lz2_term t,
 
 /* 两个项"是同一个类型"（走 `lz2_struct_eq`：本文件只比**字面相同**的东西，
  * 不做归一化比较 —— 那要 `conv`，而 `conv` 的判据在别处）。
- * ⚠ `Ind` / `Construct` / `Case` 在 `struct_eq` 里是阶段 A 占位（恒 0）
+ *  `Ind` / `Construct` / `Case` 在 `struct_eq` 里是阶段 A 占位（恒 0）
  *   ⇒ **不能**用它比含它们的项。组 E 用的是 `App` 串，`struct_eq` 对它有效。 */
 static int same(const lz2_arena *a, lz2_term x, lz2_term y) {
     return lz2_struct_eq(a, x, y) != 0;
@@ -217,7 +217,7 @@ static lz2_err build_world(lz2_arena *a, world *w) {
 
     /* ---- Nat ------------------------------------------------------
      * `Pi(z : Prop). Type 0`：链 1 层，体是 `Sort 1`。
-     * ⚠ 这个签名"不是应用串" ⇒ 在 indexed 档会被 `sig.c` 拒（B1-R2）。
+     *  这个签名"不是应用串" ⇒ 在 indexed 档会被 `sig.c` 拒（B1-R2）。
      *   在 AUTO 档（indices 空）它**合法** —— 这正是组 B 要的东西。
      * 作者注：`z` 在体里**不出现**，所以体是闭项 `Sort 1`。 */
     w->nat_sig = pii(a, ty0, nt1);
@@ -235,7 +235,7 @@ static lz2_err build_world(lz2_arena *a, world *w) {
      *     cons : Pi(A). Pi(n : Nat). Pi(x : A). Pi(xs : Vec A n). Vec A n
      *     A = Var3  n = Var2  x = Var1  xs = Var0（整条链的外层视角）
      *
-     * ## ⚠ 为什么 `nil` 也要有 `Pi(i : Nat)` 那一层
+     * ##  为什么 `nil` 也要有 `Pi(i : Nat)` 那一层
      *
      *   `indices` 声明了 1 个索引 ⇒ 签名必须**提供**那 1 个位置。
      *   `Vec A 0` 里那个 `0` 是一个**位置**，它对应签名里 `Pi(i : Nat)` 的绑定。
@@ -257,7 +257,7 @@ static lz2_err build_world(lz2_arena *a, world *w) {
         vec_a = ap(a, w->vconst, vvar(a, 3u));
         ret = ap(a, vec_a, s_n);
         dom_xs = ap(a, vec_a, vvar(a, 2u));
-        /* ★ **修（2026-11-09）**：`x : A` 的这一层域必须是 **`Var 1`**，不是 `Var 2`。
+        /*  **修（2026-11-09）**：`x : A` 的这一层域必须是 **`Var 1`**，不是 `Var 2`。
          *
          * ## 依据（`Pi(dom, cod)` 的视角约定）
          *
@@ -279,7 +279,7 @@ static lz2_err build_world(lz2_arena *a, world *w) {
          *   ⇒ `LOOKUP` 是**正确的终点**：`Vec` 用 `Const(701)` 当头部，
          *     而本测试传 `env = NULL` ⇒ 查不到 ⇒ `LOOKUP`。
          *
-         * ⚠ 下面的 `dom_xs`（层 3 的域）用 `Var 3` / `Var 2`（**4 层视角**）
+         *  下面的 `dom_xs`（层 3 的域）用 `Var 3` / `Var 2`（**4 层视角**）
          *   ⇒ 那是**对的**（层 3 域在 Θ 深度 3 下解释）。 */
         dom_x = vvar(a, 1u);
         cons_b = pii(a, dom_xs, ret);
@@ -338,7 +338,7 @@ int main(void) {
          *
          * 期望：`Π(_ : Type). Π(_ : Nat). Sort ?`  ⇒ **2 层 Pi** */
         lz2_term ty = LZ2_TERM_NONE;
-        /* ⚠ **`Vec` 的签名是依赖的**（`cons` 里 `x : A`，而 `A` 是 `Var 3`）
+        /*  **`Vec` 的签名是依赖的**（`cons` 里 `x : A`，而 `A` 是 `Var 3`）
          * ⇒ `inf_ind_step` 走到那层时域类型不是宇宙 ⇒ **INC + Cut=LEVEL**。
          * 这正是 H-B3-1 的设计答案（**不猜**），不是缺陷。
          *
@@ -346,7 +346,7 @@ int main(void) {
          *   A-1  它**不炸、不假 YES**（要么 YES，要么具名 INC）
          *   A-2..A-5 用**非依赖**的 `Nat`（组 B）验"形状 = 2 层 Pi"那条规则 */
         lz2_verdict v = infer_t(a, th, w.vec, &ty);
-        /* ★ **修（2026-11-09）**：修前只接受 `CUT_LEVEL`。
+        /*  **修（2026-11-09）**：修前只接受 `CUT_LEVEL`。
          *
          *   修前 `inf_walk_sig` push 的是 `Pi` 节点（**不是类型**），且在
          *   `step` **之前** ⇒ `infer(ty)` 在 y+1 层视角下解释 y 层视角的 `ty`
@@ -365,7 +365,7 @@ int main(void) {
         printf("      [A-1 实测] is_yes=%d is_inc=%d has_err=%d cut=%d err=%d\n",
                lz2_v_is_yes(v), lz2_v_is_inc(v), lz2_v_has_err(v),
                (int)v.cut, (int)v.err);
-        /* ★ **A-1 的原意**（修 2026-11-09）：**绝不假 YES、绝不空洞拒绝**。
+        /*  **A-1 的原意**（修 2026-11-09）：**绝不假 YES、绝不空洞拒绝**。
          *
          * ## 演进链（四次，每次都走得更深）
          *
@@ -411,7 +411,7 @@ int main(void) {
             lz2_term body = LZ2_TERM_NONE;
             uint32_t n = pi_doms(a, ty, doms, &body);
             ck(n == 0u, "A-8 ★ 0 层 Pi（`params`/`indices` 都空 ⇒ 不搭任何 Π）");
-            /* ★ **R413（审核 #403 的 D1）**：本值随 Π 公式一起移动了（1 → **2**），
+            /*  **R413（D1）**：本值随 Π 公式一起移动了（1 → **2**），
              * 因为 `inf_ind_step`（`infer.c:1395`）调的就是**同一个** `level_of_pi`。
              * Π 公式已由 Lean 4 的 `imax` 验证；**Ind 自身的层级规则仍没有独立 oracle** ——
              * 本条记录的是"修正 Π 之后的实测值"，不是"已被证明正确的值"。 */
@@ -428,7 +428,7 @@ int main(void) {
          *   第 0 层域 `Prop` ⇒ 类型是 `Sort 1` ⇒ `l0 = 1`（进第 0 层后看，`z : Prop`）
          *   体是 `Sort 1` ⇒ `b = 1` ⇒ `lv = lz2_level_of_pi(1, 1+1)`... 
          *
-         * ⚠ 期望**不手算**：`lz2t_expect_pi(dom_sort, cod_sort)` 就是 K-2.8 的公式。
+         *  期望**不手算**：`lz2t_expect_pi(dom_sort, cod_sort)` 就是 K-2.8 的公式。
          *   这里是"一条 1 层的 Pi 链 + 体"⇒ 与 `infer(Π(Prop, Type0))` 同形 ⇒
          *   `expect_pi(0, 1)`。 */
         lz2_term ty = LZ2_TERM_NONE;
@@ -476,7 +476,7 @@ int main(void) {
         lz2_lvl wide = lz2t_expect_pi(0u, 1u);
         lz2_lvl narrow = lz2t_expect_pi(1u, 0u);
 
-        /* R413: pin the oracle helper's own two values (it used to share the implementation's wrong formula). */
+        /*  pin the oracle helper's own two values (it used to share the implementation's wrong formula). */
         ck(wide == 2u && narrow == 2u,
            "R413 Pi-oracle helper: expect_pi(0,1)=2 and expect_pi(1,0)=2");
 
@@ -491,7 +491,7 @@ int main(void) {
         ck_err(lz2_ind(a, pt, it, ct, &ind), LZ_OK, "B-6 夹具：两个构造子");
         v = infer_t(a, th, ind, &ty);
         ck(lz2_v_is_yes(v), "B-7 infer 成功");
-        /* ★ R413：实测 `infer(Ind)` 的层级 = **3**（原期望 `max(wide,narrow)=2`）。
+        /*  实测 `infer(Ind)` 的层级 = **3**（原期望 `max(wide,narrow)=2`）。
          * `max(wide,narrow)` 是用 **Π** 公式做 Ind 规则的代理；而 `inf_ind_step` 对每层叠
          * `level_of_pi(lv, succ lv)` ⇒ Π 公式一改，Ind 的结果就跟着移。本条按**实测**写死，
          * 并在下面单独预期；Ind 层级规则仍需它自己的 oracle。 */
@@ -576,7 +576,7 @@ int main(void) {
          *     Ind(params=[], indices=[], ctors=[Sort 1])
          * ⇒ 签名完全平 ⇒ 不提供宇宙信息 ⇒ 本实现给 `Sort 0`（Prop）。
          *
-         * ⚠ 这是 H-B3-3 的**代价**：它可能比真实宇宙**窄**（方向安全）。
+         *  这是 H-B3-3 的**代价**：它可能比真实宇宙**窄**（方向安全）。
          *   本断言钉的是"**不炸、给一个确定的 Sort**" —— 而不是"给对了"。
          *   若哪天形态 A 被禁止，这条断言会**跟着变**，那时它就该改。 */
         lz2_table pt, it, ct;
@@ -604,7 +604,7 @@ int main(void) {
          * 本实现**不**去问"这个 Π 住在哪个宇宙"（那要 infer 的层级路径），
          * 而是如实报"判不了" ⇒ `INC` + `cut == LZ2_CUT_LEVEL`。
          *
-         * ⚠ 方向必须是 **INC**，不是 BAD_REF（拒绝）也不是 YES（假接受）。 */
+         *  方向必须是 **INC**，不是 BAD_REF（拒绝）也不是 YES（假接受）。 */
         lz2_term pv[1], cv[1];
         lz2_table pt, it, ct;
         lz2_term ind = LZ2_TERM_NONE;
@@ -625,7 +625,7 @@ int main(void) {
         ck(lz2_v_is_inc(v), "D-5 ★ 依赖的参数类型 ⇒ **INC**（不猜）");
         ck(lz2_v_is_inc(v) && v.cut != LZ2_CUT_NONE,
            "D-6 且 **Cut 具名**（K-4.3：Inconclusive 必须有 Cut，且不为 NONE）");
-        /* ⚠ 本仓的 `infer(Π(x:Prop).Prop)` 自己就要推它的**域**，
+        /*  本仓的 `infer(Π(x:Prop).Prop)` 自己就要推它的**域**，
          * 而夹具的 Θ 是空的 ⇒ 那条路径会以 BAD_REF 结束。
          * ⇒ 这里**不**断言"一定不是 BAD_REF"（那是把夹具的局限当规则）。
          *   钉住的是更弱但为真的一条：**不是 YES**。 */
@@ -640,7 +640,7 @@ int main(void) {
      *   F  实参类型与签名不符 ⇒ STUCK
      *   H  未饱和 ⇒ 剩余 Pi 链
      *
-     * ⚠ **它们没有写成断言**，原因必须写清（这是"未验证"，不是"通过"）：
+     *  **它们没有写成断言**，原因必须写清（这是"未验证"，不是"通过"）：
      *
      *   要验这三条，需要一个**自洽的类型世界**：Θ 里要有真正的元素
      *   （`A : Type 0` 的 `A`、`n : Nat` 的 `n`……），而且 `args[j]` 的类型
@@ -655,7 +655,7 @@ int main(void) {
      *   ⇒ 这三条**只做到了实现**（代码路径存在、编译通过、不崩），
      *     **没有做到验证**。登记为 CIC-B3 的未完成项。
      *
-     *   ⚠ 这一段的**判据**：本文件里 `Construct` 的断言数为 0。
+     *    这一段的**判据**：本文件里 `Construct` 的断言数为 0。
      *     若将来补上夹具，这个"0"必须变成实际数字 —— 它是缺口计数器。 */
     {
         lz2_verdict v;
@@ -686,7 +686,7 @@ int main(void) {
         tb2 = tbl(a, NULL, 0u);
         ck_err(lz2_case(a, srt(a, 0u), w.nat, tb2, &cs), LZ_OK, "I-1 夹具：Case");
         v = infer_t(a, th, cs, &ty);
-        /* ⚠ **CIC-B8 之后这条断言仍然成立，但它钉的已经不是"未实现"**：
+        /*  **CIC-B8 之后这条断言仍然成立，但它钉的已经不是"未实现"**：
          *   本夹具的 `motive = Sort 0` —— `Sort` 不是 `λ`，`whnf` 之后不是
          *   `Π` ⇒ `inf_case` 的 ② 明确拒绝。`[实测]` kind 仍是 INC
          *   （`lz2_v_err` 把每个 err 都映射成 INC），err 具名为 **STUCK**。
@@ -714,7 +714,7 @@ int main(void) {
         ck(lz2_v_is_inc(v), "I-4 `Fix` 仍是 INC（阶段 C）");
     }
     {
-        /* ★ **CIC-B8**：`LetIn` 已有真规则 ⇒ 由"仍是 INC"改成"给出确定的
+        /*  **CIC-B8**：`LetIn` 已有真规则 ⇒ 由"仍是 INC"改成"给出确定的
          *   类型，且逐位是期望的那个"。
          *
          *   夹具 `LetIn(Sort 0, Sort 0, Sort 0)`（本组既有夹具，不改它）：
@@ -724,14 +724,14 @@ int main(void) {
          *     ⑤ `lower(Sort 1, 1)` = `Sort 1`（无自由 Var ⇒ 恒等）
          *   ⇒ 期望 `Sort 1`。
          *
-         *   ⚠ Q1 的**真正**判据（`bod = Var 0` ⇒ 结果必须 lower 一层）
+         *    Q1 的**真正**判据（`bod = Var 0` ⇒ 结果必须 lower 一层）
          *     本夹具测不到：这里 `bod` 是闭项。那条在
          *     `tests/kernel2/test_infer_case.c` 的组 L。 */
         lz2_term li = LZ2_TERM_NONE;
         lz2_term ty = LZ2_TERM_NONE;
         lz2_verdict v;
 
-        /* ⚠ 这三个 `srt()` 调用**必须落到不同的实参**：写成
+        /*  这三个 `srt()` 调用**必须落到不同的实参**：写成
          *   `lz2_letin(a, srt(a,0u), srt(a,0u), srt(a,0u), &li)` 会踩**未指明的
          *   求值顺序**（三个 `srt` 同序分配、哪个句柄进哪个字段由编译器定）——
          *   `[实测]` 在 gcc 上得到 `ty = Sort 0`（= Prop 不是类型）⇒ STUCK。

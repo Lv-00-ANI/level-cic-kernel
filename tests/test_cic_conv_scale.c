@@ -1,5 +1,4 @@
-/* test_cic_conv_scale.c - conv on a deep spine must stay CHEAP and stay right (R315)
- *
+/* test_cic_conv_scale.c - conv on a deep spine must stay CHEAP and stay right *
  * Stage A+B of P1 removed the two per-level costs (a redundant whnf and the per-level structural
  * shortcut), and the measured curve became linear: n = 200/400/800 -> 0.005/0.011/0.025 ms, growth
  * ~2.2x per doubling (before: 0.180/0.689/2.924, growth ~4x).
@@ -126,7 +125,7 @@ int main(void)
            "and the other direction agrees (conv is symmetric)");
     }
 
-    /* audit #28's shape. NOTE (R322): `whnf` now reduces a LetIn head, but **these two assertions do
+    /* audit #28's shape. NOTE : `whnf` now reduces a LetIn head, but **these two assertions do
      * NOT prove that** -- measured: deleting the head zeta block leaves both of them passing (the
      * equality here comes from conv's own bare-LetIn zeta in the fn position, and (b) only asserts
      * "not NO", which INC also satisfies). The witness for the head rule is the two-argument
@@ -212,7 +211,7 @@ int main(void)
         }
     }
 
-    /* audit #29's ~20 provable cells, narrowed in R325: a CASE whose scrutinee has a VAR head can
+    /* audit #29's ~20 provable cells, narrowed in  a CASE whose scrutinee has a VAR head can
      * never fire iota (no delta can turn a Var into a constructor), so its application is STUCK and
      * comparing it against a canonical head is a genuine NO -- not an INC. The constructor-headed
      * variant must stay "not NO" (iota can still fire). */

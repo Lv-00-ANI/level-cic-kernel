@@ -28,7 +28,7 @@
  *   组 F  K-5.13：合并是 join（顺序无关）+ 不短路
  *
  * ============================================================================
- * ★ **CIC-A3**：本文件的期望值 = **Coq 8.19.2 的结论**（不是本实现的结论）
+ *  **CIC-A3**：本文件的期望值 = **Coq 8.19.2 的结论**（不是本实现的结论）
  * ============================================================================
  *
  * ## 为什么这一定是测试改、而不是内核改
@@ -71,7 +71,7 @@
  *                                       and V satisfies nested positivity
  *     ```
  *
- *   ⚠ **`X` 在 Pi 的域 `U` 里 ≠ 「域里出现 ⇒ 负位置」**。
+ *    **`X` 在 Pi 的域 `U` 里 ≠ 「域里出现 ⇒ 负位置」**。
  *     Coq 的判据是"域里**严格正**"，而严格正的**第三条**要求
  *     "`X` 在 `U` 里**完全不出现**"。
  *     ⇒ 所以 `mk : (T -> X)` 的拒因是 **非严格正**（NOT_POSITIVE），
@@ -88,9 +88,9 @@
  *
  *   ⇒ 本文件里凡是写 `Const(...)` 当 `T` 的地方，**测的不是 `T`**，
  *     而是"一个与 `T` 无关的外部符号"（A-2 / E-1 / E-2 / 组 A 的说明）。
- *     ⚠ 期望值按"实际被判的东西"写，不按变量名写 —— 否则测的是注释。
+ *      期望值按"实际被判的东西"写，不按变量名写 —— 否则测的是注释。
  *
- * ⚠ **表示层约定（测试必须遵守，否则测的不是内核）**
+ *  **表示层约定（测试必须遵守，否则测的不是内核）**
  *
  *   构造子参数的两种形态（K-5.11）都测：
  *     形态 A（`term.h:323` 原文）：`ctors` 表元**就是**参数类型的项
@@ -220,7 +220,7 @@ static lz2_term mk_app(lz2_term f, lz2_term x) {
 }
 
 /* 把若干项折成 `h a1 … an`。
- * ⚠ 目前**没有**调用者（组 A/B 都只用一元应用）⇒ 显式标注，
+ *  目前**没有**调用者（组 A/B 都只用一元应用）⇒ 显式标注，
  *   而不是删掉它在等什么东西 —— 多参数应用是下一组测试的夹具。 */
 static lz2_term mk_apps(lz2_term h, const lz2_term *args, uint32_t n)
   __attribute__((unused));
@@ -236,7 +236,7 @@ static lz2_term mk_apps(lz2_term h, const lz2_term *args, uint32_t n) {
 /* ================================================================== */
 /* 说明：**「T 自己」只有一种写法能被内核认出来 —— `Var(self)`**
  *
- * ⚠ 本节的这段说明在 CIC-A3 之前写反了（它主张 `Const` 是"类型检查真的会
+ *  本节的这段说明在 CIC-A3 之前写反了（它主张 `Const` 是"类型检查真的会
  *   这样表示"的那条路）。实测与代码都不同意：
  *
  *   · `posjudge.h:127`：`self` = 「本归纳」的**约定自由变量 id**，
@@ -249,7 +249,7 @@ static lz2_term mk_apps(lz2_term h, const lz2_term *args, uint32_t n) {
  *      `Var(7)`（`self = 7`）  ⇒ 命中 ⇒ 真的测到 T
  *      `Const(700)`            ⇒ 不命中 ⇒ 测的是"一个与 T 无关的外部符号"
  *
- * ⚠ 这个区别不是文字游戏：E-1 就是因为它，**一直是假绿**（详见 E-1 的注释）。
+ *  这个区别不是文字游戏：E-1 就是因为它，**一直是假绿**（详见 E-1 的注释）。
  *   ⇒ 本组凡是要表达"含 T"的断言，**必须**用 `mk_var(SELF)`；
  *     用 `Const` 的断言，注释里必须写明"这里测的不是 T"。
  *
@@ -303,7 +303,7 @@ static void group_a(void) {
         ctor_args[1] = app;
         ind = mk_ind(NULL, 0u, NULL, 0u, ctor_args, 2u, &e);
         ok("A-2 夹具自检", e == LZ_OK && ind != LZ2_TERM_NONE);
-        /* ⚠ `List` 是**外部**归纳，它的参数角色不可知（K-5.10A）
+        /*  `List` 是**外部**归纳，它的参数角色不可知（K-5.10A）
          * ⇒ 本实现给 NOT_POSITIVE（更窄）。这是**有意的代价**
          * （Coq 接受，我们拒绝），用组 E 的断言钉住方向；
          * 这里先确认**不是 OK**（防"静默通过"）。 */
@@ -333,10 +333,10 @@ static void group_a(void) {
      *        与正性无关）。
      *   ⇒ Coq 与我们的**行为一致（都拒绝）**，只是**理由不同**。
      *
-     * ⚠ **旧期望 `LZ2_POS_OK` 是错的**（Coq 从不接受这一输入），而且它错在
+     *  **旧期望 `LZ2_POS_OK` 是错的**（Coq 从不接受这一输入），而且它错在
      *   **更宽**的方向（期望"接受"）。⇒ CIC-A3 改成 NOT_POSITIVE。
      *
-     * ⚠ 真正的「`Tree := node (Tree)`」是 `∀ _ : Tree, Tree`（一个真参数），
+     *  真正的「`Tree := node (Tree)`」是 `∀ _ : Tree, Tree`（一个真参数），
      *   它**不是**用 `Ind` 句柄写的（`table_pre_ok` 禁止表元引用表头，
      *   见 `posjudge.c` 的"一个诚实项"）：它在语法上就是
      *   `Pi(Var7, Var7)` ⇒ 见 **A-3b / A-3c**。 */
@@ -360,7 +360,7 @@ static void group_a(void) {
      *   ⇒ 严格正第三条要求"`X` 在 `U` 里**不出现**"，而这里 `U = T`
      *   ⇒ **拒绝**，措辞：Non strictly positive occurrence of "T" in "(T -> T) -> T"
      *
-     * ⚠ **我们给的是 NEGATIVE**（`occ_pol(Pi(T,T))` 走 SP-3：
+     *  **我们给的是 NEGATIVE**（`occ_pol(Pi(T,T))` 走 SP-3：
      *   "域里出现 X ⇒ NEG"）。⇒ **结论同向（拒绝），分类不同**。
      *   分类差异来自 SP-3 与 Coq 判据的形状不同（见文件头），
      *   **不是** soundness 问题（两者都拒绝）。这里钉住的是**行为**。 */
@@ -422,7 +422,7 @@ static void group_a(void) {
      *   **方向更窄、安全**）。KERNEL.md K-5.10A 与 `posjudge.c` 的
      *   "诚实边界"是登记处；本断言是它的可执行形式。
      *
-     * ⚠ **不许把它改成 OK**：那要求内核区分"域里正出现"与"域里负出现"，
+     *  **不许把它改成 OK**：那要求内核区分"域里正出现"与"域里负出现"，
      *   而 SP-3 今天不区分（`lz2_sp` 与 `lz2_occ_pol` 都只有"出现 / 不出现"）。
      *   改测试只会掩盖代价。 */
     reset();
@@ -468,7 +468,7 @@ static void group_b(void) {
      *     `X1 … Xk occur strictly positively in V **but none of them occur in U**`
      *   ⇒ `X` 独立出现在域 `U` ⇒ 不是严格正 ⇒ 拒绝。
      *
-     * ⚠ **期望从 NEGATIVE 改成 NOT_POSITIVE**（CIC-A3）：
+     *  **期望从 NEGATIVE 改成 NOT_POSITIVE**（CIC-A3）：
      *   Coq 的措辞是 "Non strictly positive"（= 非严格正），**不是**负位置。
      *   `mk : (T -> X)` 里 T 只在箭头左侧出现**一次**，它确实是负的，
      *   但 Coq 的**判据**（"域里须严格正"）给出的理由是非严格正；
@@ -477,7 +477,7 @@ static void group_b(void) {
      *   ⇒ 旧期望 NEGATIVE 是**理由错了**（T 在域里 ⇒ `lz2_sp` 会给 NEG，
      *     但声明级的问题不是"T 在箭头左侧"而是"T 在参数的类型里"）。
      *
-     * ⚠ 两个方向都**拒绝**，所以这一条**不是** soundness 问题：
+     *  两个方向都**拒绝**，所以这一条**不是** soundness 问题：
      *   改期望只是让"拒绝的理由"与 Coq 对齐。 */
     reset();
     tref = mk_var(SELF);
@@ -489,7 +489,7 @@ static void group_b(void) {
 
     /* B-1' 同一形态，但 T 写成……**同样的** `Var(7)`
      *
-     * ⚠ 旧注释说这条测的是"`Var(7)` 不是「本归纳」（句柄 != 变量 id）"
+     *  旧注释说这条测的是"`Var(7)` 不是「本归纳」（句柄 != 变量 id）"
      *   —— **那个说法在 `self` 参数改契约之后就不成立了**
      *   （`posjudge.h:127`："`self` = 「本归纳」的**约定自由变量 id**"，
      *     所以 `Var(7)` 与 `self = 7` 是**同一个东西**）。
@@ -500,7 +500,7 @@ static void group_b(void) {
      *
      * ⇒ 旧期望 `LZ2_POS_OK` 是**错的，而且错在更宽的方向**
      *   （它断言"`mk : (T -> X)` 被接受"）。⇒ CIC-A3 改正。
-     * ⚠ 这一条与 B-1 互为**对照**：两条必须相等。若哪天 `Const` 与 `Var`
+     *  这一条与 B-1 互为**对照**：两条必须相等。若哪天 `Const` 与 `Var`
      *   的判据又分叉，这一对会立刻红（这正是它的价值）。 */
     reset();
     tref = mk_var(7u);
@@ -535,16 +535,16 @@ static void group_b(void) {
      *     ⇒ 严格正第三条 ✓
      *   · 而 `V` 的余域是 `A`（**不含 X**）✓，但 `V` 的**域**含 X 且严格正 ✓
      *   ⇒ 满足正性条件 ⇒ **接受**。
-     *   ⚠ 与 A-4 **同一个形状**（域里出现 T 但只在正位置）：Coq 的
+     *    与 A-4 **同一个形状**（域里出现 T 但只在正位置）：Coq 的
      *     `(A -> T) -> A` 是安全的，因为它只用 T 作**协变**输入。
      *
      * 我们的结论：**NOT_POSITIVE（拒绝）** —— 与 A-4 同一处假阴性
      *   （SP-3："域里出现 X ⇒ NEG"，不分正负）。
      *
      * ⇒ **期望 = NOT_POSITIVE + 注释"Coq 接受但我们拒绝"**（已知代价）。
-     * ⚠ 旧期望 `NEGATIVE` 既与 Coq 不同、也与我们的实得不同
+     *  旧期望 `NEGATIVE` 既与 Coq 不同、也与我们的实得不同
      *   （实得 NOT_POSITIVE）。CIC-A3 改正。
-     * ⚠ 这一条**不是** soundness 问题（我们拒绝了它）。 */
+     *  这一条**不是** soundness 问题（我们拒绝了它）。 */
     reset();
     tref = mk_var(SELF);
     {
@@ -554,7 +554,7 @@ static void group_b(void) {
         ctor_args[0] = mk_pi(s1, inner);          /* ∀A, … */
     }
     ind = mk_ind(NULL, 0u, NULL, 0u, ctor_args, 1u, &e);
-    /* ⚠ 见文件头：`non-strictly-positive` 这个**结果名**里含 "positive"，
+    /*  见文件头：`non-strictly-positive` 这个**结果名**里含 "positive"，
      *   `run_all_c.py` 的摘要行筛选会误命中 ⇒ 这里断言**值**而不是只印名字。 */
     ok_eq("B-3 `mk : (∀A, (A -> T) -> A)` ⇒ NOT_POSITIVE（**已知代价**：Coq 接受，我们拒绝）",
           lz2_check_positivity(&g_a, ind, SELF), LZ2_POS_NOT_POSITIVE);
@@ -616,7 +616,7 @@ static void group_c(void) {
 
     /* C-4 indexed（`indices` 非空）
      *
-     * ★ **CIC-B11 改期望**（修前：UNKNOWN）
+     *  **CIC-B11 改期望**（修前：UNKNOWN）
      *
      *   修前的期望是 `LZ2_POS_UNKNOWN`，理由是"阶段 B 才填索引规则"
      *   （`posjudge.h:110` 的 ③）。CIC-B11 把它填了：索引位置走
@@ -713,10 +713,10 @@ static void group_h(void) {
               lz2_check_positivity(&g_a, ind, SELF), LZ2_POS_OK);
     }
 
-    /* H-2  ★ **打坏点**：索引里**出现 T**
+    /* H-2   **打坏点**：索引里**出现 T**
      *   index = `Var(7)` = T 本身。
      *
-     * ⚠ **这条证明什么、不证明什么**（CIC-B11 的诚实边界，**必须读**）：
+     *  **这条证明什么、不证明什么**（CIC-B11 的诚实边界，**必须读**）：
      *
      *   证明：**把 §② 的索引规则整段删掉，这条会红**（\u21d2 它真的在
      *         测"索引表被遍历"这件事，而不是一个恒真的断言）。
@@ -746,11 +746,11 @@ static void group_h(void) {
               lz2_check_positivity(&g_a, ind, SELF), LZ2_POS_NOT_POSITIVE);
     }
 
-    /* H-3  ★ **打坏点**：构造子参数是 `T -> X`（Pi 的域里出现 T）
+    /* H-3   **打坏点**：构造子参数是 `T -> X`（Pi 的域里出现 T）
      *   形态 A：`ctors` 表元 = `Pi(Var(7), Sort1)`。
      * Coq：`mk : (T -> X)` ⇒ non strictly positive occurrence ⇒ 拒绝。
      *
-     * ⚠ **期望值是 NOT_POSITIVE，不是 NEGATIVE** —— 这一条与组 B 的 B-1
+     *  **期望值是 NOT_POSITIVE，不是 NEGATIVE** —— 这一条与组 B 的 B-1
      *   **是同一个输入**（`Pi(Var(7), Sort1)`），B-1 的期望也是
      *   NOT_POSITIVE。理由（`test_cic_positivity.c` 文件头 60-79 行）：
      *     `pos_param_ty` 把**参数类型里**的 POS 降级成 NOT_POSITIVE，
@@ -771,7 +771,7 @@ static void group_h(void) {
               lz2_check_positivity(&g_a, ind, SELF), LZ2_POS_NOT_POSITIVE);
     }
 
-    /* H-4  ★ **打坏点**：构造子参数是**外部归纳的参数槽**（`List T`）
+    /* H-4   **打坏点**：构造子参数是**外部归纳的参数槽**（`List T`）
      *   形态 A：`ctors` 表元 = `App(Const 201, Var(7))`。
      * K-5.10A：外部归纳的参数角色不可知 ⇒ NOT_POSITIVE（**已知代价**）。 */
     reset();
@@ -876,7 +876,7 @@ static void group_e(void) {
      *   ⇒ 方向更**窄**（reject valid），**不是** soundness 问题。
      *
      * ⇒ **期望 = NOT_POSITIVE + 注释"Coq 接受（对统一的 List）但我们拒绝"**。
-     * ⚠ 不要为了让这条"看起来像对照"而改 `Const` 写法 ——
+     *  不要为了让这条"看起来像对照"而改 `Const` 写法 ——
      *   `Const` 写法的 T 根本不是 T（实得 OK），那会**静默**放过
      *   `mk : (List T -> T)` 这一整类。 */
     reset();
@@ -896,7 +896,7 @@ static void group_e(void) {
      * ⇒ 它**不是**"Coq 接受且我们接受"的正面例子（Coq 也无从判：
      *    `Const(700)` 在这个 arena 里是**外部符号**，不是被声明的归纳）。
      * ⇒ 它钉住的是**表示层的边界**：`Const` 不是"本归纳"。
-     * ⚠ 这条断言的价值：若哪天有人把 E-1 改回 `Const` 写法，
+     *  这条断言的价值：若哪天有人把 E-1 改回 `Const` 写法，
      *   E-1 会红（NOT_POSITIVE ≠ OK），而不是像本轮之前那样**假绿**。 */
     reset();
     {
@@ -988,7 +988,7 @@ static void group_f(void) {
      * ⇒ 再加两条**只比较彼此**的断言：三种排列的结果**必须相等**，
      *   且**不得是 OK**。这样"理由"与"合并律"各自可测。
      *
-     * ⚠ 为什么每条排列都**重新建项**（不能复用同一个 `Sort1` 句柄）：
+     *  为什么每条排列都**重新建项**（不能复用同一个 `Sort1` 句柄）：
      *   这一组用 `n_ctors == 3`，三种排列的 `Sort1` 出现在**不同下标**
      *   ⇒ 若复用第一次的 `Sort1` 句柄，`ca[0] = ca[1] = ca[2] = 同一个句柄`
      *   ⇒ 三个"排列"其实是**同一个输入**（全 1 个不同值），性质就**不可测**。

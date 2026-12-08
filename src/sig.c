@@ -14,7 +14,7 @@
 #include "rewrite.h"
 #include "sig.h"
 
-/* R470：前置声明（定义在文件尾，而用点在中间）。 */
+/* 前置声明（定义在文件尾，而用点在中间）。 */
 static lz2_err fv_subst(lz2_arena *a, lz2_term t, uint32_t vidx, lz2_term repl, lz2_term *out);
 #include "posjudge.h"
 #include "subst.h"
@@ -29,7 +29,7 @@ static lz2_err fv_subst(lz2_arena *a, lz2_term t, uint32_t vidx, lz2_term repl, 
  * 不校验**载荷**是项句柄 —— 而本模块的每条诊断都建立在
  * "拿到的是个能读的项"之上（否则 `lz2_is_pi` 之类会静默返回 0，
  * X-19 的那类"看起来合法"的空值）。
- * ⚠ 诚实边界：`v < nterms` 不证明"它真的被构造过"，只证明"在项区内"。 */
+ *  诚实边界：`v < nterms` 不证明"它真的被构造过"，只证明"在项区内"。 */
 static lz2_err elem_term(const lz2_arena *a, lz2_table t, uint32_t i,
                          lz2_term *out) {
     uint32_t v = 0u;
@@ -46,8 +46,8 @@ static lz2_err elem_term(const lz2_arena *a, lz2_table t, uint32_t i,
  * `n_cap` 是**上限**：超过 ⇒ `LZ_E_BAD_REF`（宁可拒绝，不截断 ——
  * 截断会让"索引个数不对"这条错误**换个原因**报出来，X-19 的同一条纪律）。
  *
- * ⚠ 链上**每一层都必须是 Pi**：`Lam` 不是 `Pi`（构造子没有计算内容，见 sig.h）。
- * ⚠ `Pi` 的体在 de Bruijn 视角下多一层 ⇒ `(void)bod` 不是"忽略"，
+ *  链上**每一层都必须是 Pi**：`Lam` 不是 `Pi`（构造子没有计算内容，见 sig.h）。
+ *  `Pi` 的体在 de Bruijn 视角下多一层 ⇒ `(void)bod` 不是"忽略"，
  *   而是"本函数只在**顶层**看形状，全程不深入体"：形状的递归全部通过
  *   `cur = bod` 完成，所以每走一层 `cur` 的 offset 都 +1，这与
  *   `lz2_subst_var(body, k, …)` 用到的那 k 层**是同一组 k 层**（见 S2）。 */
@@ -75,7 +75,7 @@ static lz2_err pi_chain_bod(const lz2_arena *a, lz2_term t, uint32_t n_cap,
 
 /* 头部 + 位置个数，**不**收集位置。
  *
- * ⚠ **不能**用 `lz2_get_app_args(a, e, &fn, NULL, 0u, &ovf)` 来"只数个数"：
+ *  **不能**用 `lz2_get_app_args(a, e, &fn, NULL, 0u, &ovf)` 来"只数个数"：
  *   它的契约是"`cap` 是 `args` 的容量，满了就 `LZ2_APP_ARGS_OVERFLOW`"，
  *   而 `args == NULL` / `cap == 0` 时它**立刻**返回 OVERFLOW
  *   （`term.c:1124`：`n >= cap` 对 `0 >= 0` 成立）。
@@ -111,7 +111,7 @@ static lz2_err app_spine(const lz2_arena *a, lz2_term e, lz2_term *out_fn,
 
 /* 剥应用串：`*out_fn` = 头部，`*out_nargs` = 位置个数。
  *
- * ⚠ **与 `posjudge.c:2091` 的一处已知差异**：那里对"体是不是应用串"
+ *  **与 `posjudge.c:2091` 的一处已知差异**：那里对"体是不是应用串"
  *   不要求（`pos_of_pol` 对 `f a` 与 `f` 都给同一个极性）。
  *   本模块**要求体必须是 App**：`Vec A 0` 与 `Vec` 的区别恰恰在参数个数，
  *   把"裸 `Vec`"当成"0 个索引"会**静默**放过一个索引个数错的定义
@@ -141,7 +141,7 @@ static lz2_err table_n(const lz2_arena *a, lz2_table t, uint32_t *out) {
  *   · 体不是应用串（没有参数/索引位置）
  *   · 位置个数 ≠ `m + n`（参数个数 ≠ params 长度 / 索引个数 ≠ indices 长度）
  *
- * ## ⚠ 链的**层数 k** 与"位置数 m+n"是**两件事**（这一条我写错过）
+ * ##  链的**层数 k** 与"位置数 m+n"是**两件事**（这一条我写错过）
  *
  *   `[实测]` 我第一版把链的上限写成 `n_params + n_indices + 1`
  *   （以为"绑定数只受位置数约束"）。**那是错的**：
@@ -177,7 +177,7 @@ static lz2_err ctor_shape_ok(const lz2_arena *a, lz2_term ctor,
     if (app_head(a, body, &fn, &n_pos) != LZ_OK) return LZ_E_BAD_REF;
     /* 头部是归纳族本身（`Ind` 项或 `Const` 引用）。这里**只**排除
      * "头部又是 App"这种不可能（`app_head` 已保证），并保留 `fn` 供诊断。
-     * ⚠ **不**要求 `fn == ind`：构造子签名可以引用**另一个** `Ind`
+     *  **不**要求 `fn == ind`：构造子签名可以引用**另一个** `Ind`
      *   （参数类型里出现别的归纳），返回类型的头部也可以经 `Const` 解析。
      *   "返回类型是不是本族"是 infer 的事（阶段 B 后续块）。 */
     if (fn == LZ2_TERM_NONE) return LZ_E_BAD_REF;
@@ -185,7 +185,7 @@ static lz2_err ctor_shape_ok(const lz2_arena *a, lz2_term ctor,
     /* ③ 位置个数 = 参数 + 索引，**恰好** */
     if (n_pos != n_params + n_indices) return LZ_E_BAD_REF;
 
-    /* ④ ★ **CIC-B10（H-B10-3）**：前 `n_params` 个位置项必须**逐位**是
+    /* ④  **CIC-B10（H-B10-3）**：前 `n_params` 个位置项必须**逐位**是
      * 签名前 `n_params` 个绑定本身。
      *
      *     pos[0..m-1]  逐位 = Var(n_binds-1-j)   （j = 0..m-1，与 `argcheck.c` §Q1 同源）
@@ -214,7 +214,7 @@ static lz2_err ctor_shape_ok(const lz2_arena *a, lz2_term ctor,
      *   这与 `lz2_construct_indices` 的 `rev_args`（`sig.c` 下方）以及
      *   `argcheck.c` 的 §Q1 恒等式是**同一条**，不是第三份知识。
      *
-     * ⚠ `n_binds` 是**整条链**的层数（含只在"造值"里出现的 `x`/`xs`），
+     *  `n_binds` 是**整条链**的层数（含只在"造值"里出现的 `x`/`xs`），
      *   而位置项只引用其中的前 m 个 ⇒ 断言用 `n_binds` 定位，用 `n_params` 限个数。 */
     if (n_params > 0u) {
         lz2_term pos[LZ2_SIG_STACK_ARGS];
@@ -244,7 +244,7 @@ static lz2_err ctor_shape_ok(const lz2_arena *a, lz2_term ctor,
 /* 形状校验的两个入口                                                  */
 /* ------------------------------------------------------------------ */
 
-/* ★ **形状规则的唯一实现**（P-47.1）：吃三张**表**，不要求 `Ind` 已存在。
+/*  **形状规则的唯一实现**（P-47.1）：吃三张**表**，不要求 `Ind` 已存在。
  *
  * ## 为什么它吃表而不是吃 `Ind` 项
  *
@@ -275,12 +275,12 @@ static lz2_err shape_core(const lz2_arena *a, lz2_table params,
     if (n_ctors == 0u) return LZ_E_BAD_REF;
 
 
-    /* ★ **AUTO 档不收紧**：`indices` 为空 ⇒ 形状规则一条不加。
+    /*  **AUTO 档不收紧**：`indices` 为空 ⇒ 形状规则一条不加。
      * 这是"不收紧"的**唯一**实现位置（两个入口都经过这里）。
      * ⇒ 今天 22 个测试里 `Ind` 的两种表元形态（A/B）照样进得了 arena。
      *
      * ============================================================
-     * ⚠ **为什么这里"不能"加"构造子必须返回本归纳"的检查**
+     *  **为什么这里"不能"加"构造子必须返回本归纳"的检查**
      *    （SIG-RET 尝试失败记录，2026-11）
      * ============================================================
      *
@@ -307,13 +307,13 @@ static lz2_err shape_core(const lz2_arena *a, lz2_table params,
      *
      * ⇒ 与 `infer.c` 的 `inf_case` 注释同一结论：**表示层是共同前置**。
      *   本条登记为"想做但被同一个根挡住"，不是"没想到"。 */
-    /* ★ **R238（审核 #17 的 D2）**：`params` / `indices` 的元素也要拒 `NONE(0)`。
+    /*  **R238（D2）**：`params` / `indices` 的元素也要拒 `NONE(0)`。
      *
      * `[审核实测]` 旧版对 **ctors** 拒 0（`elem_term` 路径），对 **params** 不拒
      * （`table_pre_ok_ex` 只拒 `v >= self`）⇒ 同一个入口一个拒、一个放。
      * 而 `sig.h:118-120` 的 X-19 明写"坏载荷不许先进 arena"。
      *
-     * ⚠ AUTO 档的早返回在这段**之后**，所以两个档都被覆盖（审核实测过 AUTO 也漏）。 */
+     *  AUTO 档的早返回在这段**之后**，所以两个档都被覆盖（审核实测过 AUTO 也漏）。 */
     for (i = 0u; i < n_params; i += 1u) {
         lz2_term pe = LZ2_TERM_NONE;
 
@@ -327,7 +327,7 @@ static lz2_err shape_core(const lz2_arena *a, lz2_table params,
         if (ie == LZ2_TERM_NONE) return LZ_E_BAD_REF;
     }
 
-    /* ★ **R434（审核 #433 的 D3）**：**ctors 的载荷检查必须在早返回之前**。
+    /*  **R434（D3）**：**ctors 的载荷检查必须在早返回之前**。
      *
      * 旧版在 `n_indices == 0` 时直接 `LZ_OK`，而 ctors 的 `elem_term`（拒 `NONE`）在循环里
      * ⇒ AUTO 档的 `Ind[ctors=[NONE]]` 能过 P-59 的闸，而库自己的 `lz2_ind_wellformed`
@@ -348,7 +348,7 @@ static lz2_err shape_core(const lz2_arena *a, lz2_table params,
         lz2_term ctor = LZ2_TERM_NONE;
         if (elem_term(a, ctors, i, &ctor) != LZ_OK) return LZ_E_BAD_REF;
         {
-            /* ★ **R238（审核 #17 的 D3）**：`ctor_shape_ok` 的**资源错**（`ARENA_FULL）
+            /*  **R238（D3）**：`ctor_shape_ok` 的**资源错**（`ARENA_FULL）
              * 不能被塌成 `BAD_REF`（"你的形状错"）。`[实测]` `n_pos = 66 > 64` 时原版说
              * BAD_REF，而真正原因是缓冲不够 ⇒ 两种座位不同的错误被混为一谈。 */
             lz2_err e2 = ctor_shape_ok(a, ctor, n_params, n_indices);
@@ -389,7 +389,7 @@ lz2_err lz2_ind_indexed(lz2_arena *a, lz2_table params, lz2_table indices,
     /* **先校验，后建节点**（`lz2_ind` 自己也是这个顺序：见 term.c 的注释
      * "若先分配再检查，失败时 arena 里会留下一个孤儿表头"）。 */
     {
-        /* ★ **R434（审核 #433 的 D4）**：原样传出。`shape_core` 的 `ARENA_FULL`（缓冲不够）
+        /*  **R434（D4）**：原样传出。`shape_core` 的 `ARENA_FULL`（缓冲不够）
          * 不能被折成 `BAD_REF`（"你的形状错"）—— 那正是 R238 D3 裁定过的二元分界。
          * 审核实测：`n_pos = 66` 时 `lz2_ind_indexed` 说 BAD_REF，而 `lz2_ind` 说得对、
          * `check_inductive_sig` 说 ARENA_FULL。 */
@@ -411,7 +411,7 @@ lz2_err lz2_ind_indexed(lz2_arena *a, lz2_table params, lz2_table indices,
  * 用途：`nargs` 的**目标**是"链的层数"，但链的层数在 `R` 里读不到
  * （`R` 只看见体）。⇒ 单独走一遍链来给 B1-U0 一个精确的错误位置判断。
  *
- * ⚠ 本函数**不**校验域类型是否良构（那是 infer）。它只数层。 */
+ *  本函数**不**校验域类型是否良构（那是 infer）。它只数层。 */
 static lz2_err pi_chain_len(const lz2_arena *a, lz2_term t, uint32_t n_cap,
                             uint32_t *out_n) {
     lz2_term cur = t;
@@ -431,7 +431,7 @@ static lz2_err pi_chain_len(const lz2_arena *a, lz2_term t, uint32_t n_cap,
     return LZ_OK;
 }
 
-/* ★ **倒序**：把调用者的正序实参翻成 `lz2_subst_var` 要的 rev 顺序。
+/*  **倒序**：把调用者的正序实参翻成 `lz2_subst_var` 要的 rev 顺序。
  *
  *     args[0]   ↔ Pi 链最外层 x1 ↔ R 里的 Var(k-1)
  *     args[k-1] ↔ 最内层 xk      ↔ R 里的 Var(0)
@@ -469,7 +469,7 @@ static void rev_args(const lz2_term *args, uint32_t k, lz2_term *sub) {
 
 /* 实参表的逐项有效性（`args[i]` 必须是在项区里的项）。
  *
- * ⚠ 不查 → 代入会把一个"看起来合法"的句柄放进索引里 ⇒ 后面 `conv`
+ *  不查 → 代入会把一个"看起来合法"的句柄放进索引里 ⇒ 后面 `conv`
  *   读到的是**别的项**（静默算错，不是报错）。X-19 的同一条纪律。 */
 static lz2_err args_ok(const lz2_arena *a, const lz2_term *args,
                        uint32_t nargs) {
@@ -508,7 +508,7 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
 
     /* ---- 前置 ①：`ind` 必须是 `Ind` ---------------------------------
      *
-     * ## ★ CIC-B3（2026-11-09）：AUTO 档从 `LZ_E_INTERNAL` 改成 **OK + 空表**
+     * ##  CIC-B3（2026-11-09）：AUTO 档从 `LZ_E_INTERNAL` 改成 **OK + 空表**
      *
      * 修前这里写的是：
      *
@@ -532,7 +532,7 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
      *   就知道算没算。空表 ⇒ 长度 0 ⇒ "这个归纳没有索引"，这是**答案**，
      *   不是沉默。
      *
-     * ⚠ `ind` **不是** `Ind`（例如 `Const`）仍然是 `LZ_E_BAD_REF`：那才是
+     *  `ind` **不是** `Ind`（例如 `Const`）仍然是 `LZ_E_BAD_REF`：那才是
      *   "本函数不适用"，与"平凡结果"是两件事。 */
     if (lz2_ind_is_indexed(a, ind, &indexed) != LZ_OK) return LZ_E_BAD_REF;
 
@@ -548,7 +548,7 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
      * 明写"infer 才拒绝越界"）。⇒ 走到这里还越界，不是调用者的输入错，
      * 是某个上游把它弄坏了。X-19：两者用**不同**错误码。
      *
-     * ⚠ **R203（审核 #12 S1）**：这一条**必须在 AUTO 早返回之前**。修前
+     *  **R203（S1）**：这一条**必须在 AUTO 早返回之前**。修前
      *     `indexed == 0` 直接返回空表 ⇒ 一个 `idx = 999` 的坏 `Construct`
      *     拿到 `LZ_OK`。`idx` 的合法性**不依赖签名形状**（它只与 `ctors` 的
      *     长度有关），所以 AUTO 档没有任何理由跳过它。 */
@@ -557,7 +557,7 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
     /* **AUTO 档**：平凡结果 = 空表（不分配表元，但 `mark` 必须取此刻的
      * `a->ntbl` —— 见 `term.h` 的 `lz2_table_view` 契约：`mark` 是契约的一部分）。
      *
-     * ⚠ AUTO 档**不**校验 `nargs`：形态 A 的签名是"裸参数类型"，**没有**应用串体
+     *  AUTO 档**不**校验 `nargs`：形态 A 的签名是"裸参数类型"，**没有**应用串体
      * ⇒ 元数在这里不可导出（见下方 S1 的 `pi_chain_len`）。谁要求元数，谁自己知道
      * （`infer` 的 `inf_construct` 已先验）。这一条是**有意的**，不是遗漏。 */
     if (indexed == 0) return lz2_table_new(a, out_indices);
@@ -569,7 +569,7 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
      * 这条诊断本身就是**假的**（没有绑定可数）⇒ 两个错误码会互相遮蔽。
      * 顺序反过来，就是一个把"形状坏"报成"个数错"的静默缺陷。
      *
-     * ⚠ **indexed 才判 `ctor_shape_ok`**（与 `shape_core` 的"AUTO 档不收紧"
+     *  **indexed 才判 `ctor_shape_ok`**（与 `shape_core` 的"AUTO 档不收紧"
      *   是**同一条**判据，不是两处知识）：B1-R2 是 indexed 档的形状规定，
      *   AUTO 档的表元可以是形态 A（裸参数类型），那种签名**没有**应用串体，
      *   本函数对它只做"逐位代换 + 无索引可取"两件事 —— 形态由调用者
@@ -612,7 +612,7 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
      *     前 m 个 = **参数**位置（本函数不逐项比 —— 那要 `conv`，属 infer）
      *     后 n 个 = **索引**       （本函数交付的就是它们）
      *
-     * ⚠ **AUTO 档在这里也有意义**：`n_indices == 0` ⇒ 交付空表。
+     *  **AUTO 档在这里也有意义**：`n_indices == 0` ⇒ 交付空表。
      *   "后 0 个位置"就是**一个都不取**，不需要应用串体（形态 A 照样走通）。
      *   这与上面的 `indexed != 0` 形状判据是同一条判据的两个投影 ——
      *   不在这里重写一遍形状规则。 */
@@ -620,7 +620,7 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
 
     if (app_head(a, substd, &fn, &n_pos) != LZ_OK) return LZ_E_BAD_REF;
     if (n_pos != n_params + n_indices) return LZ_E_BAD_REF;
-    /* ⚠ `n_pos - n_indices` 在 `n_pos < n_indices` 时是 uint32 **下溢** ⇒
+    /*  `n_pos - n_indices` 在 `n_pos < n_indices` 时是 uint32 **下溢** ⇒
      *   会得到一个天文数字下标。上一行已经挡住它，但这里**再**挡一次是
      *   有意的（判据：这条下溢不需要靠"上面已经查过"来保证）。 */
     if (n_pos < n_indices) return LZ_E_BAD_REF;
@@ -653,11 +653,10 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
 
 
 /* ==================================================================== */
-/* ★ **R444（规划 P1-10）**：**受检的声明路径** —— 本内核之前**没有**它       */
+/*  **R444（规划 P1-10）**：**受检的声明路径** —— 本内核之前**没有**它       */
 /* ==================================================================== */
 /*
- * ## 实测的现状（R444 计数）
- *
+ * ## 实测的现状*
  *   `lz2_check_positivity`            tests/ 里 71 个调用点；src/ 里 **0 个**
  *   `lz2_ind`                         只做**结构**检查：ctors 非空、表元先于本节点；**不**查签名、**不**查正性
  *   `lz2_check_inductive_sig`         只有 tests/ 调用
@@ -678,9 +677,9 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
  * 正性需要遍历 `ctors`）。返回**具名错码**，不是布尔。
  */
 
-/* ★ **R489 契约澄清：失败声明的 arena 泄露是设计使然，不是未想到。**
+/*  **R489 契约澄清：失败声明的 arena 泄露是设计使然，不是未想到。**
  *
- * [审核 #468 实测] 每次失败 +4 nterms / +1 ntbl。为什么不回滚？本 arena 的原语**刻意**
+ * [实测] 每次失败 +4 nterms / +1 ntbl。为什么不回滚？本 arena 的原语**刻意**
  * 只回收**未填**的最后一节点（见 `term.c` 的尾部撤销函数：`if (cn->a != 0u …) return LZ_E_BAD_REF;`
  * —— "已填的是已发布的类型"）。而本函数失败时，回填的 `Ind` **已经填好了**。
  *
@@ -730,7 +729,7 @@ static lz2_err declare_inductive_body(lz2_arena *a, lz2_term ind, uint32_t self,
             /* 无约定 ⇒ 不能回填；正性已在第一趟拒绝过这种情形。 */
             return LZ_E_BAD_REF;
         }
-        /* R470：**深度无关**地替换自由变量 #self（不是 `subst_var`） */
+        /* **深度无关**地替换自由变量 #self（不是 `subst_var`） */
         e = fv_subst(a, ctor, self, ind, &sub);
         if (e != LZ_OK) return e;
         e = lz2_fill(a, &bctors, (uint32_t)sub);
@@ -747,7 +746,7 @@ static lz2_err declare_inductive_body(lz2_arena *a, lz2_term ind, uint32_t self,
     return LZ_OK;
 }
 
-/* ★★ **R565（审核 #468 的泄露主题）**：**失败的声明不留垃圾**。
+/*  **R565（的泄露主题）**：**失败的声明不留垃圾**。
  *
  * 审核实测：每次失败 +4 nterms / +1 ntbl。原因不是忘了清理：`lz2_table_discard` 只回退表区，
  * 而 `nterms` 的已有撤销函数**刻意拒绝已填节点**，偏偏本函数失败时回填的 `Ind` 已填好。
@@ -771,12 +770,12 @@ lz2_err lz2_declare_inductive(lz2_arena *a, lz2_term ind, uint32_t self, lz2_ter
 
 
 
-/* ★ **R467（ADR-001 C 的窄版：声明路径）**：`Const(cid)` 自引用的声明。
+/*  **R467（ADR-001 C 的窄版：声明路径）**：`Const(cid)` 自引用的声明。
  *
  * 两步：① `lz2_check_positivity_c`（只接受 `Sort`/`Const(cid)`/本归纳句柄）；② 形状/良构闸。
  * `ctor_shape_ok` **不**要求返回头 == ind（它的注释明写"头部可以经 `Const` 解析"）⇒ 形状侧无需改动。
  *
- * ⚠️ 本函数**不**做对象层登记（`cid ↔ ind`）—— 那是 `lz2_obj_bind_const` 的事，只有它可以把
+ *  本函数**不**做对象层登记（`cid ↔ ind`）—— 那是 `lz2_obj_bind_const` 的事，只有它可以把
  * 一个 cid 对应到已存在的 Ind。文档与调用顺序写在下面。
  */
 lz2_err lz2_declare_inductive_c(const lz2_arena *a, lz2_term ind, uint32_t cid, lz2_term *out)
@@ -799,7 +798,7 @@ lz2_err lz2_declare_inductive_c(const lz2_arena *a, lz2_term ind, uint32_t cid, 
     return LZ_OK;
 }
 
-/* ★ **R470（审核 #468 的严重项）**：**深度无关地替换自由变量 #vidx**。
+/*  **R470（的严重项）**：**深度无关地替换自由变量 #vidx**。
  *
  * 为什么不能用 `lz2_subst_var(a, t, vidx + 1u, &ind, &out)`：
  *   它的语义是"把**最内层 k 个绑定**的引用平移并取 `args[vidx - offset]`"，
@@ -839,7 +838,7 @@ static lz2_err fv_subst(lz2_arena *a, lz2_term t, uint32_t vidx, lz2_term repl, 
     return lz2_rewrite(a, t, fv_subst_cb, &c, out);
 }
 
-/* ⚠️ **审核 #468 的已知边界（本轮记录，未修）**：
+/*  **的已知边界（本轮记录，未修）**：
  *
  *   `shape_core` 在 `n_indices == 0` 时**提前返回 `LZ_OK`**，于是 `ctor_shape_ok`（要求 ctor 是 Pi 链）
  *   **根本不跑**。实测：`ctors = [Sort0]`、`[Pi(S0,S0)]`、`[Const(cid)]` 都能到 `LZ_OK`。

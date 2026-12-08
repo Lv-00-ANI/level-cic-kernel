@@ -87,7 +87,7 @@ int main(void)
      *   \u21d2 n_indices=0\uff0c\u2175 \u5265 1 \u5c42 \u21d2 body = Sort1 \u21d2 T_k = Sort1
      *   \u21d2 n_binds=0 \u21d2 want = \u03a0^0. T_k = Sort1
      *   \u21d2 **\u5206\u652f\u5fc5\u987b\u662f\u7c7b\u578b\u4e3a Sort1 \u7684\u88f8\u9879**\uff08Sort 0\uff09\uff0c\u4e0d\u662f \u03bb\uff01 */
-    mot = lam2(vc, srt(1u))   /* R612：去一层 Π（正确深度，audit #593 D-1） */;
+    mot = lam2(vc, srt(1u))   /* 去一层 Π（正确深度，audit #593 D-1） */;
     bs[0] = srt(0u);
     e = lz2_case(&g_a, mot, vvar(0u), tbl(bs, 1u), &cs);
     ck(e == LZ_OK, "Bool \u5f62\u6001 Case \u5efa\u6210");

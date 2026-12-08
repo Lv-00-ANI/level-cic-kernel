@@ -31,7 +31,7 @@
  *          · B-1 fuel = 0 ⇒ `has_err == 1` 且 `kind == INC`（**不是** STUCK 的 NO 形）
  *          · B-2 正常 fuel 且两项相等 ⇒ YES（基线：证明 B-1 不是"恒 INC"）
  *
- * ⚠ **B 组为什么要用 `inf_ty_eq` 的内部入口**
+ *  **B 组为什么要用 `inf_ty_eq` 的内部入口**
  *   `inf_ty_eq` 是 `infer.c` 的 `static` 函数 ⇒ 测试里无法直接调。
  *   本文件改用**同一个的三态契约**：`lz2_conv` 在 fuel = 0 时的返回值。
  *   —— 而 `conformance_main.c` 已有 `lz2t_conv_bool` 的同类夹具。
@@ -64,7 +64,7 @@ static void ok(const char *what, int cond) {
 #define A13_TCAP 4096u
 
 static lz2_arena g_a;
-/* ⚠ 必须用 `LZ2_ARENA_MIN(cap)`：手写的字节数（如 `64 * 1024`）**不够**，
+/*  必须用 `LZ2_ARENA_MIN(cap)`：手写的字节数（如 `64 * 1024`）**不够**，
  *   `lz2_arena_init` 会失败而本文件用 `(void)` 吞掉返回值
  *   ⇒ 所有 `lz2_sort` / `lz2_case` 字符串都失败 ⇒ 句柄是未初始化的 `LZ2_TERM_NONE`
  *   ⇒ ⇒ `[`实测`]` 第一版结果：A-1..A-4 和 B-2 全红、只有 B-1 绿（因为
@@ -140,7 +140,7 @@ static void group_a(void) {
        cv(k_ab, k_short).kind == (uint8_t)LZ2_V_NO);
     ok("A-1' 反向同答案", cv(k_short, k_ab).kind == (uint8_t)LZ2_V_NO);
 
-    /* A-2 ★ **针孔**：等长、motive/scrut **完全相同**、只有分支表首元素不同。
+    /* A-2  **针孔**：等长、motive/scrut **完全相同**、只有分支表首元素不同。
      *
      *   ↯ 这是本组**唯一**能钉住 `conv_table_pair` 的用例：
      *     · 长度一样       ⇒ A-1 那条抓不到
@@ -173,7 +173,7 @@ static void group_a(void) {
 /* ================================================================== */
 /* 组 A2：`Fix` 的分支表同样必须真的比较                                */
 /*                                                                     */
-/* ⚠ 这一组是**变异发现的**：`[`实测`]` 把 `conv_fields_conv` 的 FIX   */
+/*  这一组是**变异发现的**：`[`实测`]` 把 `conv_fields_conv` 的 FIX   */
 /*   分支（`return conv_table_pair(... nt->a ...)`）换成 `return       */
 /*   lz2_v_yes()`，组 A（只测 Case）**仍然全绿** ⇒ 说明 Case 的断言    */
 /*   覆盖不到 Fix 的那条 `conv_table_pair` 调用点。                     */
@@ -218,16 +218,16 @@ static void group_a2(void) {
     (void)lz2_fill(&g_a, &ta, (uint32_t)s1);
     (void)lz2_fix(&g_a, ta, &f3);
 
-    /* A2-1 ★ **针孔**：等长 5、只有首元素不同 ⇒ 只有逐元 conv 能发现。
+    /* A2-1  **针孔**：等长 5、只有首元素不同 ⇒ 只有逐元 conv 能发现。
      *   ↯ 把 FIX 分支的 `conv_table_pair` 换成 `lz2_v_yes()` ⇒ 本行红 */
     ok("A2-1 conv(Fix[Sort0,...], Fix[Const9,...]) ⇒ NO（逐元不等）",
        cv(f1, f2).kind == (uint8_t)LZ2_V_NO);
     ok("A2-1' 反向同答案", cv(f2, f1).kind == (uint8_t)LZ2_V_NO);
 
-    /* A2-2 ★ **不变量**：`Fix` 的表长度**必须恰为 5**
+    /* A2-2  **不变量**：`Fix` 的表长度**必须恰为 5**
      *      （`term.c` 的 `lz2_fix`：`if (n != LZ2_FIX_NFIELDS) return LZ_E_BAD_REF;`）。
      *
-     *   ⚠ 我第一版在这里写的是「conv(Fix[5], Fix[3]) ⇒ NO」，**实测红**：
+     *    我第一版在这里写的是「conv(Fix[5], Fix[3]) ⇒ NO」，**实测红**：
      *     那个 3 元表根本**构造不出来**（`lz2_fix` 直接 `LZ_E_BAD_REF`）
      *     ⇒ `f3 = LZ2_TERM_NONE` ⇒ conv 拿到的是空句柄。
      *   ⇒ 现在改成**正面钉住那条不变量**：
@@ -254,7 +254,7 @@ static void group_a2(void) {
 /* ================================================================== */
 /* 组 B：K-4.2 —— `conv` 在 fuel = 0 时是 INC，**不是** NO               */
 /*                                                                     */
-/* ⚠ 这一组是 `inf_ty_eq` 的 INC 透传的**前件**：`inf_ty_eq` 之所以    */
+/*  这一组是 `inf_ty_eq` 的 INC 透传的**前件**：`inf_ty_eq` 之所以    */
 /*   必须透传，是因为 `lz2_conv` **真的会**返回 INC（而不是把 NO 编码  */
 /*   成 INC）。若哪天 `conv` 退化成"fuel=0 ⇒ NO"，那么 `inf_ty_eq`     */
 /*   的透传分支虽然还在，但**永远收不到 INC** ⇒ 透传形同虚设。         */
@@ -270,7 +270,7 @@ static void group_b(void) {
     (void)lz2_sort(&g_a, 0u, &s0);
     (void)lz2_const(&g_a, 9u, &c9);
 
-    /* B-1 ★ `fuel = 0` ⇒ **INC**（`conv.c:380` 的第一条）。
+    /* B-1  `fuel = 0` ⇒ **INC**（`conv.c:380` 的第一条）。
      *   ↯ **反向变异实测**：把该行改成 `return lz2_v_no();` ⇒ 本行红。
      *   ↯ 这正是审核员实测"把 INC 当 NO"的那一步的**上游**。 */
     r0 = cv_at(s0, s0, 0u);

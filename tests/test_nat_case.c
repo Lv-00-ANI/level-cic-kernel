@@ -1,4 +1,4 @@
-/* test_nat_case.c — 递归归纳的 Case 能过类型检查（Round 138）
+/* test_nat_case.c — 递归归纳的 Case 能过类型检查（）
  *
  * `Nat := O | S Nat`（形态 B），`Case` 带两个分支：
  *
@@ -117,7 +117,7 @@ int main(void)
     ck(lz2_theta_push_ex(&g_a, th, nat, 0u, &d) == LZ_OK, "A: Θ = [x : nat]");
 
     /* motive = lam(n : nat). lam(y : Prop). Prop */
-    mot = lam(nat, srt(1u))   /* R612：去一层 Π（正确深度，audit #593 D-1） */;
+    mot = lam(nat, srt(1u))   /* 去一层 Π（正确深度，audit #593 D-1） */;
 
     /* 两个分支：O 裸项（n_binds=0）；S 一个 binder 的 λ（n_binds=1） */
     br[0] = srt(0u);
@@ -138,9 +138,9 @@ int main(void)
         printf("\n");
     }
 
-    /* ---- ⑤ **计算层**：`Case` 对**已应用**的构造子必须归约（Round 153）----
+    /* ---- ⑤ **计算层**：`Case` 对**已应用**的构造子必须归约（）----
      *
-     * `[R151 实测]` 修前：`whnf(Case over S O)` = **Case**（卡住）。
+     * `` 修前：`whnf(Case over S O)` = **Case**（卡住）。
      * 根因：`whnf.c` 的 iota 要求 scrutinee 节点的 tag 是 `CONSTRUCT`，
      * 而 `S O` 的 tag 是 **`APP`** ⇒ `break`。而字段本来就在 App 节点里
      * （约定 (b)：ctor 的表只存 params+indices）。
@@ -187,7 +187,7 @@ int main(void)
            "\u2464 **whnf(Case over S O) \u21d2 Sort 0**\uff08\u4fee\u524d\u5361\u5728 Case）");
     }
 
-    /* ---- ⑥ **转换检查看得见 iota**（Round 154）----
+    /* ---- ⑥ **转换检查看得见 iota**（）----
      *
      * `whnf` 能归约不等于**消费者看得见**。真正的消费者是 `lz2_conv`
      * （类型检查用它）。本块验证 R153 的归约**穿过**转换检查。

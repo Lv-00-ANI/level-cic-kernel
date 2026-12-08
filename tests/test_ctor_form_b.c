@@ -1,15 +1,15 @@
-/* test_ctor_form_b.c — `infer(Construct)` 的**第一个**判据（Round 117）
+/* test_ctor_form_b.c — `infer(Construct)` 的**第一个**判据（）
  *
  * ## 背景
  *
  * `test_infer_cic.c` L646 明写：
  *
- *     ⚠ 这一段的判据：本文件里 `Construct` 的断言数为 0。
+ *      这一段的判据：本文件里 `Construct` 的断言数为 0。
  *       若将来补上夹具，这个"0"必须变成实际数字 —— 它是缺口计数器。
  *
  * 本文件就是那个"实际数字"的**第一笔**。
  *
- * ## 根因（Round 115 定位）
+ * ## 根因（定位）
  *
  * `inf_construct` 里有一条：
  *
@@ -20,7 +20,7 @@
  *     形态 A：`ctors[0] = Sort1`  ⇒ 确实不带返回类型 ⇒ 推不出来（正确）
  *     形态 B：`ctors[0] = Bool`   ⇒ **返回类型就是 Ind 自己** ⇒ 答案在签名里
  *
- * ⇒ Round 117 加了一条 `if (ctor == ind) { *out = ind; return YES; }`。
+ * ⇒ 加了一条 `if (ctor == ind) { *out = ind; return YES; }`。
  *
  * ## 判据（成对）
  *
@@ -136,13 +136,13 @@ int main(void)
         ck(!lz2_v_is_yes(v), "\u2461 \u4e14**\u4e0d\u5f97** YES");
     }
 
-    /* ---- ③ \u5e26\u5b57\u6bb5\u7684\u9012\u5f52\u6784\u9020\u5b50\uff1a**\u4e0d\u5f97\u5d29**\uff08Round 126\uff09 ----
+    /* ---- ③ \u5e26\u5b57\u6bb5\u7684\u9012\u5f52\u6784\u9020\u5b50\uff1a**\u4e0d\u5f97\u5d29**\uff08\uff09 ----
      *
      * `S : Pi(Nat, Nat)`\uff0c\u800c `ctors` \u91cc\u7684\u90a3\u4e2a `Pi` \u53c8\u5f15\u7528 `Nat`
      * \u21d2 **\u95f4\u63a5\u73af** `Ind \u2192 Pi \u2192 Ind`\u3002
      *
-     * `[R122/123]` \u4fee\u524d\uff1a`lift` \u91cd\u5165 `lz2_rewrite` \u21d2 **\u6808\u6ea2\u51fa 0xC00000FD**\u3002
-     * `[R126]` \u73b0\u5728\uff1a`lz2_rewrite_d` \u5e26 `depth`\uff0c\u8d85\u9650 \u21d2 **\u5177\u540d\u9519\u8bef**\u3002
+     * `` \u4fee\u524d\uff1a`lift` \u91cd\u5165 `lz2_rewrite` \u21d2 **\u6808\u6ea2\u51fa 0xC00000FD**\u3002
+     * `` \u73b0\u5728\uff1a`lz2_rewrite_d` \u5e26 `depth`\uff0c\u8d85\u9650 \u21d2 **\u5177\u540d\u9519\u8bef**\u3002
      *
      * \u26a0 \u672c\u6761\u65ad\u8a00\u9489\u7684\u662f**\u5f53\u524d**\u884c\u4e3a\uff08\u5b83**\u8fd8\u4e0d\u662f** YES\uff09\u3002
      *   \u5f53\u5c06\u6765\u8ba9\u5b83\u6210\u4e3a YES \u65f6\uff0c\u672c\u6761**\u5fc5\u987b\u6539\u6210** `ck(lz2_v_is_yes(v), ...)`\u3002
@@ -168,13 +168,13 @@ int main(void)
            "\u2462 \u4e14 out **\u662f Pi**\uff08\u5143\u6570\u88ab\u4fdd\u7559 \u21d2 \u53ef\u4ee5\u5e94\u7528\u5b57\u6bb5\uff09");
     }
 
-    /* ---- \u2463 `lift` \u5bf9\u9012\u5f52 `Ind` \u7684\u884c\u4e3a\uff08Round 129\uff09 ----
+    /* ---- \u2463 `lift` \u5bf9\u9012\u5f52 `Ind` \u7684\u884c\u4e3a\uff08\uff09 ----
      *
      * `\u2462` \u95f4\u63a5\u8986\u76d6\u4e86\u5b83\uff08`Construct` \u63a8\u65ad\u4f1a\u8d70 `theta_push_ex \u2192 lift`\uff09\u3002
      * \u4f46\u90a3\u6761\u8def\u5f84\u4e0a\u8fd8\u53e0\u4e86 `inf_construct_residual`\u3002
      * \u672c\u6761**\u76f4\u63a5**\u8c03 `lz2_lift`\uff0c\u628a\u5c42\u6b21\u5206\u5f00\u3002
      *
-     * `[R128]` \u63d2\u6869\u5b9e\u6d4b\uff1a`lz2_rewrite_d` \u53ea\u8c03\u4e00\u6b21\u3001\u6df1\u5ea6\u6052 0
+     * `` \u63d2\u6869\u5b9e\u6d4b\uff1a`lz2_rewrite_d` \u53ea\u8c03\u4e00\u6b21\u3001\u6df1\u5ea6\u6052 0
      * \u21d2 `DEPTH_EXCEEDED` \u6765\u81ea `push_frame` \u7684**\u5e27\u6808\u4e0a\u754c**\uff08\u5faa\u73af\u538b\u5e27\uff09\u3002
      *
      * \u26a0 \u672c\u6761\u9489\u7684\u662f**\u5f53\u524d**\u884c\u4e3a\uff08\u5b83\u8fd8\u4e0d\u662f OK\uff09\u3002
@@ -199,9 +199,9 @@ int main(void)
            "\u2463 \u4e14\u4ea7\u51fa\u4e86\u4e00\u4e2a**\u6709\u6548**\u53e5\u67c4");
     }
 
-    /* ---- ⑤ **完整应用**：`S O : Nat`（Round 132） ----
+    /* ---- ⑤ **完整应用**：`S O : Nat`（） ----
      *
-     * `[R132 实测]`：
+     * ``：
      *     infer(O)   = YES  out = nat
      *     infer(S)   = YES  out = Pi(nat,nat)
      *     infer(S O) = **YES  out = nat**

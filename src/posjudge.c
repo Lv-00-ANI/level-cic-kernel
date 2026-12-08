@@ -78,7 +78,7 @@
  * **注意**：名字表示下 `FV` 是**语法**概念，不考虑绑定深度；
  * 但 `pi`/`lam` 会**过滤掉**绑定名。
  *
- * ⚠ C 侧的变量是 de Bruijn 索引，**没有"名字"**。
+ *  C 侧的变量是 de Bruijn 索引，**没有"名字"**。
  *   本实现对 `pi`/`lam` 的处理是：**不过滤**（因为 de Bruijn 下
  *   变量的"绑定性"已经由索引本身表达，不在语法层重复）。
  *
@@ -110,7 +110,7 @@
  *    （P-51.4：一个量一个名字）。
  *
  * ============================================================================
- * ★ **S1-2（第三轮 XA-03）**：超限时的返回值**不是 0**
+ *  **S1-2（第三轮 XA-03）**：超限时的返回值**不是 0**
  * ============================================================================
  *
  * 修前这里写的是「超限时返回 0（"不含 X"）：方向是更窄（保守）」。
@@ -153,7 +153,7 @@
 typedef struct {
     lz2_term  *stk;                    /* 调用者的显式栈 */
     uint32_t  *sp;                     /* 栈顶（指针传入，不复制） */
-    /* ⚠★ **本字段当前恒为 0，没有任何写入点**（对抗性审核 2026-11-14 实测：
+    /*  **本字段当前恒为 0，没有任何写入点**（对抗性审核 2026-11-14 实测：
      *   `posjudge.c` 里 `has` 的唯一赋值是 `occurs_free` 里的 `ctx.has = 0;`，
      *   回调 `occurs_push_cb` **不写它**）。
      *
@@ -161,7 +161,7 @@ typedef struct {
      *   `case LZ2_T_VAR`（`n->a == X ⇒ return LZ2_OCCURS_HAS`）—— 那条路径
      *   **直接 return**，不经过本字段。
      *
-     *   ⚠ **同一字段的三处旧注释都与实现相反**，已按实测全部改正：
+     *    **同一字段的三处旧注释都与实现相反**，已按实测全部改正：
      *     · 字段行原写「1 = 已确认含 X（**由遍历循环写**）」⇒ 遍历循环不写它
      *     · `occurs_push_cb` 段原写「命中记在 `ctx->has`」⇒ 回调不写它
      *     · 同段原写「`has` 字段**本回调只写不读**」⇒ 回调**既不写也不读**
@@ -174,19 +174,19 @@ typedef struct {
 
 /* `hdr_children` 的回调：**只压、不判**。
  *
- * ⚠ 为什么不在回调里直接 `return 命中`：那会让 `hdr_children` 提前退出，
+ *  为什么不在回调里直接 `return 命中`：那会让 `hdr_children` 提前退出，
  *   于是"表里剩下的元素"根本没被遍历 —— 而 `occurs_free` 的判据是
  *   "存在**或**判不了"，结果**碰巧**相同（先命中就先返回 HAS），
  *   但那是巧合，不是判据。⇒ 这里恒返回 0（继续遍历）。
  *
- *   ⚠ 原文此处写「命中记在 `ctx->has`」—— **错**。回调**不写** `has`
+ *    原文此处写「命中记在 `ctx->has`」—— **错**。回调**不写** `has`
  *     （审核 2026-11-14 实测：`has` 的唯一赋值在 `occurs_free` 里的
  *     `ctx.has = 0;`）。命中判定完全在调用方循环的 `case LZ2_T_VAR`。
  *
- * ⚠ 压栈前必须查容量：超了返回 1 ⇒ `hdr_children` 把它原样抛给调用方
+ *  压栈前必须查容量：超了返回 1 ⇒ `hdr_children` 把它原样抛给调用方
  *   ⇒ 调用方给 `UNKNOWN`（**不能**给"不含"）。
  *
- * ⚠ `has` 字段**本回调既不写也不读**（原文写「只写不读」——**错**）。
+ *  `has` 字段**本回调既不写也不读**（原文写「只写不读」——**错**）。
  *   本回调严格是"**只压**"，语义为"把子项交给调用方的遍历"。 */
 static int occurs_push_cb(void *vctx, uint32_t v, int is_tbl)
 {
@@ -202,7 +202,7 @@ static int occurs_push_cb(void *vctx, uint32_t v, int is_tbl)
 }
 
 /* ============================================================================
- * ★ **CIC-A2**：`lz2_sp` 的第四态 —— `LZ2_POL_NONPOS`（**不是** `lz2_pol` 的）
+ *  **CIC-A2**：`lz2_sp` 的第四态 —— `LZ2_POL_NONPOS`（**不是** `lz2_pol` 的）
  * ============================================================================
  *
  * 内部求值器 `lz2_occ_pol` 用 4 个值，其中第 4 个是"判不了"：
@@ -212,7 +212,7 @@ static int occurs_push_cb(void *vctx, uint32_t v, int is_tbl)
  *     LZ2_POL_NEG      确定在**负**位置（箭头左侧）
  *     LZ2_POL_UNK      判不了（超限 / 坏链 / 不可判定形态）
  *
- * ⚠ **它为什么不是 `lz2_pol` 的第四个枚举值**：
+ *  **它为什么不是 `lz2_pol` 的第四个枚举值**：
  *   `pos.h:24-26` 明说"若将来需要第四态，那是**规格变更**，不是实现细节"。
  *   而这里**不是**规格变更：K-5.2 的 SP-5 仍然说"其余 ⟹ Neg"，
  *   即**对外**仍然只有三态。第四态是**内部**的中间量，出口处按 SP-5 折叠
@@ -220,7 +220,7 @@ static int occurs_push_cb(void *vctx, uint32_t v, int is_tbl)
  *   ⇒ 于是"要第四态"这件事不再散落在 `sp` 的每个调用点（那是 S1-2 的病根），
  *     而是集中在 `lz2_check_positivity` 这一个**新**消费者里。
  *
- * ⚠ **为什么不直接给 `lz2_pol` 加一个 `UNKNOWN`**：
+ *  **为什么不直接给 `lz2_pol` 加一个 `UNKNOWN`**：
  *   8 个 `lz2_sp` 调用点 + conformance 求值器都按三态写 `-Wswitch` 穷尽；
  *   加值会让**每一处** `switch (lz2_pol)` 静默变成"少一个 case"，
  *   而那正是 P-47.1 最怕的漂移形态。
@@ -229,7 +229,7 @@ static int occurs_push_cb(void *vctx, uint32_t v, int is_tbl)
 
 /* **第五个内部值**：`LZ2_POL_NONPOS`（"正，但不是**严格**正"）。
  *
- * ⚠ 它**不是** `pos.h` 的 `lz2_pol` 的第四态（那里加值是**规格变更**，见
+ *  它**不是** `pos.h` 的 `lz2_pol` 的第四态（那里加值是**规格变更**，见
  *   `pos.h:24-26` 的裁定）。它是 `lz2_occ_pol` 这一个**新**求值器的内部域，
  *   所以用 `int` 常量而不是 `lz2_pol` 的枚举成员 —— 类型上就写不出
  *   "把它塞进 `lz2_sp` 的返回值"这种事（P-47.1 的类型级执行）。
@@ -239,14 +239,14 @@ static int occurs_push_cb(void *vctx, uint32_t v, int is_tbl)
  *   它是"正"的（不在箭头左侧），但**不是严格正**（标准的
  *   "non strictly positive occurrence"，Coq 的措辞）。
  *
- * ⚠ `LZ2_POL_UNK = 3` 与它都**只在本文件**里存在（不导出）。
+ *  `LZ2_POL_UNK = 3` 与它都**只在本文件**里存在（不导出）。
  *   导出的是 `lz2_pos_result`（4 态），二者不混淆。 */
 #define LZ2_POL_NONPOS ((lz2_pol)4)
 
 /* ------------------------------------------------------------------ */
 /* `Ind` 极性判定的**共享常量**（guard 内外都要用）                    */
 /* ------------------------------------------------------------------ */
-/* ⚠ 这两个东西为什么放在 `#ifndef LZ2_SP_DEFINED` **之外**：
+/*  这两个东西为什么放在 `#ifndef LZ2_SP_DEFINED` **之外**：
  *
  *   `lz2_occ_pol` 在 guard **之内**（两个影子副本要带上它，见 KERNEL.md
  *   K-5.12 与 work/cic-a2/move_occ_pol.py 的说明），
@@ -261,7 +261,7 @@ static int occurs_push_cb(void *vctx, uint32_t v, int is_tbl)
  *   OC_CTX_UNIFORM  统一参数位置 ⇒ T 的 Pos **就是**严格正
  *   OC_CTX_ARG      自变量位置   ⇒ T 的 Pos 只是"正"，落成 NonPos ⇒ 拒绝
  *
- *   ⚠ **`ctx` 不进 memo**：同一个句柄在两种角色下的答案**可以不同**
+ *    **`ctx` 不进 memo**：同一个句柄在两种角色下的答案**可以不同**
  *     （POS vs NONPOS）⇒ 把 `ctx` 排掉会让缓存**算错**（不是变慢）。
  */
 #define OC_CTX_UNIFORM 0u
@@ -272,7 +272,7 @@ static int occurs_push_cb(void *vctx, uint32_t v, int is_tbl)
 
 /* 前置声明：`occurs_free` 的表头分支需要 `hdr_children`，而它的定义
  * 必须在 `occurs_free` 之后（它要读 `lz2_tnode` 的字段表）。
- * ⚠ 这不是"两份声明"：C 的 static 前置声明与定义是同一个函数。 */
+ *  这不是"两份声明"：C 的 static 前置声明与定义是同一个函数。 */
 static int hdr_children(uint32_t tagix, const uint32_t *f, uint32_t ntbl,
                         const struct lz2_table_ent *tbl,
                         int (*push)(void *ctx, uint32_t v, int is_tbl),
@@ -284,7 +284,7 @@ static int hdr_children(uint32_t tagix, const uint32_t *f, uint32_t ntbl,
  *   · `lz2_check_positivity` ：guard 之外 ⇒ **需要**声明
  * ⇒ 声明放在 guard 之外，**恰好一处**（不是两份实现）。
  *
- * ⚠ **为什么不用 `static`**（实测撞到，记在这里）：
+ *  **为什么不用 `static`**（实测撞到，记在这里）：
  *   若声明在 guard 之外、定义在 `#ifndef LZ2_SP_DEFINED` 之内，
  *   而 `tests/kernel2/x44b_*.c` 又**带着** `LZ2_SP_DEFINED` 去编 `posjudge.c`，
  *   则定义被预处理掉、声明还在 ⇒ `lz2_check_positivity` 那一侧看到
@@ -326,7 +326,7 @@ static int occurs_free(uint32_t X, const lz2_arena *a, lz2_term t)
         case LZ2_T_APP:
             /* **不过滤绑定名** —— 见文件头的诚实说明
              * （pi/lam 与 app 走同一条分支，与旧实现逐字一致） */
-            /* ★ **S1-2**：这里原来是 `return 0`（= "不含 X"）。
+            /*  **S1-2**：这里原来是 `return 0`（= "不含 X"）。
              * 槽栈满 ⇒ "这个子树还没走完" ⇒ 只能是 UNKNOWN。 */
             if (lz2_rem_short(sp, 2u, (uint32_t)LZ2_MAX_STRUCT_DEPTH)) {
                 return LZ2_OCCURS_UNKNOWN;
@@ -339,7 +339,7 @@ static int occurs_free(uint32_t X, const lz2_arena *a, lz2_term t)
 
         /* ---- CIC 扩展的 5 个构造子（阶段 A 第一步：**只加遍历，不加判定**）----
          *
-         * ⚠ **这里不能落到 `case LZ2_TAG_COUNT: break`（= 不含 X）**：
+         *  **这里不能落到 `case LZ2_TAG_COUNT: break`（= 不含 X）**：
          *   `occurs_free` 的答案会被 SP-3（Pi 的域）和 SP-2（应用串头部）
          *   当成"这个子树里没有 X" ⇒ 若新构造子的子项里**有** X 而漏掉，
          *   会得到 **POS**（本该是 NEG）⇒ **允许 `Type : Type`**。
@@ -365,7 +365,7 @@ static int occurs_free(uint32_t X, const lz2_arena *a, lz2_term t)
             /* 表头的子项 = 标量字段里的**项** + 表里的**每一项**。
              * ⇒ 这里**必须有表的遍历**，否则"X 在参数里"会被漏掉。
              *
-             * ★ **CIC-A2**：遍历逻辑已收敛到 `hdr_children`（唯一一份）。
+             *  **CIC-A2**：遍历逻辑已收敛到 `hdr_children`（唯一一份）。
              *   上面 `occurs_free` 与下面的 `lz2_occ_pol` 共用它 ——
              *   两份 mask 的漂移方向是"正性检查漏了一个字段"，
              *   而那是**允许 `Type : Type`** 的方向（P-47.1）。 */
@@ -379,7 +379,7 @@ static int occurs_free(uint32_t X, const lz2_arena *a, lz2_term t)
                 fields[2] = n->c;
                 ctx.stk = stk;
                 ctx.sp = &sp;
-                /* ★ **必须显式初始化 `has`**（产品配置 `-O2` 下的真 UB）。
+                /*  **必须显式初始化 `has`**（产品配置 `-O2` 下的真 UB）。
                  *
                  * ## 为什么原来是隐患
                  *   `has` 的语义是"**已经确认**含 X"。本回调 `occurs_push_cb`
@@ -398,13 +398,13 @@ static int occurs_free(uint32_t X, const lz2_arena *a, lz2_term t)
                  *   "回调写了 `has` 却没人读"重新变成静默失效。
                  *   真正的"含 X"由**下一轮循环**的 `case LZ2_T_VAR` 判定。
                  *
-                 * ⚠ `[实测]` 修前 `gcc -std=c11 -O2 -Wall -Wextra -Werror
+                 *  `[实测]` 修前 `gcc -std=c11 -O2 -Wall -Wextra -Werror
                  *   -Wconversion -Wshadow -Wswitch -I src/kernel2
                  *   -I src/kernel2/config -c src/kernel2/posjudge.c`
                  *   ⇒ `posjudge.c:365:24: error: 'ctx.has' may be used
                  *   uninitialized [-Werror=maybe-uninitialized]`
                  *   （产品配置 14/15，只有本文件失败）。
-                 *   ⚠ 测试配置 `run_all_c.py` 的 FLAGS **不带 `-O2`**
+                 *    测试配置 `run_all_c.py` 的 FLAGS **不带 `-O2`**
                  *     ⇒ 该警告不启用 ⇒ 这个缺陷在门禁里**完全不可见**。
                  *     ⇒ 已由 `tools/check_product_build.py` 钉住。 */
                 ctx.has = 0;
@@ -432,7 +432,7 @@ static int occurs_free(uint32_t X, const lz2_arena *a, lz2_term t)
 /* 上面 `case LZ2_T_IND: ...` 里那张 mask 表（"哪些字段是标量项、哪些是表、
  * 哪些既不是项也不是表"）现在是两个读者共享的一个函数（P-47.1）。
  *
- * ⚠ **为什么必须共享**：`occurs_free` 与 `lz2_occ_pol`（下面的求值器）
+ *  **为什么必须共享**：`occurs_free` 与 `lz2_occ_pol`（下面的求值器）
  *   如果各写一份 mask，漂移的方向会是「`occ_pol` 漏了一个字段」
  *   ⇒ 于是"X 在参数里"被判成 `ABSENT`
  *   ⇒ **正性检查被绕过** ⇒ `Type : Type`。这是本仓已知最贵的一类缺陷。
@@ -444,7 +444,7 @@ static int occurs_free(uint32_t X, const lz2_arena *a, lz2_term t)
  *
  * ## 贡献给 `ind` 的第三态（**诚实边界，必须写下来**）
  *
- *   ⚠ 本函数**不贡献** `ind` 自己的句柄。理由：`lz2_ind` 构造时
+ *    本函数**不贡献** `ind` 自己的句柄。理由：`lz2_ind` 构造时
  *     `table_pre_ok` 要求"表元严格先于表头" ⇒ **声明位置上的归纳类型
  *     永远不可能出现在它自己的参数表里**（那会出现前向引用）。
  *     ⇒ 严格正性检查因此**只看自由出现**，与 `name_eval.c:175`
@@ -481,7 +481,7 @@ static int hdr_children(uint32_t tagix, const uint32_t *f, uint32_t ntbl,
         uint32_t v;
         if ((scalar_mask[tagix] & (1u << i)) == 0u) continue;
         v = f[i];
-        /* ⚠ `Construct.b` 是**构造子下标**（不是句柄）⇒ 跳过。
+        /*  `Construct.b` 是**构造子下标**（不是句柄）⇒ 跳过。
          *   把它当句柄推进栈会读到**别的节点** —— 那不只是慢，
          *   是**假的 occurring** 或**漏掉的 occurring**。 */
         if (tagix == (uint32_t)LZ2_T_CONSTRUCT && i == 1u) continue;
@@ -496,7 +496,7 @@ static int hdr_children(uint32_t tagix, const uint32_t *f, uint32_t ntbl,
         uint32_t steps = 0u;
         if ((hdr_mask[tagix] & (1u << i)) == 0u) continue;
         cur = f[i];
-        /* ⚠ 链走坏（`cur > ntbl` / `next` 成环）时**停止**并把控制权交回
+        /*  链走坏（`cur > ntbl` / `next` 成环）时**停止**并把控制权交回
          *   调用方 —— 但"停止了"与"走完了"必须可区分（P-59：判不了 ≠ 没有）。
          *   ⇒ 返回 1，由调用方给 UNKNOWN。 */
         while (cur != 0u && cur <= ntbl) {
@@ -570,7 +570,7 @@ static int hdr_children(uint32_t tagix, const uint32_t *f, uint32_t ntbl,
  * ========================================================================= */
 
 /* ============================================================================
- * ★ **X-44b：按句柄索引的 memo（共享子树不得重复求值）**
+ *  **X-44b：按句柄索引的 memo（共享子树不得重复求值）**
  * ============================================================================
  *
  * ## 为什么必须有 memo（实测依据）
@@ -610,7 +610,7 @@ static int hdr_children(uint32_t tagix, const uint32_t *f, uint32_t ntbl,
  *       大 arena   表大小 == LZ2_MAX_STRUCT_DEPTH ⇒ 取模哈希映射
  *                  1024 项 x 8 字节 = **8 KiB 栈**
  *
- *     ⚠ 32 KiB 比原计划的 8 KiB 大：按句柄直接索引要求"表大小 >= nterms"，
+ *      32 KiB 比原计划的 8 KiB 大：按句柄直接索引要求"表大小 >= nterms"，
  *       而 nterms 的上界是 `LZ2_MAX_STRUCT_DEPTH`（同一个量，不引入新常量）。
  *       1 MiB 的 arena 按 32 字节/节点够 32768 项 ⇒ 那才是 32 KiB 那一档。
  *       Windows 默认 1 MiB 线程栈 + 1 MiB 的测试 arena ⇒ 32 KiB 可接受。
@@ -664,7 +664,7 @@ typedef struct {
  * 为什么是 `LZ2_MAX_STRUCT_DEPTH`：左深 app 链 `((f a1) a2)...an` 的
  * 参数个数 == 层数 => 项深 <= 1024 保证 n <= 1024 => 同一个量，不引入新常量（P-51.4）。
  *
- * ⚠ `lz2_sp` **无法报告**这个预算耗尽（返回类型只有三个值）
+ *  `lz2_sp` **无法报告**这个预算耗尽（返回类型只有三个值）
  *   => 超额时按 SP-5 给 `NEG`（保守），**不静默当成 Absent**（那是更宽的方向）。 */
 #define SP_ARG_CAP LZ2_MAX_STRUCT_DEPTH
 
@@ -719,12 +719,12 @@ typedef struct sp_memo_ent {
  * 为什么取 2 x LZ2_MAX_STRUCT_DEPTH：
  *   每层最多"压 FOLD + ENTER(子项)"2 个槽（Pi），Lam 临时压 3 个但立刻弹 1 个
  *   => 同时在栈上的槽数 <= 2 x 深度。
- *   ⚠ 这个结论由 `test_x44.c` 组 A（depth 1024 成功 / 1025 退化）钉住，
+ *    这个结论由 `test_x44.c` 组 A（depth 1024 成功 / 1025 退化）钉住，
  *     不是由这段推理给出的。 */
 #define SP_CAP (LZ2_MAX_STRUCT_DEPTH * 2u)
 
 /* ============================================================================
- * ★ **X-44b 的测试钩子**：`#ifndef LZ2_SP_DEFINED`
+ *  **X-44b 的测试钩子**：`#ifndef LZ2_SP_DEFINED`
  * ============================================================================
  * 为什么这里要有一个**编译期开关**（而不是 `#ifdef LZ2_SP_DEBUG` 的计数行）：
  *
@@ -837,7 +837,7 @@ static void sp_memo_clear(sp_memo_ent *memo, uint32_t cap, sp_memo_word epoch)
  *       sp_enter_lam  0 = 已压槽     1 = 命中（调用者压一个结果、continue）
  *       sp_enter_app  0 = 已压槽     1 = 命中（调用者压一个结果、continue）
  *
- *   ⚠ 这三个函数**只压槽**；命中时**不压任何槽**（调用者负责压结果）。
+ *    这三个函数**只压槽**；命中时**不压任何槽**（调用者负责压结果）。
  *     返回值是 `int` 而不是 bool：压槽是"主路径"，命中是"例外"，
  *     用 0/1 让 `if (sp_enter_lam(...) != 0) { ...continue; }` 读起来是
  *     "例外先走" 而不是 "if (!ok)"。
@@ -909,7 +909,7 @@ static int sp_enter_app(sp_slot *slots, uint32_t cap, uint32_t *sp,
  * 为什么要有它：命中路径上不压槽 ⇒ 结果栈里没有那 na 个结果 ⇒
  * 折叠只能逐个从 memo 取。**顺序完全相同**（args[0] 起、acc 在左）。
  *
- * ⚠ 调用前必须已经确认**每个** args[i] 都命中（少一个就会取到未初始化的
+ *  调用前必须已经确认**每个** args[i] 都命中（少一个就会取到未初始化的
  *   `*out`，所以这里用返回值把"没命中"报出来，而不是静默给 ABSENT）。 */
 static lz2_pol sp_fold_app_pres(const sp_memo_ent *memo, uint32_t cap,
                                 sp_memo_word epoch, uint32_t X,
@@ -942,7 +942,7 @@ static lz2_pol sp_fold_app(const lz2_pol *pres, uint32_t base, uint32_t na)
 }
 
 /* ============================================================================
- * ★ **CIC-A2**：`ind` 的极性 —— `lz2_occ_pol`（4 态，带 UNKNOWN）
+ *  **CIC-A2**：`ind` 的极性 —— `lz2_occ_pol`（4 态，带 UNKNOWN）
  * ============================================================================
  *
  * ## 这个函数与 `lz2_sp` 是什么关系（**先读，再改任何一边**）
@@ -975,7 +975,7 @@ static lz2_pol sp_fold_app(const lz2_pol *pres, uint32_t base, uint32_t na)
  *      用 `occursFree`（2 值命题）合并，于是 `List (Tree A)` 里
  *      `List` 的构造子看不到 —— 这正是 Lean `Positivity.lean` §6.3 登记的
  *      「✗ 未证：SP-4（嵌套类型）—— 本规范保守取 Absent」。
- *      ⚠ **本函数据此更保守**：自变量通过时给 **NONPOS**（见 K-5.10 的
+ *       **本函数据此更保守**：自变量通过时给 **NONPOS**（见 K-5.10 的
  *        "自变量（非统一参数）"一条），而不是 `lz2_sp` 的 POS。
  *        ⇒ 两者在这个位置**故意不同**，理由与对拍范围都写在测试组 E 里。
  *
@@ -998,10 +998,10 @@ static lz2_pol sp_fold_app(const lz2_pol *pres, uint32_t base, uint32_t na)
  *       NONPOS                  f 是 X 且某参数自变量                   => 自变量本身
  *       NEG/UNK                 f 是 X 且某参数非严格正                 => 传上去
  *
- * ⚠ 上表里 `p` = 给**参数位置**的极性变换（K-5.10）：
+ *  上表里 `p` = 给**参数位置**的极性变换（K-5.10）：
  *     统一参数（params）⇒ `id`（`Tree` 在 `List (Tree)` 里仍是严格正）
  *     自变量（indices / 构造子实参）⇒ 遇到 POS 变成 NONPOS（List 的元素位置）
- *     ⚠ **today**：`Ind` 的三张表**都不带角色**（`term.h:317-343` 没有字段
+ *      **today**：`Ind` 的三张表**都不带角色**（`term.h:317-343` 没有字段
  *       表达"这是 params 还是 indices"以外的信息），所以内置归纳无从知道
  *       `List` 的参数是统一的还是自变量的 ⇒ 未知归纳一律给 UNKNOWN，
  *       被检查的归纳自己的 params 按**统一参数**处理（这是声明者自己的
@@ -1023,7 +1023,7 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
     /* 槽栈 + 结果栈（与 term.c 的 sx/sy、rewrite.c 的 stk/res 同形）。
      *
      * ====================================================================
-     * ★★ **A14-04（2026-11，对抗性审核 ④）**：从 `static` 改为**栈上**
+     *  **A14-04（2026-11，对抗性审核 ④）**：从 `static` 改为**栈上**
      * ====================================================================
      *
      * ## 缺陷（实测，不是推测）
@@ -1064,12 +1064,12 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
      *   迭代实现，自己不再递归），所以这 24 KiB 只有**一份**，不像递归实现
      *   那样按深度累乘。
      *
-     *   ⚠ 为什么不用"调用者提供缓冲区"：那要改签名，而 `lz2_sp` 有 8 个
+     *    为什么不用"调用者提供缓冲区"：那要改签名，而 `lz2_sp` 有 8 个
      *   调用点 + conformance 求值器都按现形状写 —— 会扩散成一次接口迁移。
      *   局部数组**零调用者改动**，且把正确性从"纪律"变成"结构"
      *   （每帧一份，物理上不可能共享）。
      *
-     *   ⚠ 栈大小检查（Windows 默认 1 MiB 线程栈）：24 KiB 占 2.3%。
+     *    栈大小检查（Windows 默认 1 MiB 线程栈）：24 KiB 占 2.3%。
      *   即使宿主用 64 KiB 的小栈线程，也仍有充足余量 —— 因为本函数只占
      *   **一层**帧。见 `tools/run_all_c.py` 的实测（39/39 全绿）。
      *
@@ -1099,7 +1099,7 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
      *   小 arena（nterms <= LZ2_MAX_STRUCT_DEPTH）⇒ cap = nterms ⇒ **直接索引**
      *   大 arena                                  ⇒ cap = LZ2_MAX_STRUCT_DEPTH ⇒ 取模
      *
-     * ⚠ 两档**互斥使用**；两份声明都在栈帧里 ⇒ 栈预算取较大者
+     *  两档**互斥使用**；两份声明都在栈帧里 ⇒ 栈预算取较大者
      *   （1024 项 x 8 字节 = 8 KiB）。见文件头的设计说明。 */
     sp_memo_ent memo_a[SP_MEMO_CAP];
     sp_memo_ent memo_b[SP_MEMO_CAP];
@@ -1140,10 +1140,10 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
              *   第 1 次弹出 SP_PIN(t)  => 压回一个 ENTER(t)（委托给普通求值）
              *   子项算完、结果留在 pres 上 => PIN 的语义就满足了
              *
-             * ⚠ **不能简单地 `continue`**：那样 PIN 里的 `t` 根本不会被求值，
+             *  **不能简单地 `continue`**：那样 PIN 里的 `t` 根本不会被求值，
              *   结果栈为空 ⇒ 最后 `rp != 1` ⇒ 恒返回 NEG。
              *   实测：depth 4 就返 NEG（应 ABSENT），步数只有 2。
-             * ⚠ **也不能压 ENTER 再压 PIN**（会无限循环）：只压 ENTER，
+             *  **也不能压 ENTER 再压 PIN**（会无限循环）：只压 ENTER，
              *   PIN 自己不再入栈 —— 因为"本项的结果 = 子项的结果"由
              *   结果栈本身保证：子项的结果压上去，正好就是本项要的那一个。 */
             if (lz2_rem_short(sp, 1u, (uint32_t)SP_CAP)) return LZ2_POL_NEG;
@@ -1213,7 +1213,7 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
              * 只在 ENTER 查：结果由这条分支产生，而 ENTER 是"开始算它"（还没出结果）。
              * 命中 ⇒ 直接压结果、**不下沉**（这就是把"路径条数"压成"句柄个数"的一步）。
              *
-             * ⚠ `continue` 安全：ENTER 没有压待办槽，只压了**一个结果**
+             *  `continue` 安全：ENTER 没有压待办槽，只压了**一个结果**
              *   （与原路径同数）。PIN 不同 —— 它命中时压的是 ENTER，不是结果。 */
             if (sp_memo_get(memo, memo_cap, epoch, cur.t, X, &mhit) != 0) {
                 if (lz2_rem_short(rp, 0u, (uint32_t)SP_CAP)) return LZ2_POL_NEG;
@@ -1409,7 +1409,7 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
 
             /* ---- CIC 扩展的 5 个构造子（阶段 A 第一步：**保守拒绝**）----
              *
-             * ⚠ **这里的默认方向必须是 NEG，不能是 ABSENT**。
+             *  **这里的默认方向必须是 NEG，不能是 ABSENT**。
              *   理由（与 `occurs_free` 那条对称，方向相反）：
              *     这里算的是**极性**（`sp`），而 `ABSENT` 的含义是
              *     "X 根本不在这里" ⇒ **正性检查会通过**。
@@ -1419,10 +1419,10 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
              *   ⇒ 在阶段 E 写出"每个新构造子的 `sp` 规则"之前，
              *     唯一安全的方向是 **NEG**（拒绝），**不是** ABSENT（接受）。
              *
-             *   ⚠ 这与"宁报错不给错"同向：`NEG` 会让定义被**拒绝**，
+             *    这与"宁报错不给错"同向：`NEG` 会让定义被**拒绝**，
              *     而不是静默放行一个可能非严格正的归纳类型。
              *
-             * ## ★ **CIC-A2 的记录**（谁改过这里、为什么又退回）
+             * ##  **CIC-A2 的记录**（谁改过这里、为什么又退回）
              *
              * CIC-A2 一度把 `Ind` 改成"走 `lz2_occ_pol` 再投影"（更细、仍不更宽）。
              * 那是对的**方向**，但它同时把三样东西拖进来了：
@@ -1462,7 +1462,7 @@ lz2_pol lz2_sp(uint32_t X, const lz2_arena *a, lz2_term t,
              * 记下 `(cur.t, X, pres[rp-1])`：下次同一次调用里再遇到这个句柄，
              * 直接压结果，不再下沉（这就是把"路径条数"压成"句柄个数"的那一步）。
              *
-             * ⚠ 折叠出来的中间结果**不写**：折叠槽不知道自己对应哪个句柄，
+             *  折叠出来的中间结果**不写**：折叠槽不知道自己对应哪个句柄，
              *   而多缓存一层只会多一个同步点，不提升正确性（实测 + 见设计说明）。 */
             /* **这里不写 memo**（X-44b）：
              * 走到这里的是"压了槽的分支"（PI 的 PIN / LAM / APP 非短路）——
@@ -1507,7 +1507,7 @@ static lz2_pol occ_with_param_rule(lz2_pol p, int is_uniform)
  *                                    也是标准 CIC 的措辞）
  *          NONPOS ⊕ ABSENT = NONPOS
  *
- *   ⚠ 这套规则与 `test_cic_positivity.c` 组 F 的性质断言一起构成判据：
+ *    这套规则与 `test_cic_positivity.c` 组 F 的性质断言一起构成判据：
  *     **任何 → OK 的项，其全部子项都必须是 ABSENT 或 POS**（健全性）。
  *     ⇒ 若哪天有人把某个 case 改成"UNK ⊕ x = x"或"NONPOS ⊕ POS = POS"，
  *        组 F 的穷举立刻红。 */
@@ -1535,7 +1535,7 @@ static lz2_pol occ_join(lz2_pol a, lz2_pol b)
  *     OC_CTX_UNIFORM   统一参数位置（被检查归纳自己的 params）
  *     OC_CTX_ARG       自变量位置（`indices` / 构造子实参 —— **今日不可达**）
  *
- *   ⚠ **`ctx` 不是 memo 的一部分**（X-44b）：同一个句柄在
+ *    **`ctx` 不是 memo 的一部分**（X-44b）：同一个句柄在
  *     UNIFORM 与 ARG 两种角色下的答案**可以不同**（POS vs NONPOS）。
  *     把 `ctx` 排掉会让缓存**算错**（不是变慢）。
  *     今天的调用者只产生 UNIFORM，但 `occ_join` 与参数规则的形状已经
@@ -1561,14 +1561,13 @@ typedef struct {
     uint32_t t;           /* ENTER：项句柄；FOLD：子结果个数 */
 } oc_slot;
 
-/* ⚠ `OC_CTX_*` / `OC_ARG_CAP` 的定义在**文件上半部**（guard 之外），
+/*  `OC_CTX_*` / `OC_ARG_CAP` 的定义在**文件上半部**（guard 之外），
  *   因为 `lz2_check_positivity`（guard 之外）也要用它们。
  *   ⇒ 这里**不**重复定义（重复定义 gcc 报 "redefined"，而 -Werror 会拦）。 */
 
-/* ★★ **OCC-HANDLE（2026-11, Round 104）**：`X` 的高位 = "对象句柄"模式。
+/*  **OCC-HANDLE（2026-11, ）**：`X` 的高位 = "对象句柄"模式。
  *
- * ## 为什么可以借位了（R55 为什么不行）
- *
+ * ## 为什么可以借位了*
  * R55 反对借位，理由是"同一个入口的 `X` 时而是变量 id、
  * 时而是对象编号 ⇒ 调用者无法知道是哪种"。
  * 现在走的是**新入口** `lz2_check_positivity_backfilled`：
@@ -1582,7 +1581,7 @@ typedef struct {
  * ⇒ **`lz2_check_positivity` 的三条守卫全部自动通过**
  * ⇒ 不需要抽 173 行、不需要改哨兵值。
  *
- * ⚠ 当然：若 `ind >= 0x7FFFFFFF` 会与哨兵撞车 —— 本处显式拒绝。 */
+ *  当然：若 `ind >= 0x7FFFFFFF` 会与哨兵撞车 —— 本处显式拒绝。 */
 #define LZ2_OCC_HANDLE 0x80000000u
 #define LZ2_OCC_ID(x)  ((x) & ~LZ2_OCC_HANDLE)
 
@@ -1666,7 +1665,7 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
 
             case LZ2_T_VAR:
                 if (rp >= (uint32_t)OC_CAP) return LZ2_POL_UNK;
-                /* ★ handle 模式下 **不**匹配 Var —— 否则 `Var(id)` 会与
+                /*  handle 模式下 **不**匹配 Var —— 否则 `Var(id)` 会与
                  * `Ind(handle)` 撞车（两个标识空间）。 */
                 pres[rp] = (((X & LZ2_OCC_HANDLE) == 0u) && (nd->a == X))
                                ? LZ2_POL_POS : LZ2_POL_ABSENT;
@@ -1674,9 +1673,9 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
                 break;
 
             case LZ2_T_CONST:
-                /* ★ **第 2 处"X"的判据**（见文件头 ②）。
+                /*  **第 2 处"X"的判据**（见文件头 ②）。
                  *
-                 * ⚠ **`Const(obj)` 与 `Ind` 是两种不同的标识**（这里曾写错过）：
+                 *  **`Const(obj)` 与 `Ind` 是两种不同的标识**（这里曾写错过）：
                  *     `Var(i)`  的 `n->a` = **变量 id**
                  *     `Const(o)` 的 `n->a` = **对象编号**
                  *     `Ind`      的**句柄**   = arena 下标（`lz2_term`）
@@ -1694,19 +1693,19 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
                  *   ⇒ **所以 `Const` 在这里恒为 `ABSENT`**，而"引用一个外部归纳"
                  *     走 K-5.10A 的**未知归纳**规则（`APP` 分支的参数角色）。
                  *
-                 * ⚠ 这一条曾被我写成 `(nd->a == X)` —— 它会让
+                 *  这一条曾被我写成 `(nd->a == X)` —— 它会让
                  *   `mk : (Const(o) -> X)` 在 `o` 恰好等于 `ind` 的句柄时**误报**
                  *   NEGATIVE（假阳性）。两个方向都错，所以两个方向都记在这里。
                  *
                  * ============================================================
-                 * ★★ **上面这段理由在 2026-11 已经部分过时**（必须写明，否则
+                 *  **上面这段理由在 2026-11 已经部分过时**（必须写明，否则
                  *    下一个人会拿它当依据不去动这里）
                  * ============================================================
                  *
                  * 原文的结论建立在：「`Const` 不可能是在声明的这个 `Ind`
                  * —— 那需要一个**尚未存在**的对象条目来引用它自己」。
                  *
-                 * Round 29/31 之后，这句话的**技术基础消失了**：
+                 * /31 之后，这句话的**技术基础消失了**：
                  *   · `lz2_obj_bind_const` / `lz2_obj_resolve_const` 建立了
                  *     `Const(id) ↔ Ind` 的登记表（对象层）
                  *   · `lz2_infer_r` + `inf_ctx.res` 让 `inf_case` 的 step ①
@@ -1714,7 +1713,7 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
                  *     见 `test_infer_case_indexed.c`）
                  * ⇒ **「`Const(id)` 可以是正在声明的这个归纳」现在是成立的**。
                  *
-                 * ⚠ 但**本函数仍然恒返回 `ABSENT`**，因为：
+                 *  但**本函数仍然恒返回 `ABSENT`**，因为：
                  *
                  *   ① `lz2_occ_pol(X, ...)` 的 `X` 是**变量 id**，
                  *      而 `Const` 的 `n->a` 是**对象编号** —— 两个标识空间。
@@ -1738,7 +1737,7 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
                 /* SP-3：域里出现 X（**任何**极性）⇒ NEG。
                  * 用 4 态判定而不是 `occurs_free`：这样"域里判不了"
                  * 会作为 UNK 传上来，而**不会**被当成"域里没有 X"。
-                 * ⚠ 这是内层调用**只此一处**（见文件头"为什么允许内层调用"）。 */
+                 *  这是内层调用**只此一处**（见文件头"为什么允许内层调用"）。 */
                 lz2_pol dom_p = lz2_occ_pol(X, a, nd->a, cur.ctx);
                 lz2_pol r;
 
@@ -1781,7 +1780,7 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
                  *   头部不是 X：
                  *     头部是 App/Const/Sort      => Π p(argᵢ)
                  *     头部是 Lam/Pi（redex）      => occ(头部) ⊕ Π occ(argᵢ)
-                 *        ⚠ **这一条与 `lz2_sp` 不同**，见文件头 ③：`lz2_sp`
+                 *         **这一条与 `lz2_sp` 不同**，见文件头 ③：`lz2_sp`
                  *          在 redex 头部的参数上会走过 `occursFree`，而
                  *          这是**故意**偏离的一个位置 —— 偏离方向是**更窄**
                  *          （本函数更保守 ⇒ 只会多拒绝，不会多接受）。 */
@@ -1861,7 +1860,7 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
             }
 
             case LZ2_T_IND: {
-                /* ★★ **SELF-POS（2026-11, Round 104）**：handle 模式下命中目标 Ind
+                /*  **SELF-POS（2026-11, ）**：handle 模式下命中目标 Ind
                  *   ⇒ **直接 POS（叶子），不遍历三张表**。
                  *
                  * 两个作用同时成立：
@@ -1869,14 +1868,14 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
                  *      终于被认出来 ⇒ `Nat := O | S Nat` 可判正性
                  *   ② **安全**：不遍历 ⇒ **环被切断**（不再靠 `OC_CAP` 兜）
                  *
-                 * ⚠ 必须在 `uint32_t fields[3]` 声明**之前**返回，否则会先计算表长。 */
+                 *  必须在 `uint32_t fields[3]` 声明**之前**返回，否则会先计算表长。 */
                 if (((X & LZ2_OCC_HANDLE) != 0u) && (t == LZ2_OCC_ID(X))) {
                     if (rp >= (uint32_t)OC_CAP) return LZ2_POL_UNK;
                     pres[rp] = LZ2_POL_POS;
                     rp += 1u;
                     break;
                 }
-                /* IND-EARLIER (R148, audit D4): an `Ind` allocated BEFORE the
+                /* IND-EARLIER : an `Ind` allocated BEFORE the
                  * target cannot reference it => ABSENT, do not traverse.
                  *
                  * Before this, a legitimate nested inductive
@@ -1898,12 +1897,12 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
                 }
 
 
-                /* ★★ **K-5.10：被检查的归纳自己的极性问题**（CIC-A2 的核心）
+                /*  **K-5.10：被检查的归纳自己的极性问题**（CIC-A2 的核心）
                  *
                  * 规则：`1 + Π_i p(field_i)` —— 出现在参数的**类型**里就是**出现**，
                  * 而且那个位置是**统一参数**（`Tree` 在 `List (Tree)` 里仍是严格正）。
                  *
-                 * ⚠ **为什么这里不 `case LZ2_TAG_COUNT: break`**（那等于 ABSENT ⇒ 接受）：
+                 *  **为什么这里不 `case LZ2_TAG_COUNT: break`**（那等于 ABSENT ⇒ 接受）：
                  *   若 `Ind` 的参数里含 X 而这里给 ABSENT，正性检查就被**绕过**
                  *   ⇒ `Type : Type`。这是 CIC-A1 在 `lz2_sp` 里写下"必须 NEG"
                  *   的**同一条**理由 —— 本函数的答案**更细**（分 POS/NONPOS），
@@ -2031,7 +2030,7 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
                  * ⇒ 取 `refs[4]`，且它是**值位置**（`p = id`：`F` 的递归
                  *   调用返回 `P x`，而 `P x` 正是被构造的东西 ⇒ 严格正）。
                  *
-                 * ⚠ **诚实边界**：这条规则**只**成立在"`Fix` 的 5 个字段
+                 *  **诚实边界**：这条规则**只**成立在"`Fix` 的 5 个字段
                  *   按 `term.h:492-499` 的位置排列"这个前提上。该前提由
                  *   `lz2_fix` 强制（`refs` 长度恰为 5），但**不检查**字段
                  *   类型 ⇒ 一个长度为 5 而顺序错乱的 `Fix` 会让本规则判错
@@ -2098,7 +2097,7 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
 
 /* 结果合并：取**最保守**（UNK > NEGATIVE > NOT_POSITIVE > OK）。
  *
- * ⚠ **不提前返回**的理由（P-32）：判据函数不应短路 —— 若某个构造子
+ *  **不提前返回**的理由（P-32）：判据函数不应短路 —— 若某个构造子
  *   在遍历中途"抛"出结论，后面构造子的**副作用**（诊断/计数）会被跳过，
  *   于是"实现正确"就无从核对。这里的解法是：**每个参数都判**，
  *   只在最后合并。代价是常数倍时间，收益是"结果与顺序无关"这条
@@ -2113,7 +2112,7 @@ static lz2_pos_result pos_of_pol(lz2_pol p);
  *   `pos_of_pol(POS)`   = OK           T 在**值位置** ⇒ 严格正 ⇒ 接受
  *   `pos_param_ty(POS)` = NOT_POSITIVE T 在**参数的类型**里 ⇒ 非严格正 ⇒ 拒绝
  *
- * ## ★ POS-STRICT（2026-11，**已回退 + 实测记录**）
+ * ##  POS-STRICT（2026-11，**已回退 + 实测记录**）
  *
  * 我曾把这条降级删掉（让 `POS ⇒ OK`），理由是"`mk : (T -> X)` 的情形
  * SP-3 已经判 NEG 了"。`[实测]` **那条理由是错的**：
@@ -2147,7 +2146,7 @@ static lz2_pos_result pos_of_pol(lz2_pol p);
  *     其中 B-1 / F-1 / E-1 保持 NOT_POSITIVE，
  *     而"`Nat` 被拒"这件事**登记为已知缺口**（不是可接受的设计）。
  *
- * ## ★★ 再进一步：**递归归纳类型在这个表示里根本构造不出来**
+ * ##  再进一步：**递归归纳类型在这个表示里根本构造不出来**
  *
  * `[实测]` `term.c` 的 `table_pre_ok`：
  *
@@ -2191,7 +2190,7 @@ static lz2_pos_result pos_join(lz2_pos_result a, lz2_pos_result b)
 
 /* 一个参数类型 `t` 的极性 ⇒ 声明层面的结果。
  *
- * ⚠ 用 `if` 而不是 `switch (lz2_pol)`：`lz2_occ_pol` 的值域是
+ *  用 `if` 而不是 `switch (lz2_pol)`：`lz2_occ_pol` 的值域是
  *   **4+1 个 int 常量**（`lz2_pol` 枚举之外的 `UNK` / `NONPOS`），
  *   写成 `switch` 会被 `-Wswitch` 判成"枚举外的 case"（实测报错）。
  *   ⇒ 这里**先判两个外来的值**，再对三个枚举值穷尽。
@@ -2250,7 +2249,7 @@ static lz2_pos_result pos_of_pol(lz2_pol p)
      *     ⇒ **在 ①② 都解决之前，不要用本入口判定任何真实类型。**
      */
 lz2_pos_result lz2_check_positivity_backfilled(const lz2_arena *a, lz2_term ind) {
-    /* ★★ **BACKFILLED 正性入口（2026-11, Round 104）**
+    /*  **BACKFILLED 正性入口（2026-11, ）**
      *
      * 回填出来的 `Ind` **没有** `self` 变量 —— 它在树里引用自己用的是
      * `Ind(ind)` 的**句柄**。所以旧入口的 `self` 参数对它**无意义**。
@@ -2258,8 +2257,8 @@ lz2_pos_result lz2_check_positivity_backfilled(const lz2_arena *a, lz2_term ind)
      * 这里把 `X = HANDLE | ind` 传给旧函数 —— 而 `X` 不等于 `0` / `ind` / `SELF_ANON`
      * ⇒ 三条守卫全部通过 ⇒ **不需要抽调那 173 行**。
      *
-     * ⚠ `ind >= 0x7FFFFFFF` 会与 `SELF_ANON` 撞车 ⇒ 显式拒绝（`UNKNOWN`）。
-     * ⚠ 对**不含自引用**的普通 `Ind`，本入口也能给出正确结果（只是
+     *  `ind >= 0x7FFFFFFF` 会与 `SELF_ANON` 撞车 ⇒ 显式拒绝（`UNKNOWN`）。
+     *  对**不含自引用**的普通 `Ind`，本入口也能给出正确结果（只是
      *   那时应该用旧入口）—— 因为 `Ind` 分支的叶子规则只在 `t == ind`
      *   时生效。 */
     if (a == NULL) return LZ2_POS_UNKNOWN;
@@ -2280,10 +2279,10 @@ lz2_pos_result lz2_check_positivity(const lz2_arena *a, lz2_term ind,
 
     /* **P-59 的闸门**：没有约定标识 ⇒ “T 出现”无法被认出来
      * ⇒ 那是**更宽**的方向（漏报负位置）⇒ 给 UNKNOWN（= 拒绝）。
-     * ⚠ 不能“当作没有 T” —— 那就是把“判不了”当成“不存在”。 */
+     *  不能“当作没有 T” —— 那就是把“判不了”当成“不存在”。 */
     if (self == LZ2_POS_SELF_ANON) return LZ2_POS_UNKNOWN;
 
-    /* ★ **SND-CIC-A3-1 的修法**（2026-11-09，CIC-A3 实测发现）
+    /*  **SND-CIC-A3-1 的修法**（2026-11-09，CIC-A3 实测发现）
      *
      * ## 缺陷
      *
@@ -2309,7 +2308,7 @@ lz2_pos_result lz2_check_positivity(const lz2_arena *a, lz2_term ind,
      *    0 是 `LZ2_TERM_NONE`（空句柄），不是合法标识。
      *    若接受，`Var(0)` 会被当成 T ⇒ 把"第一个绑定变量"误当归纳类型。
      *
-     * ⚠ **更根本的修法**（阶段 E）：内部不用 `self`，由 `ind` 自己派生：
+     *  **更根本的修法**（阶段 E）：内部不用 `self`，由 `ind` 自己派生：
      *     `ind` 是 `Ind` ⇒ X = ind ；`ind` 是 `Const(o)` ⇒ X = o。
      *     那会改变 API（`self` 参数消失，42 条断言的调用点全部要改）
      *     ⇒ 留给阶段 E（等 `Ind` 的语义完整）。
@@ -2318,7 +2317,7 @@ lz2_pos_result lz2_check_positivity(const lz2_arena *a, lz2_term ind,
     if (self == (uint32_t)ind) return LZ2_POS_UNKNOWN;
 
     /* ① 形状：必须是 `Ind`，且满足 K-2.x 的不变量（ctors 非空 + 表元先于本节点）。
-     *    ⚠ **零构造子 ⇒ 拒绝**（`term.h:329`：CIC 不允许空类型用 `Ind` 表达）。
+     *     **零构造子 ⇒ 拒绝**（`term.h:329`：CIC 不允许空类型用 `Ind` 表达）。
      *      它由 `lz2_ind` 在构造时就拦掉了，但这里**再判一次**：
      *      `lz2_check_positivity` 的输入可能来自对象层（`Const` 解析后），
      *      那条路径不经过 `lz2_ind`。 */
@@ -2337,11 +2336,11 @@ lz2_pos_result lz2_check_positivity(const lz2_arena *a, lz2_term ind,
      *   · 新增的只是"索引里出现 T ⇒ 拒绝"（Coq 的另一条分支）。
      *   ⇒ 新规则**只能多拒绝**（对不含 T 的索引，结果与参数判法一致）。
      *
-     * ⚠ **当然也是变宽**（UNKNOWN ⇒ OK 是放行了今天被拒的输入）；
+     *  **当然也是变宽**（UNKNOWN ⇒ OK 是放行了今天被拒的输入）；
      *   CIC-B1 的 H-B1-4 要求"必须有打坏点测试"：
      *   `test_cic_positivity.c` 组 H 的 H-2 / H-3 是被拒的 indexed 反例。
      *
-     * ⚠ **诚实边界（H-B11-1）**：本规则把 `Ind.indices` 表里的每个项当
+     *  **诚实边界（H-B11-1）**：本规则把 `Ind.indices` 表里的每个项当
      *   **独立的类型表达式** 判。而 arena 的 `Ind` **没有索引的绑定/名字**
      *   （与 H-B3-1 同一条表示层边界）⇒ "索引依赖参数" 不可见。
      *   ⇒ 对 `Vec A : Nat -> Type`（索引不含 T）正确；
@@ -2363,9 +2362,9 @@ lz2_pos_result lz2_check_positivity(const lz2_arena *a, lz2_term ind,
     }
 
     /* ③ 逐个构造子、逐个参数 */
-    /* D4 (R142): `params` must be scanned too.
+    /* D4 : `params` must be scanned too.
      *
-     * `[R139 audit]` the old code scanned only `indices` (above) and
+     * `` the old code scanned only `indices` (above) and
      * `ctors` (below); `params` had NO code path at all:
      *
      *     params = [ T -> T ]  (as `Var 7`), self = 7
@@ -2374,7 +2373,7 @@ lz2_pos_result lz2_check_positivity(const lz2_arena *a, lz2_term ind,
      * but `T` in the domain of a `Pi` is a negative occurrence.
      *
      * This block mirrors the indices block and applies the same
-     * shape-first rule (R137): a parameter type that IS `ind`
+     * shape-first rule : a parameter type that IS `ind`
      * is a value position => POS_OK.
      *
      * NOTE: this can only REJECT more (we add a scan); it never
@@ -2419,7 +2418,7 @@ lz2_pos_result lz2_check_positivity(const lz2_arena *a, lz2_term ind,
          *          参数类型在它的**域**里 —— 这正是 `term.h:320` 说的
          *          "参数的绑定"(binder) 的字面读法。
          *
-         * ⚠ 两种都判的理由：`term.c` 的 `lz2_ind` **不检查**表元的形状
+         *  两种都判的理由：`term.c` 的 `lz2_ind` **不检查**表元的形状
          *   （`term.h:328-333` 的三条不变量没有这一条）⇒ 今天两种形态都能进
          *   arena ⇒ 检查必须对两者都成立，否则另一个形态就是**绕过通道**。
          *   只认一种的写法（两个形态里挑一个）会**静默**放过另一种 ——
@@ -2439,7 +2438,7 @@ lz2_pos_result lz2_check_positivity(const lz2_arena *a, lz2_term ind,
                 nd += 1u;
                 if (lz2_try_binding_bod(a, cur, &cur) != LZ_OK) return LZ2_POS_UNKNOWN;
             }
-            /* ⚠ **参数的类型里出现 T ⇒ 非严格正**（B-1 的修法，见 pos_param_ty）。
+            /*  **参数的类型里出现 T ⇒ 非严格正**（B-1 的修法，见 pos_param_ty）。
              *   原写 `pos_of_pol(...)` ⇒ `occ_pol(Var7)` 在 X=7 时给 POS
              *   ⇒ `pos_of_pol(POS)` = OK ⇒ **`mk : (T -> X)` 被判严格正**
              *   ⇒ 允许 `Type : Type`。 */
@@ -2458,7 +2457,7 @@ lz2_pos_result lz2_check_positivity(const lz2_arena *a, lz2_term ind,
             /* `Lam` 链走完剩下的 `cur` 是**返回类型**。
              * 它**不是**参数 ⇒ 不参与"参数是否严格正"（`Vec A : Nat → Type`
              * 的 `Vec` 出现在返回类型里，那是**索引位置**，属于 ② 的阶段 B）。
-             * ⚠ 但它的极性仍然要被**看过**（否则一个把 `ind` 放在返回类型
+             *  但它的极性仍然要被**看过**（否则一个把 `ind` 放在返回类型
              *   负位置的定义会静默通过）⇒ 判它，且在 NEGATIVE 时拒绝。 */
             if (!lz2_is_binding(a, cterm)) {
                 /* 形态 A：没有 binder 链，整项就是参数类型（下面处理） */
@@ -2494,7 +2493,7 @@ lz2_pos_result lz2_check_positivity(const lz2_arena *a, lz2_term ind,
 lz2_err lz2_pos_to_err(lz2_pos_result r)
 {
     /* **唯一的转换点**：OK ⇒ OK，其余三态一律 BAD_REF。
-     * ⚠ P-59 的执行形式：**只有** `LZ2_POS_OK` 能走到 `LZ_OK`。
+     *  P-59 的执行形式：**只有** `LZ2_POS_OK` 能走到 `LZ_OK`。
      *   写成"if (r == NEGATIVE) bad"会让 UNKNOWN 静默通过。 */
     return (r == LZ2_POS_OK) ? LZ_OK : LZ_E_BAD_REF;
 }
@@ -2604,7 +2603,7 @@ lz2_err lz2_spine_fold(lz2_arena *a, lz2_term head,
  *       b = app g (var x)，x ∈ FV(g) → none
  *       b = app g (var x)，x ∉ FV(g) → **some g**
  *
- *   ⚠ **注意 Lean 的 `y = x` 是"**名字**相等"**，
+ *    **注意 Lean 的 `y = x` 是"**名字**相等"**，
  *     而 C 侧变量是 de Bruijn 索引。
  *     ⇒ 本实现把 `var(0)` 视为"指向本层绑定"，对应 Lean 的 `y = x`。
  *     ⇒ 这是**表示层差异**（与 P-15 同族）：
@@ -2636,7 +2635,7 @@ int lz2_eta_contract(lz2_arena *a, lz2_term t, lz2_term *out,
 
     /* Lean: !f.occursFree x  —— 这里 x 对应索引 1（绑定内看到的自己）
      *
-     * ⚠ 表示层差异：Lean 的 x 是名字，C 的 x 是"外一层"。
+     *  表示层差异：Lean 的 x 是名字，C 的 x 是"外一层"。
      *   本实现用 `occurs_free(0, fn)` —— 在**当前层**看 fn 里是否出现绑定 0。
      *   对于对拍用的项（fn 是 const/var(9)）两者一致。 */
     /* Lean: `!f.occursFree x`。
@@ -2645,7 +2644,7 @@ int lz2_eta_contract(lz2_arena *a, lz2_term t, lz2_term *out,
      *   Lean 的 x 是名字；C 的对拍里用 **var(0)** 表示"指向本层绑定的那个名字"。
      *   ⇒ `f.occursFree x` 就是 `f` 里出现 var(0)。
      *
-     * ⚠ 我第一版写成 `occurs_free(1u, ...)` —— 错了一层，
+     *  我第一版写成 `occurs_free(1u, ...)` —— 错了一层，
      *   导致 `f = var(0)` 时误判为"不含 x"。
      *   R-8 实测：`T-R-2` 期望 NONE 实际 SOME(var(0)) ⇒ 红。 */
     /* **S1-2 调用点④**：`occurs_free(0, fn) != 0` ⇒ 不能 η 收缩。
@@ -2653,7 +2652,7 @@ int lz2_eta_contract(lz2_arena *a, lz2_term t, lz2_term *out,
      * 是"非零即拒绝"），但现在是**有意的**，不是 `-1` 的副产品。 */
     if (occurs_free(0u, a, fn) != LZ2_OCCURS_ABSENT) return 0;  /* x ∈ FV(f) → none */
 
-    /* ★ **R265（审核 #20 的 U1）**：**必须 `lower(fn, 1)`**。
+    /*  **R265（U1）**：**必须 `lower(fn, 1)`**。
      *
      * de Bruijn 下，λ 体是**逐字存储**的，其自由 Var 的编号是"进入 binder 之后"
      * 的语境。去掉 binder 就少一层 ⇒ 结果必须整体降 1。
@@ -2683,7 +2682,7 @@ int lz2_eta_contract(lz2_arena *a, lz2_term t, lz2_term *out,
  * 但它们**必须被隔离**：
  *   · 文件头的注释已声明它们不进产品路径
  *   · 建议构建时用 `-DLZ2_TEST_BUILD` 包住它们（与 name_eval 同样的做法）
- *   ⚠ **本文件当前未包 `#ifdef`**：它们会编进所有构建。
+ *    **本文件当前未包 `#ifdef`**：它们会编进所有构建。
  *     ⇒ 这是一个**待改**项，记在 LEAN-SPEC-LOG §10.10Q。 */
 
 /* **W-7 的错版**：Lib 的 `isPropWrong` —— 只看 T 是不是 `sort 0`。
@@ -2738,7 +2737,7 @@ int lz2_infer_no_ctx(lz2_arena *a, lz2_term t, lz2_term *out)
 
 
 /* ==================================================================== */
-/* ★ **R466（ADR-001 C 的窄版）**：`Const(cid)` 自引用的局部目判据            */
+/*  **R466（ADR-001 C 的窄版）**：`Const(cid)` 自引用的局部目判据            */
 /* ==================================================================== */
 /*
  * `lz2_occ_pol` 对 `Const` 恒返 `ABSENT`；它自己的 `case LZ2_T_CONST` 注释已写明：
@@ -2751,7 +2750,7 @@ int lz2_infer_no_ctx(lz2_arena *a, lz2_term t, lz2_term *out)
  *   其余任何形状                    ⇒ UNKNOWN（拒绝）—— 保守方向
  *
  * → `Nat := [Sort0, Const(cid)]` 成立；`T -> Sort0` 之类**不**会通过（不是上述形态）。
- * ⚠️ 能力边界：**不**处理嵌套正性（`List T`）、**不**处理参数化归纳；它们都落到
+ *  能力边界：**不**处理嵌套正性（`List T`）、**不**处理参数化归纳；它们都落到
  * "拒绝"——**只会多拒绝，不会多接受**。完整版仍需 `x_is_const` 重构（工单 #8）。
  */
 lz2_pos_result lz2_check_positivity_c(const lz2_arena *a, lz2_term ind, uint32_t cid)
@@ -2762,7 +2761,7 @@ lz2_pos_result lz2_check_positivity_c(const lz2_arena *a, lz2_term ind, uint32_t
 
     if (a == NULL) return LZ2_POS_UNKNOWN;
     if (!lz2_is_ind(a, ind)) return LZ2_POS_UNKNOWN;
-    /* ★ **R469（健全性修正）**：**`params` / `indices` 也必须查**。
+    /*  **R469（健全性修正）**：**`params` / `indices` 也必须查**。
      *
      * [审核 + 探针实测] 旧版只遍历 `ctors`，于是
      *     `Ind(params=[Const(cid)], ctors=[Sort0])`  ⇒ positivity_c = **OK**，declare_inductive_c = **LZ_OK**
@@ -2770,7 +2769,7 @@ lz2_pos_result lz2_check_positivity_c(const lz2_arena *a, lz2_term ind, uint32_t
      * 式），而它会让归纳原理被实例化成非归纳项。
      * ⇒ 本函数它下面写的"只会多拒绝，不会多接受"是**错的**，已改正为真。
      *
-     * ⚠️ **`params` / `indices` 上的规则不同**（审核 #468 指出我写错了这里）：
+     *  **`params` / `indices` 上的规则不同**（指出我写错了这里）：
      *   · `params` / `indices` 只允许 **`Sort k`**（不含 T）；
      *   · `Const(cid)` 与本 Ind 句柄在这两张表里一律 **UNKNOWN（拒绝）**。
      *   理由：参数类型就是本归纳（或指向它），正是 K-5.10A 要拒的嵌套/非严格正形态。
@@ -2831,9 +2830,9 @@ lz2_pos_result lz2_check_positivity_c(const lz2_arena *a, lz2_term ind, uint32_t
     return LZ2_POS_OK;
 }
 
-/* ★ **R488**：把 `Const(cid)` 重写成 `Var(SELF)`，再交给现有判据。
+/*  **R488**：把 `Const(cid)` 重写成 `Var(SELF)`，再交给现有判据。
  *
- * 上一次（R486）我以为这会错收嵌套，于是回退了它。**读完 `occ_pol` 的 APP 分支后发现是我的判据错了**：
+ * 上一次我以为这会错收嵌套，于是回退了它。**读完 `occ_pol` 的 APP 分支后发现是我的判据错了**：
  *   · 头 **就是 X**（`App(X, args)`）⇒ `occ_with_param_rule(ABSENT,0)` 全 ABSENT ⇒ **POS**；
  *     这是"`T` 被应用到参数"（`Vec A`），严格正，**应该接受**（我的 case 10 错在这里）。
  *   · 头是**别的**归纳（`App(Const(List), T)`）⇒ 第二支 + param 规则 ⇒ **NONPOS**（拒）—— K-5.10A。

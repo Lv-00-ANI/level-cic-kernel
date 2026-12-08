@@ -1,8 +1,7 @@
 /* test_obj_precheck.c - `declare_check` must AGREE with `declare`, and capacity must be
  *                        visible before it is exhausted
  *
- * ## 为什么需要（R231，审核 #15 的 O1/O2）
- *
+ * ## 为什么需要*
  * 前端装载 N 条声明，第 k 条坏了 ⇒ 前 k-1 条已在池里；而 `unref` **不退还容量**
  * （S-24：`used` 只增）⇒ "装载→报错→改→重装" 这个最普通的循环会把池**永久耗尽**。
  * `[实测，审核]` cap=6，三轮（2 成 + 1 坏 + 回滚）后 `live = 0`，第五次的**第一条**
@@ -159,9 +158,9 @@ int main(void)
     }
 
     /* 14: and the pool is exhausted for GOOD, visible through capacity/used */
-    /* ★ **R253**：有 free-list 之后，"used == cap" **不再等于满"** —— 被释放的槽位可以
+    /*  **R253**：有 free-list 之后，"used == cap" **不再等于满"** —— 被释放的槽位可以
      * 回收。契约的正确形式是 **room == 0**（`lz2_obj_room`）。 */
-    /* ★ **R253**：断言 13 刚释放了一个槽 ⇒ room == 1。先把它**填回去**，
+    /*  **R253**：断言 13 刚释放了一个槽 ⇒ room == 1。先把它**填回去**，
      * 才能真正说"池满"。旧版假设释放不会回收容量。 */
     {
         lz2_handle hfill = LZ2_HANDLE_NONE;

@@ -12,7 +12,7 @@
  *   scalar headers (CREATOR/HANDLE/QUOTA/PROCESS/AUDIT/PADDING) : uint64_t
  *   term headers   (NAME/EXTENDED)                             : lz2_term
  *
- * ⚠ One slot per header. `[R181]` a shared slot failed immediately:
+ *  One slot per header. `` a shared slot failed immediately:
  *     set NAME = nm1 ; set EXTENDED = nm3   => nm1 was OVERWRITTEN
  *   (one slot can express only one fact, P-51.4's converse).
  *
@@ -111,7 +111,7 @@ int main(void)
     /* ---- 3: header absent from the mask ---- */
     ck(lz2_obj_get_info_scalar(p, h, (uint8_t)LZ2_OBJ_INFO_HANDLE, &v) ==
        LZ_E_OBJ_NOT_FOUND, "3: **absent header => OBJ_NOT_FOUND** (read)");
-    /* ★ **R263（OBJ-SCALAR32）**：标量存储是 32 位 ⇒ 超 32 位的值**拒绝**，
+    /*  **R263（OBJ-SCALAR32）**：标量存储是 32 位 ⇒ 超 32 位的值**拒绝**，
      * 而不是截断。此前它们是 `uint64_t[6]`（48 字节）；现在 24 字节。 */
     ck(lz2_obj_set_info_scalar(p, h, (uint8_t)LZ2_OBJ_INFO_CREATOR,
                                (uint64_t)0xFFFFFFFFu) == LZ_OK,
@@ -171,7 +171,7 @@ int main(void)
     conf = 0;
     ck(lz2_obj_locate(&g_a, p, nm1, LZ2_HANDLE_NONE, &conf) == LZ_OK && conf == h,
        "12: **after release only h remains as the conflict**");
-    /* R186: now h is the ONLY holder of nm1, so the `self` exclusion
+    /*  now h is the ONLY holder of nm1, so the `self` exclusion
      * becomes discriminating: excluding h must yield NO conflict. */
     conf = 0;
     ck(lz2_obj_locate(&g_a, p, nm1, h, &conf) == LZ_OK && conf == LZ2_HANDLE_NONE,
@@ -197,7 +197,7 @@ int main(void)
     ck(lz2_obj_invariant(p) == LZ_OK, "14: invariant holds after value writes");
 
     
-    /* ---- D5 (R184): a name too big for struct_eq's budget must NOT be
+    /* ---- D5 : a name too big for struct_eq's budget must NOT be
      * silently treated as "no conflict". 8200 nested Apps > LZ2_OBJ_LOCATE_NODES
      * (8192), so the comparison cannot be trusted. ---- */
     {
@@ -243,7 +243,7 @@ int main(void)
     }
 
 
-    /* ---- R190 (audit #10 D1): a name whose comparison overflows struct_eq's
+    /* ----  a name whose comparison overflows struct_eq's
      * SLOT STACK (2048) -- not just its step budget -- must be reported as a
      * conflict. Before: the node count ignored table elements, so "both small"
      * was believed and the duplicate sailed through. ---- */
@@ -291,7 +291,7 @@ int main(void)
     }
 
 
-    /* ---- R192 (audit #10 D7): a term-valued header must carry a REAL handle ---- */
+    /* ----  a term-valued header must carry a REAL handle ---- */
     {
         lz2_handle hm = 0;
         lz2_term dummy = 0;
@@ -316,7 +316,7 @@ int main(void)
     }
 
 
-    /* ---- R198 (audit #11 D6): the counter is ITERATIVE, so depth is not a
+    /* ----  the counter is ITERATIVE, so depth is not a
      * stack risk. A 900-deep name must go through locate without a blow-up. ---- */
     {
         lz2_handle hdeep = 0;

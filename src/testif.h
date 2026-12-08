@@ -5,7 +5,7 @@
  *   它**只**在 `LZ2_TEST_BUILD` 下存在。产品构建（不带 `-DLZ2_TEST_BUILD`）
  *   里 `testif.c` 是一个**空翻译单元** ⇒ 零符号、零字节、零暴露。
  *
- * ## 为什么它要是一个独立模块（★ T3，2026-11-13）
+ * ## 为什么它要是一个独立模块（ T3，2026-11-13）
  *
  *   三个钩子原来是 `infer.c` 末尾的一段（约 118 代码行）。那段里有：
  *
@@ -19,7 +19,7 @@
  *       ① `infer.c`（M8，产品判定函数所在）里**不再有**文件级变量 ⇒ P-56 绿
  *       ② 产品构建的符号表**逐字节不变**（那段本来就被 `#ifdef` 掉了）
  *
- * ## ⚠ 这不是第二份实现（P-47.1）
+ * ##  这不是第二份实现（P-47.1）
  *
  *   三个钩子内部**只调**推断本体：`lz2_inf_case_matches` / `lz2_inf_ty_eq` /
  *   `lz2_inf_fix`（声明在 `infer_int.h`）。钩子只负责"造一个最小的 `inf_ctx`
@@ -30,7 +30,7 @@
  *   `infer.h` 里那段 `lz2_test_*` 的声明**已经搬到本文件**（T3）——
  *   `infer.h` 是产品接口，不该为一个只在测试构建里存在的模块提供入口。
  *
- *   ⚠ 本头**不** include `infer.h`：它给出的全部参数类型
+ *    本头**不** include `infer.h`：它给出的全部参数类型
  *     （`lz2_arena` / `lz2_theta` / `lz2_env` / `lz2_delta` / `lz2_table` /
  *      `lz2_term` / `lz2_verdict`）都由 `term.h`、`whnf.h`、`theta.h` 提供，
  *     而 `inf_ctx` **只以指针形式**出现在 `testif.c` 内部（不出现在本头的
@@ -55,7 +55,7 @@
 #ifdef LZ2_TEST_BUILD
 
 /* ============================================================================
- * ★ **测试钩子**：直接暴露 D5（分支可达性）的判定
+ *  **测试钩子**：直接暴露 D5（分支可达性）的判定
  * ============================================================================
  *
  * ## 它做什么
@@ -66,7 +66,7 @@
  *   ⇒ 但 `inf_case_matches` 的**输入**（`idxk` 表 + `actual` 数组）可以直接构造
  *   ⇒ 这个钩子就能**单独测 D5**
  *
- * ## ⚠ 这不是第二份实现
+ * ##  这不是第二份实现
  *
  *   它内部**只调** `lz2_inf_case_matches`（P-47.1）。钩子只负责造一个最小的
  *   `inf_ctx`。
@@ -88,7 +88,7 @@
  *
  *   YES = 可达 / NO = 不可达 / INC = 判不了（**不降级成 NO**，P-59）
  *
- * ## ⚠ 深度
+ * ##  深度
  *
  *   出口处校验 `lz2_theta_depth` 已还原（P-64）。
  */
@@ -98,7 +98,7 @@ lz2_verdict lz2_test_case_matches(lz2_arena *a, lz2_theta *th,
                                   const lz2_term *actual);
 
 /* ============================================================================
- * ★ **测试钩子**：`inf_fix` 的 ③「`R' ≡ R` 对齐」—— 一处**零判据**的检查
+ *  **测试钩子**：`inf_fix` 的 ③「`R' ≡ R` 对齐」—— 一处**零判据**的检查
  * ============================================================================
  *
  * ## 为什么单独开口（AUDIT-C1 的 #4）
@@ -122,7 +122,7 @@ lz2_verdict lz2_test_case_matches(lz2_arena *a, lz2_theta *th,
  *    `wf_arg` : `wf` 的类型里那个 `App(c, R')` 的 `R'`（即 ③ 抽出的实参）
  *    `fr`     : `Fix` 的 `R` 字段
  *    ⇒ YES 表示"对齐"；**INC 表示"不对齐"**。
- *    ⚠️ **R525（审核 #522 的 D-4）**：旧写作"NO/INC 表示不是关于同一个 `R`" —— **实测这个钩子只返回
+ *     **R525（D-4）**：旧写作"NO/INC 表示不是关于同一个 `R`" —— **实测这个钩子只返回
  *    YES/INC**：`lz2_inf_ty_eq` 会把它自己的 NO **映成** `INC + STUCK`，调用方永远看不到 NO。
  *    按旧契约写 `v.verdict == LZ2_V_NO` 的断言今天**必红**。
  */
@@ -130,7 +130,7 @@ lz2_verdict lz2_test_fix_wf_align(lz2_arena *a, lz2_env *env,
                                   lz2_theta *th, lz2_delta *delta,
                                   lz2_term wf_arg, lz2_term fr);
 
-/* ★ L23：`inf_fix` **本体**路径的 ③ 判据（AUDIT-C1 #4 第二轮）
+/*  L23：`inf_fix` **本体**路径的 ③ 判据（AUDIT-C1 #4 第二轮）
  *
  * 与上面的 `lz2_test_fix_wf_align`（直接调 `lz2_inf_ty_eq`）不同：
  * 本钩子构造 `Fix(A, R, App(WF, wf_arg), P, F)` 并调 `lz2_inf_fix` **本体**，
@@ -143,7 +143,7 @@ lz2_verdict lz2_test_fix_wf_align(lz2_arena *a, lz2_env *env,
  *
  * ## 判据
  *
- * ⚠️ **R525（审核 #522 的 D-4）：下面两行是**旧契约，已被实测推翻**。
+ *  **下面两行是**旧契约，已被实测推翻**。
  *    实测（四个该钩子的夹具）：`at = 55/158/261/364`，`wf = 59/162/265/368`，`fix = 60/163/266/369`
  *    ⇒ `v.at` **既不等于 `*out_wf`，也不等于 `*out_fix`**。原因：③ 里 `lz2_inf_ty_eq` 失败时
  *    返回的是 `fr`。⇒ 照旧契约写 `v.at == *out_wf` 的断言**今天必红**。
@@ -151,16 +151,16 @@ lz2_verdict lz2_test_fix_wf_align(lz2_arena *a, lz2_env *env,
  *    ⑤ 拒绝 ⇒ `v.at == *out_fix`
  *  ⇒ 两者不同 ⇒ 变异「③ 恒真」会让 ③ 的拒绝变成 ⑤ 的拒绝 ⇒ `at` 变 ⇒ 测试红。
  *
- * ⚠ 只在 `LZ2_TEST_BUILD` 下存在（产品构建零成本）。
+ *  只在 `LZ2_TEST_BUILD` 下存在（产品构建零成本）。
  */
 lz2_verdict lz2_test_inf_fix_wf_align(lz2_arena *a, lz2_term wf_arg,
                                       lz2_term *out_fix, lz2_term *out_wf);
 
-/* ★ 上一次调用里 `inf_fix` ③-4（`inf_ty_eq(wf_arg, fr)`）被真正执行的次数。
+/*  上一次调用里 `inf_fix` ③-4（`inf_ty_eq(wf_arg, fr)`）被真正执行的次数。
  *   = 1 ⇒ 该行可达且被执行
  *   = 0 ⇒ 该行**没有被执行**（说明它被改成了常量，或路径未到达）
  *
- * ## ★ T3：这两个计数的**家**是怎么变的（P-56 的 2/3 处欠账）
+ * ##  T3：这两个计数的**家**是怎么变的（P-56 的 2/3 处欠账）
  *
  *   修前它们是 `infer.c` 的**文件级变量** `g_l23_align_calls` / `g_l23_align_kind`
  *   ⇒ 那正是 P-56 ② 说的"第二个入口"：`inf_fix` 的判定函数**能读到**
@@ -186,11 +186,11 @@ lz2_verdict lz2_test_inf_fix_wf_align(lz2_arena *a, lz2_term wf_arg,
  */
 unsigned lz2_test_inf_fix_align_calls(void);
 
-/* ★ 上一次调用里 `inf_ty_eq(wf_arg, fr)` 的返回值：
+/*  上一次调用里 `inf_ty_eq(wf_arg, fr)` 的返回值：
  *   1 = YES（对齐） / 2 = 非 YES（不对齐） / **255 = 该行未执行**（说明它被改成了常量） */
 unsigned lz2_test_inf_fix_align_kind(void);
 
-/* ★ 计数器的**唯一写点** —— 由 `infer.c` 的 `inf_fix` ③-4 调用
+/*  计数器的**唯一写点** —— 由 `infer.c` 的 `inf_fix` ③-4 调用
  *   （见 `testif.c` 末尾"计数器的唯一写点"一段）。
  *
  * ## 为什么写点不能搬到 `testif.c`
@@ -207,7 +207,7 @@ unsigned lz2_test_inf_fix_align_kind(void);
  *   修后：`infer.c` 写一个**函数调用**（有签名、有声明）⇒ 那条路**可枚举**；
  *         变量住在本模块（测试专用 TU）⇒ 产品判定文件里 0 处文件级变量。
  *
- * ⚠ `#ifdef` 由**调用方**（`infer.c`）持有：产品构建里既不声明也不调用本函数
+ *  `#ifdef` 由**调用方**（`infer.c`）持有：产品构建里既不声明也不调用本函数
  *   （`infer.c` 的 `#include "testif.h"` 也只在该宏下发生）。
  *   ⇒ 产品构建里 `infer.c` 与 `testif.c` **都没有**这个符号。
  *   （本头对它的声明仍然在 `LZ2_TEST_BUILD` 里 ⇒ 一致的窗口。） */

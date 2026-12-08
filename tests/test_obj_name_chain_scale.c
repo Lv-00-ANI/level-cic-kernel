@@ -1,5 +1,4 @@
-/* test_obj_name_chain_scale.c - the name index must not degrade with a same-name cluster (R715)
- *
+/* test_obj_name_chain_scale.c - the name index must not degrade with a same-name cluster *
  * ## \u4fee\u524d\u5b9e\u6d4b\uff08\u5ba1\u6838 #708 + R714 \u5f52\u56e0\uff09
  *
  * \u540d\u5b57\u7d22\u5f15\u662f**\u7ebf\u6027\u63a2\u6d4b**\u7684\u5f00\u653e\u5bfb\u5740\u8868\u3002\u540c\u540d\u5bf9\u8c61\u7684\u54c8\u5e0c**\u5b8c\u5168\u76f8\u540c** \u21d2 \u5b83\u4eec\u6392\u6210\u4e00\u6761\u8fde\u7eed\u7684\u63a2\u6d4b\u94fe

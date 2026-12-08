@@ -80,7 +80,7 @@ lz2_err lz2_for_each(lz2_arena     *a,
                      lz2_visit_fn   f,
                      void          *ctx);
 
-/* ★★ **R697（审核 #694 的 D2）** —— **`LZ_E_DEPTH_EXCEEDED` 混了两件不同的事**，而且"深度上限"**不是深度**。
+/*  **R697（D2）** —— **`LZ_E_DEPTH_EXCEEDED` 混了两件不同的事**，而且"深度上限"**不是深度**。
  * 审核实测的有效阈值（结构层数）：
  *
  *     形状                          最深 OK    铟住它的是什么

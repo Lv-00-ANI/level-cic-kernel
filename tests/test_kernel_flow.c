@@ -121,7 +121,7 @@ int main(void)
     v = lz2_kernel_infer(k, s0, &t);
     ck(lz2_v_is_yes(v), "infer(Sort0) = YES");
     {
-        /* ⚠ 不能比句柄：`infer` 会**新建**一个 `Sort 1` 节点，
+        /*  不能比句柄：`infer` 会**新建**一个 `Sort 1` 节点，
          * 与我手建的 `s1` 是不同句柄（arena 不做 hash-consing）。
          * ⇒ 比**层级**（那是语义），不比句柄（那是表示）。 */
         uint32_t lvl = 99u;

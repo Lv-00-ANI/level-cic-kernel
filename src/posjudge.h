@@ -37,7 +37,7 @@
  *     · `static` —— 不可重入，多线程下错（P-6 的"静态单例"那一类）
  *
  *   ⇒ 调用方提供缓冲区是唯一正确的做法。
- *   ⚠ **前提**：`argc` 必须 >= 项的最大应用参数个数。
+ *    **前提**：`argc` 必须 >= 项的最大应用参数个数。
  *     不满足时 `lz2_get_app_args` 返回 `LZ2_APP_ARGS_OVERFLOW`，
  *     而 `sp` **无法报告这个错误**（它的返回类型只有三个值）。
  *   ⇒ 这是本接口的一个**真实缺陷**，记在这里：
@@ -61,7 +61,7 @@ lz2_pol lz2_sp_wrong(uint32_t X, const lz2_arena *a, lz2_term t);
  *
  *   `lz2_sp(X, a, t)` 回答的是**一个类型表达式 `t` 里 X 的极性**，
  *     值域只有 3 个（`pos.h` 的 `lz2_pol`）：ABSENT / POS / NEG。
- *     ⚠ 它**没有** UNKNOWN —— 而 `occurs_free` 有（判不了）。
+ *      它**没有** UNKNOWN —— 而 `occurs_free` 有（判不了）。
  *     ⇒ `lz2_sp` 把"判不了"折叠进了 `NEG`（K-5.2 SP-5 的保守侧）。
  *
  *   `lz2_check_positivity(a, ind)` 回答的是**一个归纳类型的声明合不合法**，
@@ -80,7 +80,7 @@ lz2_pol lz2_sp_wrong(uint32_t X, const lz2_arena *a, lz2_term t);
  *      LZ2_POS_NOT_POSITIVE  T 出现但**不是严格正**（非负失败，见 K-5.10）
  *      LZ2_POS_UNKNOWN       判不了 ⇒ **拒绝**（P-59；消费方转 BAD_REF）
  *
- * ## ⚠ P-59 是**类型层面**的纪律，不是返回值层面的
+ * ##  P-59 是**类型层面**的纪律，不是返回值层面的
  *
  *   消费方**只能**写 `if (r != LZ2_POS_OK) reject;`。
  *   写成 `if (r == LZ2_POS_NEGATIVE) reject;` 就会把 UNKNOWN 当通过
@@ -126,16 +126,16 @@ typedef enum {
  */
 /* `self` = “本归纳”的**约定自由变量 id**（`Var(self)` 即 `T`）。
  *
- * ⚠ **为什么需要这个参数**：`Ind` 没有名字（`term.h:334-339`），
+ *  **为什么需要这个参数**：`Ind` 没有名字（`term.h:334-339`），
  * 而 `table_pre_ok` 禁止表元引用表头 ⇒ 参数里**无法**用名字或句柄
  * 指向它自己。⇒ 只能用一个**约定的自由变量 id**（与 `lz2_sp` 的 `X` 同一约定）。
  *
- * ⚠ **不给约定**（`LZ2_POS_SELF_ANON`）时：“T 出现在参数里”**无法被认出来**
+ *  **不给约定**（`LZ2_POS_SELF_ANON`）时：“T 出现在参数里”**无法被认出来**
  *   ⇒ 那是**更宽**的方向 ⇒ 必须给 `UNKNOWN`（= 拒绝），而不是“当作没有 T”。
  *   判据：`test_cic_positivity.c` 组 G。 */
 #define LZ2_POS_SELF_ANON ((uint32_t)0xFFFFFFFFu)
 
-/* ★ **回填 Ind 的正性入口**（2026-11, Round 104）。
+/*  **回填 Ind 的正性入口**（2026-11, ）。
  *
  * 回填的 `Ind` 用 **`Ind(ind)` 句柄**引用自己，没有 `self` 变量
  * ⇒ 旧入口的 `self` 参数对它无意义。本入口直接逐 `ind`。
@@ -196,6 +196,6 @@ int lz2_infer_no_ctx(lz2_arena *a, lz2_term t, lz2_term *out);
 
 #endif /* LZ2_POSJUDGE_H */
 
-/* ★ R466（ADR-001 C 的窄版）：`Const(cid)` 自引用。只接受 `Sort k` / `Const(cid)` / 直接返回本归纳；
+/*  `Const(cid)` 自引用。只接受 `Sort k` / `Const(cid)` / 直接返回本归纳；
  * 其余一律 UNKNOWN（拒绝）。嵌套正性与参数化归纳**不在内**（只会多拒绝）。 */
 lz2_pos_result lz2_check_positivity_c(const lz2_arena *a, lz2_term ind, uint32_t cid);

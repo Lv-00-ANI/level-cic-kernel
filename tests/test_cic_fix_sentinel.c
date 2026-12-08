@@ -1,7 +1,7 @@
 /* LevelZero 内核 v2 · `Fix` 的**哨兵态**三条判据（`CIC-A5` 的 S1/S2/S3）
  *
  * ============================================================================
- * ★ 它们钉住什么
+ *  它们钉住什么
  * ============================================================================
  *
  * 阶段 C 之前，`Fix` 的 `wf` 是**哨兵**（`LZ2_TERM_NONE`）：证明"还没提供"。
@@ -15,7 +15,7 @@
  *   "零公理"因此不受影响。
  *
  * ============================================================================
- * ★ S4（`lz2_fix` 的成对判据）
+ *  S4（`lz2_fix` 的成对判据）
  * ============================================================================
  *
  * `R` 与 `wf` 必须**成对**：同时哨兵，或同时真实项。
@@ -37,7 +37,7 @@ static lz2_term g_tt[64], g_nn[64];
 static unsigned char g_thbuf[256];
 static uint32_t g_dbuf[64];
 static int g_fail = 0;
-/* ★ F-2（2026-11）：**判据行**的计数器。
+/*  F-2（2026-11）：**判据行**的计数器。
  *
  * 修前本文件有 6 条断言、6 条都在跑，但**不打印 `PASS n/n`**
  * ⇒ `tools/run_all_c.py` 的 summary 是空串
@@ -85,7 +85,7 @@ static lz2_term mk_sentinel_fix(uint32_t tag_n, lz2_err *e)
     for (i = 0u; i < (uint32_t)LZ2_FIX_NFIELDS; i += 1u) {
         lz2_term f = S(tag_n + i);
         if (i == (uint32_t)LZ2_FIX_R || i == (uint32_t)LZ2_FIX_WF) {
-            f = LZ2_TERM_NONE;      /* ★ 成对哨兵 */
+            f = LZ2_TERM_NONE;      /*  成对哨兵 */
         }
         *e = lz2_fill(&g_a, &refs, (uint32_t)f);
         if (*e != LZ_OK) return LZ2_TERM_NONE;
@@ -132,7 +132,7 @@ int main(void)
 
     printf("\n失败 %d 条\n", g_fail);
     lz2_theta_clear(th);
-    /* ★ F-2：**判据行**（与其它测试同一格式 `PASS g_pass/g_pass+g_fail`）。
+    /*  F-2：**判据行**（与其它测试同一格式 `PASS g_pass/g_pass+g_fail`）。
      * 末行为判据行，rc 仍由 `g_fail` 决定 —— 格式统一，语义不变。 */
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     return g_fail == 0 ? 0 : 1;

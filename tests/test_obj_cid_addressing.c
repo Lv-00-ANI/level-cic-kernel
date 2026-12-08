@@ -1,7 +1,6 @@
 /* test_obj_cid_addressing.c - cid is the frontend's key; the kernel must serve it
  *
- * ## 为什么需要（R232，审核 #15 的 O3）
- *
+ * ## 为什么需要*
  * `declare` 把句柄返回**一次**，之后没有任何 API 能从 cid 取回它。于是"删一条声明"
  * "改一个名字""枚举所有声明做代码生成"这些前端常规操作，都必须外挂一张
  * **无法从内核重建**的表；那张表一旦丢/错，前端就再也够不到那些对象。

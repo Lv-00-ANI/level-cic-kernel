@@ -22,13 +22,13 @@
  *
  *   A  `lz2_theta_lookup(NULL, 0, &ty)`
  *        ⇒ `LZ_E_INTERNAL`（不是段错误，不是 LZ_OK）
- *        ⚠ 修前：首行直接解引用 `th->sp` ⇒ exit 0xC0000005（访问违规）
+ *         修前：首行直接解引用 `th->sp` ⇒ exit 0xC0000005（访问违规）
  *
  *   B  `lz2_is_prop(&g_a, NULL, th, &d, fuel, Sort0, NULL)`
  *        ⇒ `kind == INC` 且 `has_err == 1` 且 `err == LZ_E_INTERNAL`
  *        且 `at == Sort0`（用 `at` 指名"卡在哪个项上"）
- *        ⚠ 修前：首行是 `*out_is_prop = 0;` ⇒ 对 NULL 写 ⇒ 访问违规
- *        ⚠ 顺序判据：**先检查、再写 0** —— 这正是原缺陷的形态
+ *         修前：首行是 `*out_is_prop = 0;` ⇒ 对 NULL 写 ⇒ 访问违规
+ *         顺序判据：**先检查、再写 0** —— 这正是原缺陷的形态
  *
  *   C  对照：`lz2_theta_lookup` 对**合法**入参仍返回 `LZ_OK`
  *        （防止"一律返回 INTERNAL 也能过"的假实现）

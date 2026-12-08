@@ -1,7 +1,6 @@
 /* test_obj_io_decl_fields.c - `declare` 的**每一个**字段都必须原样往返（save → load）
  *
- * ## 缺口（R736 实测）
- *
+ * ## 缺口*
  * 仓里已有 5 个 IO 测试（`test_obj_io` / `_dupname` / `_fixpoint` / `_scale` / `_xarena`），
  * 但按字段统计它们**从未提到** `transparent`（0 次）与 `mod`（0 次）：
  *

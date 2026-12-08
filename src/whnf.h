@@ -153,7 +153,7 @@ lz2_fuel lz2_fuel_default(void);
  *     ⇒ 本仓的 `lz2_env`（GAP-1）只有 get_type / get_body / is_transparent /
  *       get_height ⇒ **没有"下层"这个概念**
  *     ⇒ **没有消费者**
- *     ⚠ `lz2_lower`（subst.h:68-84）是 de Bruijn 的**降层**（lift 的逆），
+ *      `lz2_lower`（subst.h:68-84）是 de Bruijn 的**降层**（lift 的逆），
  *       与面 5 毫无关系 —— 这是一个**同名陷阱**，不要混。
  *
  *   面 2 / 面 3 / 面 4  归约上有消费者，但**彼此不可区分**：
@@ -162,7 +162,7 @@ lz2_fuel lz2_fuel_default(void);
  *
  * ⇒ 五面里两个没有对象、三个不可区分 ⇒ **一个都不进类型**，
  *   改用"三个具名入口"表达（KENREL.md §4.3 的 K-4.6' / K-4.7'）。
- *   ⚠ 去掉的那份实现**曾经是**下面的位布局 + 5 条 `#error`；它们
+ *    去掉的那份实现**曾经是**下面的位布局 + 5 条 `#error`；它们
  *   一并删除，不是保留为兼容层 —— 一个恒真的闸门不是"控制"，是"装饰"（P-53）。 */
 
 /* 位布局：**空**（VIS-03 步 B3 删除）。原处是六个位宏 + 两组"全部/空"宏。
@@ -174,14 +174,14 @@ lz2_fuel lz2_fuel_default(void);
  *
  * 它们钉的是"位布局恰好三位、且就是面 2/3/4"。位集删除后没有位布局可钉。
  *
- * ⚠ **删掉的是"位布局守卫"，不是"位集不许复活"这个性质**：
+ *  **删掉的是"位布局守卫"，不是"位集不许复活"这个性质**：
  *   后者现在是**两条**判据 ——
  *     · check_dup.py 的登记（`whnf.h 内不得出现位集符号`，文件级 grep）
  *     · test_whnf_entrypoints 的 (X2)（运行时读本文件全文，不依赖宏表）
  *   ⇒ 性质有人守，而且守得更紧（旧断言只能看见"值不对"，
  *     看不见"有人又写回一个同名的东西"）。 */
 
-/* ⚠ **XA2-01 的语义变更（保留结论，删掉"面"的说法）**：
+/*  **XA2-01 的语义变更（保留结论，删掉"面"的说法）**：
  *
  * "裸 `Const` 在开 δ 时**必须**展开"这条语义**仍在**，而且是 conv 正确性的前提
  * （修前它只在 `App(Const c, …)` 形态上成立，于是 `conv(c, body(c))` 永远 NO）。
@@ -231,7 +231,7 @@ lz2_fuel lz2_fuel_default(void);
  *   是**一个开关戴了三个名字**。REFERENCE-KOKA-ANDROMEDA 的叫法：
  *   「假的效应系统」——它会对审查者**显示**出"已经处理了五个面"。
  *
- *   ⚠ **VIS-03 步 B3：上面这些东西已经全部从本文件删掉了**，
+ *    **VIS-03 步 B3：上面这些东西已经全部从本文件删掉了**，
  *     这一段保留为"为什么删"的证据。现在没有位集可误用。
  *
  * ## 这三个入口的差异是**真实的**，而且只有三种
@@ -283,7 +283,7 @@ lz2_verdict lz2_whnf_conv(lz2_arena      *a,
  * test_regress_round2 的 (1e)（"面不可见 ⇒ 不展开、不进 Δ"）只能靠位集通道
  * 传**空可见集**那条通道表达。位集删除后那两处**没有对应物**——
  * 覆盖会**真的减少**。⇒ 补齐本入口，让那两条断言迁到"第三扇门"上。 */
-/* ★ **R756**：带记忆化的转换侧入口。
+/*  **R756**：带记忆化的转换侧入口。
  * 除接受一块调用者提供的缓存表外，与 lz2_whnf_conv 逐字等价（cache == NULL时）。
  *
  * 缓存的**生存期必须等于一次判定**：键含 delta 的长度，而该长度在判定边界被清零。
@@ -314,7 +314,7 @@ lz2_verdict lz2_whnf_nodelta(lz2_arena      *a,
  * ⇒ 它连同那个二元开关的枚举类型一起删除。**不留兼容层**：
  *   留一个"能编过但没人调"的入口，等于给下一个人一个更省事的选择。
  *
- * ⚠ 上面那段"两个值都比无条件 δ 更窄（单向收窄）"的说法也随之作废 ——
+ *  上面那段"两个值都比无条件 δ 更窄（单向收窄）"的说法也随之作废 ——
  *   它不是被推翻，而是**失去了指称对象**：现在只有"开 δ / 关 δ"两种模式。 */
 
 /* 不展开 δ 的 whnf（用于正性模块的纯度判据 K-5.5）。
@@ -327,8 +327,7 @@ lz2_verdict lz2_whnf_no_delta(lz2_arena *a, lz2_term t, lz2_term *out);
 #endif /* LZ2_WHNF_H */
 
 /* ============================================================================
- * REDUCTION PRECONDITION: the input must be a WELL-TYPED term (R160)
- * ============================================================================
+ * REDUCTION PRECONDITION: the input must be a WELL-TYPED term * ============================================================================
  *
  * Every entry in this header (`lz2_whnf_typing` / `lz2_whnf_conv` /
  * `lz2_whnf_nodelta` / `lz2_whnf_no_delta`) ASSUMES `t` is well typed.
@@ -338,7 +337,7 @@ lz2_verdict lz2_whnf_no_delta(lz2_arena *a, lz2_term t, lz2_term *out);
  *
  * ## Three KNOWN out-of-domain shapes (undefined, not bugs)
  *
- * `[R155 audit]` measured these; all three are reachable ONLY from an entry
+ * `` measured these; all three are reachable ONLY from an entry
  * that does not type check (`infer` returns INC/STUCK for every one of them):
  *
  *   (1) OVER-application   `Case(mot, ((S O) O), brs)`
@@ -351,7 +350,7 @@ lz2_verdict lz2_whnf_no_delta(lz2_arena *a, lz2_term t, lz2_term *out);
  * ## Why the reducer cannot close them (three attempts, all measured)
  *
  * (1)(2) need the constructor's ARITY `n_binds`. A `Construct` node stores only
- * `ind` (a handle); `[R159 measured]` on the existing fixtures that handle does
+ * `ind` (a handle); `` on the existing fixtures that handle does
  * NOT lead to a usable ctors table, so the signature (hence the arity) is not
  * recoverable from the term.
  * (3) needs an INDUCTIVE IDENTITY on the `Case` node; it has none.

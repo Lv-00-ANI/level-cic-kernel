@@ -80,22 +80,22 @@ typedef enum {
     LZ_E_OBJ_NOT_FOUND   = 64,
     LZ_E_OBJ_READONLY    = 65,
     LZ_E_OBJ_BAD_NAME    = 66,
-    /* ★ **K-7.5 的专用码（2026-11 加回）**：v1 有它（`src/kernel/term.h:54-55`），
+    /*  **K-7.5 的专用码（2026-11 加回）**：v1 有它（`src/kernel/term.h:54-55`），
      * v2 曾经丢掉 ⇒ 层违规被报成 `LZ_E_BAD_REF`（把"你对象化了底座"
      * 说成"你的句柄坏了"）。`KERNEL.md` 的 K-8.1 闭集表与 K-7.5 都写着
      * `E-OM-WRONG-LAYER` ⇒ 这是实现与规范不一致，不是命名偏好。 */
     LZ_E_OBJ_WRONG_LAYER = 67,
-    /* ★ **OBJECT-MODEL §9（R268）**：对象层的**具名**错误。每一个都有发射点
+    /*  **OBJECT-MODEL §9**：对象层的**具名**错误。每一个都有发射点
      * 与判据（未被发射的码不加 —— 那是装饰）。
      *
      * OM-12 的两档：
      *   用户可修复：ORPHAN_HANDLE / TYPEKEY_UNKNOWN / KIND_FIELD / KIND_CONSTRAINT
      *   内核缺陷（**不加**）：COUNT_DRIFT / ISO1_BROKEN —— 它们当前无法与
-     *   `LZ_E_INTERNAL` 区分。⚠️ R624：它**并不是**"永远不被返回的码" —— 它被当坏实参码用（见 enum 处的 R624 说明）。 */
+     *   `LZ_E_INTERNAL` 区分。 它**并不是**"永远不被返回的码" —— 它被当坏实参码用（见 enum 处的 R624 说明）。 */
     LZ_E_OM_ORPHAN_HANDLE  = 69,   /* ref_count == 0 ∧ handle_count > 0（INV-OM-4） */
     LZ_E_OM_KIND_FIELD      = 73,  /* S-1：字段值域 / 重复注册 / 编号越界 */
     LZ_E_OM_KIND_CONSTRAINT = 74,  /* S-4：五条交叉约束 C-a..C-e */
-    LZ_E_OM_KIND_RETIRED    = 75,  /* R332（U-2）：kind 编号已退役，不再分配（OM-17 S-5） */
+    LZ_E_OM_KIND_RETIRED    = 75,  /* kind 编号已退役，不再分配（OM-17 S-5） */
 
     /* 状态 */
     LZ_E_NOT_INITED      = 80,
@@ -106,7 +106,7 @@ typedef enum {
     LZ_E_MOD_CONFLICT    = 96,
     LZ_E_REPORT_AGGREGATED = 97,
 
-    /* R624（审核 #619 的 D5）：**它确实会返回给调用者** —— 它是事实上的**坏实参/前置条件码**（NULL 指针、
+    /* **它确实会返回给调用者** —— 它是事实上的**坏实参/前置条件码**（NULL 指针、
  *       NULL 出参等）。旧注释写"永不返回给调用者"是**假的**，且与本文件另三处描述直接矛盾。
  *       要把它们分开需**新增一个 `LZ_E_BAD_ARG`**（闭集改动，API 决定）。 */
     LZ_E_INTERNAL        = 255
@@ -124,7 +124,7 @@ const char *lz2_err_name(lz2_err e);
  *
  * 不加：Cast（属上层）/ Proj（record 由 Ind 表达）/ Meta（属上层）。
  *
- * ⚠ **新增 5 个构造子之后，`whnf` / `conv` / `infer` 等 switch 必须穷尽它们**
+ *  **新增 5 个构造子之后，`whnf` / `conv` / `infer` 等 switch 必须穷尽它们**
  *   （CIC-STANDARD-CHOICE §4 ②：**不允许走 default**）。
  *   阶段 A 第一步里它们先返回 `LZ_E_INTERNAL`（"暂不支持"），
  *   阶段 E 再补全 —— 那**不是** default，而是一个**会被判据抓到的**显式行。 */
@@ -144,9 +144,9 @@ typedef enum {
 } lz2_tag;
 
 /* **构造子个数**（判据用：`whnf` 的 switch 必须覆盖全部 11 个）。
- * ⚠ 不要写成 `sizeof(lz2_tag)` —— 那是编译器选的宽度，不是成员数。 */
+ *  不要写成 `sizeof(lz2_tag)` —— 那是编译器选的宽度，不是成员数。 */
 /* **构造子个数**（不是容量，是语义）—— 用 enum 表达，与 lz2_tag 同族。
- * ⚠ 它是 `_Static_assert` 与 switch 覆盖检查的锚点。 */
+ *  它是 `_Static_assert` 与 switch 覆盖检查的锚点。 */
 
 /* 层级：0 = Prop，n+1 = Type n。没有 imax（K-2.7 / K-2.8）。 */
 typedef unsigned int lz2_level;
@@ -214,7 +214,7 @@ int lz2_v_has_err(lz2_verdict v);
 struct lz2_tnode {
     uint8_t  tag;      /* lz2_tag */
     uint8_t  flags;    /* lz2_flags：目前只有 LZ2_F_HDR */
-    /* ★ **R482**：这两字节原来是 `_pad`（永远写 0），现用作 `free_min`：
+    /*  **R482**：这两字节原来是 `_pad`（永远写 0），现用作 `free_min`：
      *   本子树里**自由变量的最小 de Bruijn 索引**（相对于本节点自己的 binder）。
      *   0      = **未知**（保守：任何使用处都必须退回遍历）
      *   0xFFFF = **没有自由变量**
@@ -275,7 +275,7 @@ typedef struct lz2_arena {
     uint32_t         ntbl;       /* 已用表元数 */
     uint32_t         tbl_cap;    /* 表元容量 */
 
-    /* OBJ-ARENA-GEN (R197, audit #11 D4): the arena owns its generation.
+    /* OBJ-ARENA-GEN : the arena owns its generation.
      *
      * An epoch supplied by the CALLER was not an identity: two different arenas
      * with the same number compared equal, and 0 was indistinguishable from
@@ -300,7 +300,7 @@ uint32_t lz2_arena_gen(const lz2_arena *a);
 
 /* **LZ2_ARENA_MIN 的完整式子**：项区 + 表区 + 64 字节余量。
  *
- * ⚠ 它比 CIC 扩展之前**大了**（多了 `LZ2_TABLE_BYTES_FOR(term_cap)`）。
+ *  它比 CIC 扩展之前**大了**（多了 `LZ2_TABLE_BYTES_FOR(term_cap)`）。
  * 任何按它分配缓冲的调用者会自动拿到够用的缓冲区；
  * **手算过 buffer 大小的测试必须改用它**（P-36：不要把输入大小写死）。 */
 #define LZ2_ARENA_MIN(term_cap) \
@@ -345,12 +345,12 @@ lz2_err lz2_app(lz2_arena *a, lz2_term fn, lz2_term arg, lz2_term *out);
  *
  *   `LZ_E_ARENA_FULL` —— 表区满（`LZ2_TABLE_ARENA_CAP`）
  *   `LZ_E_BAD_REF`    —— 表句柄无效，或"元素不先于表头"
- *   `LZ_E_INTERNAL`   —— 前置条件破坏（NULL 指针等）；**它确实会返回给调用者**（R624） */
+ *   `LZ_E_INTERNAL`   —— 前置条件破坏（NULL 指针等）；**它确实会返回给调用者***/
 
 typedef struct lz2_table {
     size_t   mark;     /* 建表时的 `a->ntbl`；`mark == SIZE_MAX` ⇒ 未初始化 */
     uint32_t head;     /* 最新元素的表句柄（0 = 空表） */
-    /* ★★ **R706（审核 #699 的 D-2）**：这张表是哪个 arena 开的。
+    /*  **R706（D-2）**：这张表是哪个 arena 开的。
      *
      * ## 为什么非得有这个字段
      *
@@ -392,7 +392,7 @@ lz2_err lz2_table_len_ex(const lz2_arena *a, lz2_table t, uint32_t *out);
 
 /* 第 i 个元素（**正序**：0 = 最先 fill 的）。失败 ⇒ `LZ_E_BAD_REF`。
  *
- * ⚠ 这是**"任意长度数组"的唯一读法**：内部走 `next` 链，`i` 越界即错。 */
+ *  这是**"任意长度数组"的唯一读法**：内部走 `next` 链，`i` 越界即错。 */
 lz2_err lz2_table_get(const lz2_arena *a, lz2_table t, uint32_t i,
                       uint32_t *out);
 
@@ -403,22 +403,22 @@ lz2_err lz2_table_get(const lz2_arena *a, lz2_table t, uint32_t i,
  * 节点里**已经存着**一个表头（`Case.c` / `Construct.c` / `Ind.*` / `Fix.a`），
  * 调用者要把它当 `lz2_table` 传给读者时用它。
  *
- * ⚠ **`mark` 是契约的一部分**：它必须等于"此刻的 `a->ntbl`"。
+ *  **`mark` 是契约的一部分**：它必须等于"此刻的 `a->ntbl`"。
  *   写成 `0` 会得到一个**看起来合法**的空表（`{mark=0, head=0}`），
  *   于是 `lz2_fill` 对"偷来的表"的防护失效 —— **静默**。
  *   ⇒ 所以这只有一个实现（P-47.1）：`rewrite.c` / `whnf.c` 的私有副本
  *     已在 CIC-A4 销掉。
  *
- * ⚠ **不校验**：坏链 / 坏表头由 `lz2_table_len_ex` / `lz2_table_get` 拒绝。 */
+ *  **不校验**：坏链 / 坏表头由 `lz2_table_len_ex` / `lz2_table_get` 拒绝。 */
 lz2_table lz2_table_view(const lz2_arena *a, uint32_t head);
 
 /* 回滚到 `lz2_table_new` 时的状态（表区只回退 `ntbl`，**不回收项节点**）。
  *
  * 用途：`lz2_ind` 等构造失败时，不要让半张表占着表区（arena 不回收）。
- * ⚠ 它**只**回退本表；若在这之后又建了别的表，回滚会**砸掉别人**的
+ *  它**只**回退本表；若在这之后又建了别的表，回滚会**砸掉别人**的
  *   ⇒ 判据：调用者必须"建表 → 填 → 构造 → 失败才 discard"的**紧邻**序列。
  *   这是表示层的诚实边界（没有所有权跟踪），记在 DUP-AUDIT 边界表。 */
-/* \u2605\u2605 **\u5951\u7ea6\u5df2\u53d8\uff082026-11, Round 93\uff1b\u5bf9\u6297\u6027\u5ba1\u6838 R78 \u7684 D5\uff09**
+/* \u2605\u2605 **\u5951\u7ea6\u5df2\u53d8\uff082026-11, \uff1b\u5bf9\u6297\u6027\u5ba1\u6838 R78 \u7684 D5\uff09**
  *
  * \u65e7\u8bed\u4e49\uff1a\u628a**\u5168\u5c40** `a->ntbl` \u56de\u9000\u5230 `t->mark`\uff08= \u56de\u6536\u7a7a\u95f4\uff09\u3002
  * \u65b0\u8bed\u4e49\uff1a**\u53ea\u91cd\u7f6e\u8c03\u7528\u8005\u624b\u4e0a\u7684\u8fd9\u4e2a\u89c6\u56fe**\uff0c**\u4e0d\u56de\u6536\u7a7a\u95f4**\u3002
@@ -491,7 +491,7 @@ lz2_err lz2_ind(lz2_arena *a, lz2_table params, lz2_table indices,
  *
  * ## 错误码
  *   `LZ_E_BAD_REF` —— `ind` 句柄无效 / 表句柄无效 / 元素不先于本节点
- *   ⚠ **`ind` 可以是 `Const`**：那是合法的（前向引用由对象层保证）。 */
+ *    **`ind` 可以是 `Const`**：那是合法的（前向引用由对象层保证）。 */
 lz2_err lz2_construct(lz2_arena *a, lz2_term ind, uint32_t idx,
                       lz2_table args, lz2_term *out);
 
@@ -556,7 +556,7 @@ lz2_err lz2_fix(lz2_arena *a, lz2_table refs, lz2_term *out);
  *   `val`  被绑定的值
  *   `bod`  体（`bod` 内 `Var 0` 指 `val`）
  *
- * ⚠ **`Var 0` 指 `val` 是语义；遍历时 `bod` 在 `offset+1` 是实现细节 —— 两者不矛盾。**
+ *  **`Var 0` 指 `val` 是语义；遍历时 `bod` 在 `offset+1` 是实现细节 —— 两者不矛盾。**
  *
  *   `rewrite.c` 说"`bod` 在 `offset+1`"，而这里说"`Var 0` 指 `val`"。
  *   这看起来冲突，其实是**两个层面**：
@@ -634,7 +634,7 @@ lz2_err lz2_try_ind_ctors(const lz2_arena *a, lz2_term t, lz2_table *out);
 lz2_err lz2_ind_is_indexed(const lz2_arena *a, lz2_term t, int *out);
 lz2_err lz2_ind_wellformed(const lz2_arena *a, lz2_term t);
 
-/* ★★ **BACKFILL（2026-11）**：可变槽回填 —— 让 `Ind` 能引用自己（递归归纳）。
+/*  **BACKFILL（2026-11）**：可变槽回填 —— 让 `Ind` 能引用自己（递归归纳）。
  *
  * 为什么：`table_pre_ok` 要求表元**严格先于**本节点 ⇒ 还未分配的
  * `Ind` 不可能出现在自己的构造子表里 ⇒ 递归归纳不可表达。
@@ -644,16 +644,16 @@ lz2_err lz2_ind_wellformed(const lz2_arena *a, lz2_term t);
  *   `lz2_ind_set_tables`  填表；允许表元 `== h`（自引用），
  *                         `> h`（前向引用）**仍拒绝**
  *
- * ⚠ `lz2_ind_begin` 之后、`set_tables` 之前，该节点**不** wellformed
+ *  `lz2_ind_begin` 之后、`set_tables` 之前，该节点**不** wellformed
  *   （`ctors` 空）⇒ 判定层拒绝 ⇒ 半成品不会被当真。
- * ⚠ `set_tables` 只能调一次（三张表必须全空）⇒ 不可改。 */
+ *  `set_tables` 只能调一次（三张表必须全空）⇒ 不可改。 */
 lz2_err lz2_ind_begin(lz2_arena *a, lz2_term *out);
 lz2_err lz2_ind_set_tables(lz2_arena *a, lz2_term ind, lz2_table params,
                            lz2_table indices, lz2_table ctors);
 
-/* D5 (R143): abandon a half-built `Ind` created by `lz2_ind_begin`.
+/* D5 : abandon a half-built `Ind` created by `lz2_ind_begin`.
  *
- * `[R139 audit]` before this, calling `lz2_ind_begin` and then deciding NOT to
+ * `` before this, calling `lz2_ind_begin` and then deciding NOT to
  * call `lz2_ind_set_tables` left a node with `ctors == 0` in the arena
  * **forever** => `lz2_arena_invariant` reports INTERNAL with no way back.
  *
@@ -715,7 +715,7 @@ lz2_err lz2_try_fix_f(const lz2_arena *a, lz2_term t, lz2_term *out);
  * ⇒ **新代码请用 `lz2_try_*`（下一个区块）**；本区块的入口只为兼容保留。
  * ⇒ 判据：DUP-AUDIT 登记「旧访问器调用点 == 0」（X-19 第二步）。
  *
- * ⚠ `lz2_binding_name` 的 0 也是"没有名字"，语义上尚可容忍；
+ *  `lz2_binding_name` 的 0 也是"没有名字"，语义上尚可容忍；
  *   但它与其它七个同形，所以一起标记。 */
 lz2_level lz2_sort_level(const lz2_arena *a, lz2_term t);
 uint32_t  lz2_bvar_idx(const lz2_arena *a, lz2_term t);
@@ -740,13 +740,13 @@ uint32_t  lz2_binding_name(const lz2_arena *a, lz2_term t);
  *   ⇒ 用了 `LZ_E_BAD_REF`，并把它的文档化含义扩成
  *     "引用不可用：句柄无效，或该项不是这个构造子"。
  *
- *   ⚠ **诚实边界**：这两者在返回值上仍然**不可区分**。
+ *    **诚实边界**：这两者在返回值上仍然**不可区分**。
  *     若将来需要区分（比如为了诊断信息），那要先改 K-8.1，不是在这里加码。
  *
  * ## `*out` 失败时写什么
  *
  *   写 `LZ2_TERM_NONE` / `0u` —— 让"忽略返回值"的调用者拿到**明显错的值**，
- *   而不是"看起来对"的值。⚠ 但这只是缓解；真正的保险是判据
+ *   而不是"看起来对"的值。 但这只是缓解；真正的保险是判据
  *   （DUP-AUDIT：旧访问器调用点 == 0）。
  *
  * ## 为什么 `t` 是 `lz2_term` 而不是 `const lz2_term`
@@ -787,7 +787,7 @@ uint32_t lz2_get_app_num_args(const lz2_arena *a, lz2_term e);
 
 int lz2_struct_eq(const lz2_arena *a, lz2_term x, lz2_term y);
 
-/* ★★ **R751**：与 `lz2_struct_eq` 同结果，**另**告诉你这一次是"比完了"还是"没比完"。
+/*  **R751**：与 `lz2_struct_eq` 同结果，**另**告诉你这一次是"比完了"还是"没比完"。
  *
  *   · 返回 1                    ⇒ 结构相等（`*decided` 保持 1）
  *   · 返回 0 且 `*decided == 1` ⇒ **确实不相等**（比出了差异：tag / 索引 / 表长 / 字段）
@@ -808,7 +808,7 @@ int lz2_struct_eq_slow(const lz2_arena *a, lz2_term x, lz2_term y);
 
 #endif
 
-/* OBJ-STRUCT-SIZE (R199, audit #12 1.1): a bounded, ITERATIVE node count.
+/* OBJ-STRUCT-SIZE : a bounded, ITERATIVE node count.
  *
  * Why it lives in term.c: `lz2_struct_eq` returns 0 for BOTH "definitely different"
  * and "ran out of steps / slot stack". A caller that needs to tell those apart must
@@ -830,7 +830,7 @@ int lz2_struct_eq_slow(const lz2_arena *a, lz2_term x, lz2_term y);
  *        stack) cannot be exhausted at that size. Everything else is UNKNOWN.
  
  *
- * ★ **R717（审核 #708 的 D6）**：上面那句「一份实现、对象层与 `whnf` 共用」
+ *  **R717（D6）**：上面那句「一份实现、对象层与 `whnf` 共用」
  * **曾经是假的**：对象层有一份逐字对应的私有副本（`node_count_bounded` + 两个 `nc_push_*`），
  * 而且它们**各自演化**了：R708 把这里的 `limit` 前置条件改成钳制，副本仍在「超限 ⇒ 返 0」。
  * R717 已删掉副本，三个调用点改用本函数 ⇒ **现在这句话才是真的**。
@@ -843,7 +843,7 @@ int lz2_struct_size_bounded(const lz2_arena *a, lz2_term t, uint32_t limit,
 /* ------------------------------------------------------------------ */
 lz2_err lz2_arena_invariant(const lz2_arena *a);
 
-/* ★ **R564**：把两个计数器**回退到一个已记下的值**（本会话审核 #468 的泄露主题）。
+/*  **R564**：把两个计数器**回退到一个已记下的值**（本会话的泄露主题）。
  *
  * **只能小能不能大**：任一引参大于当前值 ⇒ **什么都不做**（回退不能“发明”已发布的节点）。
  * 调用者的义务：**只在能证明弃弃的节点没有外部引用时**才调它（例如失败的声明：

@@ -47,11 +47,11 @@
  *
  *   常数                      检查点                              超限行为（修复后）
  *   ------------------------  ----------------------------------  ------------------
- *   NE_MAX_APP_ARGS           ne_spine   (name_eval.c)           LZ_E_ARENA_FULL   ★③
+ *   NE_MAX_APP_ARGS           ne_spine   (name_eval.c)           LZ_E_ARENA_FULL   ③
  *   NE_MAX_APPLY_BINDS        ne_whnf_ex (name_eval.c)           LZ_E_DEPTH_EXCEEDED
- *   NE_MAX_DELTA              ne_delta_add (name_eval.c)         LZ_E_ARENA_FULL   ★①
+ *   NE_MAX_DELTA              ne_delta_add (name_eval.c)         LZ_E_ARENA_FULL   ①
  *   NE_MAX_TRACKED_CONSTS     ne_const_body (name_eval.c)        （无错误：只停止缓存）
- *   NE_MAX_FV_DIGITS          conv_to_ne 的 rev[]/bind[] 检查    LZ_E_DEPTH_EXCEEDED ★④
+ *   NE_MAX_FV_DIGITS          conv_to_ne 的 rev[]/bind[] 检查    LZ_E_DEPTH_EXCEEDED ④
  *
  * ============================================================================
  * 关于 `NE_MAX_TRACKED_CONSTS` 的特殊说明
@@ -114,7 +114,7 @@ static void ck(int cond, const char *what, const char *detail)
 
 /* 名字路径 arena。
  *
- * ⚠ **为什么要两百多万个节点，而不是"够装输入就行"**：
+ *  **为什么要两百多万个节点，而不是"够装输入就行"**：
  *   本测试的**输入**很小（几十层 λ），但 `ne_whnf` 的 β 代入走
  *   `ne_subst` ⇒ **每次代入都重建整个体**（`ne_alloc` 分配新节点）。
  *
@@ -186,7 +186,7 @@ static lz2_term build_n_args(lz2_arena *a, uint32_t n)
 
 /* `λx. … λx. x`（n 层）再应用 k 个参数。
  *
- * ## ⚠ 为什么 `k` 必须**小于** `n`（本轮反推出来的关键约束）
+ * ##  为什么 `k` 必须**小于** `n`（本轮反推出来的关键约束）
  *
  * `NE_MAX_APPLY_BINDS` 与 `NE_MAX_APP_ARGS` 是**两个不同的上限**，
  * 但它们作用在同一段归约上 ⇒ 若 `k` 也超过 `NE_MAX_APP_ARGS`，
@@ -321,7 +321,7 @@ static lz2_term build_delta_chain(lz2_arena *a, uint32_t L)
  * ⇒ 本文件的判据只用 `ne_of_term` + `ne_whnf`（**纯名字路径**），
  *   它就是 `NE_MAX_*` 的宿主。对拍另有用例（`test_crosscheck`）。
  *
- * ⚠ 这也正是 ⑤（`ne_whnf` 缺 `c.a`）**必须先修**的原因：
+ *  这也正是 ⑤（`ne_whnf` 缺 `c.a`）**必须先修**的原因：
  *   它是名字路径唯一的公开入口，修好之前 δ 边界**无法观测**。 */
 
 /* 把 de Bruijn 项转成名字项，再在名字路径上归约到 whnf。
@@ -483,7 +483,7 @@ static void test_apply_binds(void)
          *     cap=16 → (65,64) ✓                   (70,5) ✗
          *     cap=64 → **无**（nargs 上界 64，而 m 要 >64）
          *
-         * ⚠ **已知盲区（诚实登记）**：当
+         *  **已知盲区（诚实登记）**：当
          *     `NE_MAX_APPLY_BINDS >= NE_MAX_APP_ARGS`
          *   时，β 分支的 `m <= nargs <= NE_MAX_APP_ARGS <= cap`
          *   ⇒ `m >= cap` 永远不成立 ⇒ **这个上限在本仓不可触达**，
@@ -585,7 +585,7 @@ static void test_delta(void)
      *   `c_L` 的体是 ARGV，不会再被展开。
      *   ⇒ 内侧用 `L = cap - 1`（需要 cap-1 个槽）。
      *
-     * ## ⚠ 链长还受 `NE_MAX_APP_ARGS` 约束（本轮实测）
+     * ##  链长还受 `NE_MAX_APP_ARGS` 约束（本轮实测）
      *
      * δ 展开的形状是 `App(c_i, ARG)`；展开后又把参数贴回 ⇒
      * 应用串会随链长**累加**。实测（`-DNE_MAX_APP_ARGS=4`）：
@@ -633,7 +633,7 @@ static void test_delta(void)
      * （`lz2_delta_init(&d, dbuf, 16u)` 的硬编码 16 让 Δ 写越界）。
      * 然后才是"给出明确的资源错误码"。
      *
-     * ## ⚠ 为什么外侧取 `min(cap + 1, NE_MAX_APP_ARGS)`
+     * ##  为什么外侧取 `min(cap + 1, NE_MAX_APP_ARGS)`
      *
      * 应用串会随链长累加（见组 b 的说明）。两条约束要同时满足：
      *   ① 链长 > cap（否则 Δ 不会满，测不到）
@@ -645,7 +645,7 @@ static void test_delta(void)
      *   （矩阵扫 DELTA=4/8/16 时命中）。
      *   ⇒ 这又是一条"常数矩阵必须跑小值"的理由。
      *
-     * ⚠ **但"不崩"这条判据在任何取值下都必须成立** ——
+     *  **但"不崩"这条判据在任何取值下都必须成立** ——
      *    所以即使无判别力，也仍然**构造并归约**（只是不断言是 Δ 触发的）。
      *    这正是修前 `NE_MAX_DELTA=4` 段错误的那条路径。 */
     {
@@ -734,7 +734,7 @@ static void test_tracked_consts(void)
         return;
     }
     {
-        /* ⚠ 链长必须 `< NE_MAX_DELTA`：否则先撞 **Δ 上限**（组 C 测的那个），
+        /*  链长必须 `< NE_MAX_DELTA`：否则先撞 **Δ 上限**（组 C 测的那个），
          * 得到 `LZ_E_ARENA_FULL`，测到的就**不是**缓存容量了。
          * 这正是 §4.2 `test_x44` 那条纪律的同一形态：
          * **先撞的那面墙必须是被测的那个**。
@@ -766,7 +766,7 @@ static void test_tracked_consts(void)
 
     /* ---- a：边界外侧 —— **仍然必须正确**（缓存溢出不是错误）
      *
-     * ⚠ **可达性限制（诚实登记）**：
+     *  **可达性限制（诚实登记）**：
      *   要让"缓存"是**先撞的那面墙**，必须
      *       NE_MAX_TRACKED_CONSTS < NE_MAX_DELTA（否则 Δ 先拒，测不到缓存）
      *   而链长又必须 > NE_MAX_TRACKED_CONSTS。
@@ -844,7 +844,7 @@ static void test_tracked_consts(void)
  * ⇒ 静默算错。而默认 16 位意味着"远没有越界"，所以这个错误
  * 只在"名字串被截断"时才暴露 ⇒ 必须专门测。
  *
- * ## ⚠ 深度还受**另外两个上限**约束（本轮实测踩到的）
+ * ##  深度还受**另外两个上限**约束（本轮实测踩到的）
  *
  * 深度 n 的 λ 链 + n 个参数会同时经过：
  *   ① `NE_MAX_APP_ARGS`：应用串有 n 个参数 ⇒ n 必须 <= 它，
@@ -1000,7 +1000,7 @@ int main(void)
          *   APPLY_BINDS   需 `cap < APP_ARGS`                            ⇒ 条件
          *   TRACKED       需 `TRACKED < DELTA`                           ⇒ 条件
          *
-         * ⚠ 默认值 `64/64/64` 让后三者**全部落在不可达区间**
+         *  默认值 `64/64/64` 让后三者**全部落在不可达区间**
          *   ⇒ 默认值下真正可判别的只有 APP_ARGS。
          *   **这不是缺陷，是这些上限在当前配置下的真实可达性**
          *   ——但它是"常数矩阵必须跑小值"的**硬理由**：
@@ -1037,7 +1037,7 @@ int main(void)
            "铁律2：每个**可触达**的超限分支都确实被执行过（命中 > 0）", d);
     }
 
-    /* ---- R204 (audit #13 N2/N3): NULL is an error; depth is a NAMED error ---- */
+    /* ----  NULL is an error; depth is a NAMED error ---- */
     {
         lz2_arena a4;
         ne_arena na4;

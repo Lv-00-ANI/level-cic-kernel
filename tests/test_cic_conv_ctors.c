@@ -61,13 +61,13 @@ static void ok(const char *what, int cond) {
 /* ------------------------------------------------------------------ */
 /* 夹具                                                               */
 /* ------------------------------------------------------------------ */
-#define CV_TCAP 8192u   /* R215：加大到能装下两张 2100 元表（表区随缓冲区定） */
+#define CV_TCAP 8192u   /* 加大到能装下两张 2100 元表（表区随缓冲区定） */
 static unsigned char g_buf[LZ2_ARENA_MIN(CV_TCAP)];
 static lz2_arena g_a;
 
 /* 11 个 tag 的**最小代表项**（下标 == `lz2_tag` 的值）
  *
- * ★ **2026-11 第八轮审核（A-1 夹具不足）**：这里是 11 项，而 `lam` 那一项是
+ *  **2026-11 第八轮审核（A-1 夹具不足）**：这里是 11 项，而 `lam` 那一项是
  *   `λ(_:Sort1). Sort0` —— 它的体**不是** `app(f, var 0)` 形状
  *   ⇒ `lz2_eta_contract` **收缩失败**。
  *
@@ -208,7 +208,7 @@ static void group_a(void) {
     }
     ok("A-0 全部 12 个代表项建成", 1);
 
-    /* ★ **A-1a-3：第 12 项**真的**η 可收缩**（否则 A-1b 等于没测）
+    /*  **A-1a-3：第 12 项**真的**η 可收缩**（否则 A-1b 等于没测）
      *
      * 判据：`conv(LamEta, const 9) == YES`。
      *   · 若 `lz2_eta_contract` 收缩失败 ⇒ 落到 `case LAM` 的
@@ -258,7 +258,7 @@ static void group_a(void) {
         ok(d, bad == 0u && bad_known == 0u);
     }
 
-    /* ★ **A-1b：R-η 对称性的钉子（H-B11-2）** —— **自我预言已应验（2026-11）**
+    /*  **A-1b：R-η 对称性的钉子（H-B11-2）** —— **自我预言已应验（2026-11）**
      *
      * ## 缺陷（`[实测]`，2026-11 第八轮）
      *
@@ -291,7 +291,7 @@ static void group_a(void) {
      *   `Conv.lean:203-206`（`.lam, .ind`）与 `244-247`（`.ind, .lam`）都是
      *   `match etaContract … with | some f => convCore … f … | none => false`。
      *
-     * ## ★ 本钉子的**自我预言已应验**
+     * ##  本钉子的**自我预言已应验**
      *
      *   修前它断言「INC/NO（已知缺陷）」并写明"修好后应改成两侧都 NO"。
      *   ⇒ **修好后它确实红了**（`[实测]` FAIL，输出 `NO/NO、NO/NO`）
@@ -310,7 +310,7 @@ static void group_a(void) {
               && b1 == (uint8_t)LZ2_V_NO && b2 == (uint8_t)LZ2_V_NO);
     }
 
-    /* ★ **A-1b-2：同样的不对称曾**传播**进 Π 余域**（真实类型里最常见的形状）
+    /*  **A-1b-2：同样的不对称曾**传播**进 Π 余域**（真实类型里最常见的形状）
      *
      *     Π T0. LamEta   vs   Π T0. Ind
      *
@@ -336,7 +336,7 @@ static void group_a(void) {
         }
     }
 
-    /* ★ **A-1c：不对称计数必须为 0**（修好 F-14-剩余 之后）
+    /*  **A-1c：不对称计数必须为 0**（修好 F-14-剩余 之后）
      *
      * 修前这里是「已登记的不对称恰好 **4 对**」，作用是**防止静默扩大**。
      * ⇒ 修好后按自我预言改成 **0**：任何一对不对称都应报红。 */
@@ -359,7 +359,7 @@ static void group_b(void) {
         ok(d, v.kind == (uint8_t)LZ2_V_YES);
     }
 
-    /* ★ **CIC-B11：fuel=0 时同一句柄** —— 修前是 NO（`conv.c:120` 的假 NO）
+    /*  **CIC-B11：fuel=0 时同一句柄** —— 修前是 NO（`conv.c:120` 的假 NO）
      * ⇒ 那是"连自反性都破"的最直接证据。修后必须是 INC（判不了），
      *   **不是** NO（确定不等）。 */
     for (i = 0u; i < CV_N; i += 1u) {
@@ -450,7 +450,7 @@ static void group_c(void) {
 
     /* C-7 λ：`conv(Ind, lam)` 与 `conv(lam, Ind)` 必须**同答案**。
      *
-     * ⚠ **期望值是 NO，不是 INC**（我第一版写成 INC，实测红 —— 这里记下来）：
+     *  **期望值是 NO，不是 INC**（我第一版写成 INC，实测红 —— 这里记下来）：
      *   `lam` = `λ(_:Sort1). Sort0`，它的体**不是** `App(f, Var 0)` 的形状
      *   ⇒ R-eta **收缩失败** ⇒ 两侧都落到"R-eta 失败"之后。
      *   而在失败之后，`conv_any_gated` 只对 `LETIN/CASE/FIX/LAM` 说"判不了"。
@@ -465,7 +465,7 @@ static void group_c(void) {
      *   \u21d2 **在修好之前**，这两条断言按**当前**（仍然对称但过宽的）行为写，
      *     并把缺口登记在 C-8。
      *
-     * ⚠ 重要：**它是对称的**（NO/NO），所以不违反本文件钉住的那条契约。
+     *  重要：**它是对称的**（NO/NO），所以不违反本文件钉住的那条契约。
      *   但"两个 Ind 之一与 lam 比被判确定不等"是**过宽**的（λ 可能 η 收缩）。
      *   \u21d2 登记为 H-B11-2，见 C-8。 */
     (void)lz2_lam(&g_a, s1, s0, 0u, &lm);
@@ -485,11 +485,11 @@ static void group_c(void) {
      *        · `case LZ2_T_IND/CONSTRUCT` 的出口（`t` 是 Ind/Construct）
      *      ⇒ ⇒ `conv(Ind, lam)` / `conv(lam, Ind)` 现在都给 **INC**
      *
-     *   ⚠ **两处必须同改**：`[实测]` 只改第一处 ⇒ 不对称从 4 对**放大到 11 对**；
+     *    **两处必须同改**：`[实测]` 只改第一处 ⇒ 不对称从 4 对**放大到 11 对**；
      *     两处同改 ⇒ **A-1 的 121 对全对称（0 对不对称）**。
      *
      *   ⇒ 所以本用例现在断言 **INC**（修好后的正确行为）。 */
-    /* ★ **R392（审核 #391 的 D-1）**：这条断言写的是**旧契约**。当 `LAM` 排在
+    /*  **R392（D-1）**：这条断言写的是**旧契约**。当 `LAM` 排在
      * `LZ2_CONV_GATED` 里时，`conv(Ind, lam)` 确实给 INC —— 但那是不完整：Ind 与 βη-范式的 λ
      * 头不同、不可能相等 ⇒ 真值是 **NO**。假 INC 会在 `infer.c:2704` 把一度可用的分支整个退回。
      * 审核实测：删掉 GATED 里的 LAM 后，256 格里**恰好 48 格 INC→NO、其余不变**。 */
@@ -537,7 +537,7 @@ int main(void) {
     group_b();
     group_c();
 
-    /* ---- R215 (audit #12 D2.1): struct_eq's 0 is not always "different" ----
+    /* ----  struct_eq's 0 is not always "different" ----
      *
      * `conv` used to return NO for two STRUCTURALLY IDENTICAL copies that are too
      * big for `struct_eq`'s budget (slot stack 2048 / steps 16384). A NO there is a

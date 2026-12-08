@@ -4,12 +4,12 @@
  * 本文件钉住的东西（补 `CIC-B3` 的 H-B3-4）
  * ============================================================================
  *
- *   A  正视：`out_used` 逐层递增，签名链走完 = `nargs`（★ 任务②①）
- *   B  反视：实参类型不对 ⇒ `STUCK`，`out_used` 停在出错那一层之前（★②②）
- *   C  实参个数多于签名层数 ⇒ `out_used < nargs`，不崩（★②③）
- *   D  ★ 失败后 Θ 的深度**恢复原值**（★②④ —— 本文件的重心）
+ *   A  正视：`out_used` 逐层递增，签名链走完 = `nargs`（ 任务②①）
+ *   B  反视：实参类型不对 ⇒ `STUCK`，`out_used` 停在出错那一层之前（②②）
+ *   C  实参个数多于签名层数 ⇒ `out_used < nargs`，不崩（②③）
+ *   D   失败后 Θ 的深度**恢复原值**（②④ —— 本文件的重心）
  *   E  类别错 ⇒ `INC`（**不是** `STUCK`）
- *   F  ★ 嵌套/重复调用：深度与 `used` 互不继承（★②⑤）
+ *   F   嵌套/重复调用：深度与 `used` 互不继承（②⑤）
  *   G  接入：`infer(Construct)` 走这条设施，且 Θ 不留残留
  *   H  调用者 Θ 非空时照常工作
  *   I  资源边界：`nargs` 超缓冲上限 ⇒ 如实报错
@@ -27,7 +27,7 @@
  * `[实测]`（`build/_dbg2.c` 的探针）：`infer(Var0)` 在 `Θ=[A:Type 0, NBO:Sort 2]`
  * 下给 `ty = Sort 2`（level 2），`infer(Var1)` 给 `ty = Sort 1`（level 1）。
  *
- * ## ★★ CIC-B5：索引方向已实测钉死（**标准 de Bruijn**）
+ * ##  CIC-B5：索引方向已实测钉死（**标准 de Bruijn**）
  *
  *   `theta_reset(th, types, n)` 里 `types[0]` 是**第一个** push 的（最外层），
  *   `types[n-1]` 是**最后一个** push 的（最内层）；`lz2_theta_lookup_ex` 取
@@ -44,7 +44,7 @@
  *   那里 `Var 0 = P` 的前提是 **P 后 push**，也就是 `theta_reset(th, [Q, P])`。
  *   组 B 原来写的是 `base = [Prop, Type0]`（P 先 push）⇒ 实际 `Var 0 = Q`。
  *
- * ## ★★ CIC-B6：`args[j]` 的编号**相对调用时刻的 Θ**（已修，夹具随之改）
+ * ##  CIC-B6：`args[j]` 的编号**相对调用时刻的 Θ**（已修，夹具随之改）
  *
  *   CIC-B5 把"第 j >= 1 层判等失败"诊断成"实参要先 `lift(j)`"。**那个诊断是错的**
  *   （方向反了）。`argcheck.c` 现在的解释（§H-B6-ROOT）是：
@@ -70,7 +70,7 @@
  *   ⇒ 本文件 B-5 / D-4 原来把 `Q` 写成 `Var 2`（**扩展视角**），那是为了让**旧实现**
  *     看起来对；在新实现下它是越界项。现已改回 `Var 1`（`§H-B6-CLOSED`）。
  *
- * ## ★ 为什么**大量**用例落在"元素层对宇宙层"上
+ * ##  为什么**大量**用例落在"元素层对宇宙层"上
  *
  *   签名第 j 层的域 `T_j` 是**一个类型**（如 `Nat`、`Prop`、`A`）。
  *   而 `args[j]` 的 infer 给的是"**它的类型**"。
@@ -79,7 +79,7 @@
  *   `[实测]` 这一条是 H-B3-4 的"另一半根因"：B3 说的"直接比较让每个 cons 判成
  *   STUCK"，其背后正是"拿类型当元素"。
  *
- * ## ★ 诚实边界（**必须读**）
+ * ##  诚实边界（**必须读**）
  *
  *   本文件**没有**一条"`cons` 的 4 层在真实元素世界里全部通过"的正视用例：
  *   那需要一个"`Vec A n` 的**元素**"的元素世界，而本仓的归纳还没有 `Case`
@@ -115,7 +115,7 @@ static void ck(int cond, const char *what) {
 
 /* 判"确定不等"：`LZ_E_STUCK` 走 `lz2_v_err` ⇒ `kind == INC` + `has_err`。
  * （`term.c:71-85`：`lz2_v_err` 把**任何**错误码映射成 INC。）
- * ⚠ 不能写成"是 NO" —— `[实测]` 那样会让每条 STUCK 断言假红。 */
+ *  不能写成"是 NO" —— `[实测]` 那样会让每条 STUCK 断言假红。 */
 static void ck_stuck(lz2_verdict v, const char *what) {
     if (lz2_v_is_inc(v) && lz2_v_has_err(v) && v.err == LZ_E_STUCK) {
         g_pass += 1;
@@ -126,7 +126,7 @@ static void ck_stuck(lz2_verdict v, const char *what) {
     }
 }
 
-/* ★ `CIC-B5`：**`[x]` 通道已关闭**。
+/*  `CIC-B5`：**`[x]` 通道已关闭**。
  *
  * 原来这里有一对 `xck` / `xck_stuck`：判据与 `ck` / `ck_stuck` **一样**，但
  * **失败时不计入 `g_fail`** ⇒ `run_all_c.py` 把它算成 **PASS**。
@@ -339,7 +339,7 @@ int main(void) {
         uint32_t used = 99u;
         lz2_verdict v;
 
-        /* ★ `CIC-B5` 订正（原注把索引方向写反了）：
+        /*  `CIC-B5` 订正（原注把索引方向写反了）：
          *   `theta_reset(th, [T0, T1], 2)` ≡ push T0 然后 push T1；
          *   `lz2_theta_lookup_ex(th, i)` = `th->types[sp-1-i]`
          *   ⇒ **`Var 0` = 最近 push 的 T1、`Var 1` = 先 push 的 T0**（标准 de Bruijn）。
@@ -361,7 +361,7 @@ int main(void) {
         ck_stuck(v, "B-2 ★ 第 0 层类型错 ⇒ STUCK");
         ck(used == 0u, "B-3 且 used == 0（一层也没放过）");
 
-        /* ★★ B-4 —— 本文件最要紧的一格，`CIC-B5` 重新推导过期望值。
+        /*  B-4 —— 本文件最要紧的一格，`CIC-B5` 重新推导过期望值。
          *
          *   要"两个实参都是 `P : Prop`"⇒ 两个都写 `Var 0`（**外部编号**）。
          *   第 0 层：域 `Prop` ↔ `infer(P) = Sort 0` ⇒ 相等 ✓
@@ -373,7 +373,7 @@ int main(void) {
          *   `CIC-B4` 原文写 `Var 1`×2 —— 那是 **Q**（`Type 0`），第 0 层 `infer = Sort 1
          *   ≠ Prop` ⇒ `STUCK used=0`，正是它 `[info]` 里 `used=1`/`STUCK` 的来源。
          *
-         *   ⚠ 这一条的咬合力**有限**（如实登记，`[实测]` 变异实验）：
+         *    这一条的咬合力**有限**（如实登记，`[实测]` 变异实验）：
          *     在**旧**实现（② 用扩展 Θ）下，第 1 层的 `infer(args[1])` 恰好落在
          *     **刚 push 的 `Sort 0`** 上 ⇒ 也过。⇒ B-4 在两种实现下都绿
          *     ⇒ 它**钉不住**"② 用哪个 Θ"。`work/cib_b5/mutant3.py` 的 M6 里
@@ -387,16 +387,16 @@ int main(void) {
         printf("      [info] B-4 kind=%u err=%s used=%u\n",
                (unsigned)v.kind, lz2_err_name(v.err), (unsigned)used);
 
-        /* ★ B-5/B-6：第 0 层 `P` ✓、第 1 层用 `Q` ✗。
+        /*  B-5/B-6：第 0 层 `P` ✓、第 1 层用 `Q` ✗。
          *
-         *   ⚠ 这里**必须**写 `Var 1`（= Q），**不是** `Var 2`。
+         *    这里**必须**写 `Var 1`（= Q），**不是** `Var 2`。
          *
          *   ```text
          *   实参是**外部项**：它的 Var 按**调用时刻**的 Θ 编号（§CIC-B6 / §H-B6-ROOT）。
          *   Θ = [Q : Type 0, P : Prop] ⇒ Var 0 = P、**Var 1 = Q**。
          *   ```
          *
-         *   ⚠ `CIC-B5` 曾要求这里写 `Var 2`（"扩展后 Q 变成 2"）—— 那是**旧实现**
+         *    `CIC-B5` 曾要求这里写 `Var 2`（"扩展后 Q 变成 2"）—— 那是**旧实现**
          *     （② 在扩展 Θ 里查）的产物。`[实测]`（`work/cic_b6/probe_theta_choice.c`）：
          *       · 旧实现 + `[Var0, Var1]` ⇒ **YES used=2**（假 YES —— 它读的是刚 push 的
          *         `Sort 0`，正是 `Var 1` 那个位置）
@@ -499,7 +499,7 @@ int main(void) {
             sg = pii(vvar(0u), srt(0u));     /* Pi(_ : T). Prop */
             one[0] = srt(0u);                /* 实参 = Prop（一个宇宙）*/
             v = chk(th, sg, one, 1u, &used);
-            /* ★ `CIC-B5`：期望值由**实测**确定，不是迁就实现。
+            /*  `CIC-B5`：期望值由**实测**确定，不是迁就实现。
              *
              *   实参 = `Prop`（`Sort 0`），域 = `Var 0 : Type 0`（一个**类型**）。
              *   `infer(Prop) = Sort 1`、`args[0]` 自身归一后是 `Sort`、域归一后是 `Var`
@@ -576,7 +576,7 @@ int main(void) {
         sg = pii(vvar(0u), srt(0u));            /* Pi(_ : T). Prop */
         one[0] = srt(0u);                       /* 实参 = Prop */
         v = chk(th, sg, one, 1u, &used);
-        /* ★★ E-1 —— 这 6 条里**唯一一条"期望值本身错"**的断言。依据（三重）：
+        /*  E-1 —— 这 6 条里**唯一一条"期望值本身错"**的断言。依据（三重）：
          *
          *   ① 实参是 `Prop`，即**一个宇宙**；该位置的域 `Var 0 : Type 0` 要的是
          *      "某个 `T` 的**元素**" ⇒ 拿宇宙当元素，是**确定的类型错**，
@@ -589,7 +589,7 @@ int main(void) {
          *      在同一条调用上都给 `STUCK`（`kind=INC has_err=1 used=0`）。
          *
          *   ⇒ 期望改为 **STUCK**。同时把矛盾登记到 `§TODO-B4-INC`（**不改实现**）。
-         *   ⚠ 若将来 CIC-B4 把 ② 移到 ① 前、或收紧 ①，本行会**变红**——
+         *    若将来 CIC-B4 把 ② 移到 ① 前、或收紧 ①，本行会**变红**——
          *     这正是提醒，不是回归。 */
         ck_stuck(v, "E-1 ★ 实参是宇宙、域要元素 ⇒ STUCK（见 §TODO-B4-INC）");
         ck(lz2_v_is_inc(v) && v.cut != LZ2_CUT_NONE,
@@ -641,7 +641,7 @@ int main(void) {
     }
 
     /* ================================================================== */
-    /* R214 (审核 #14 D3)：**本组不能到达 `argcheck`**。它用的那个世界里
+    /* **本组不能到达 `argcheck`**。它用的那个世界里
      * 构造子签名的**返回头部是 `Const`**，而 `infer` 必须降窄到
      * `{ 本 Ind, Var(p) }`（K-7.7：它拿不到 `Const↔Ind` 登记表）⇒ 在
      * 形状检查就 `BAD_REF`，本组的断言因此**是空转的**。

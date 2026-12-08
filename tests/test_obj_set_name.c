@@ -1,7 +1,6 @@
 /* test_obj_set_name.c - a name may not be silently shared by two objects
  *
- * ## 为什么需要（R233，审核 #15 的 D）
- *
+ * ## 为什么需要*
  * `lz2_obj_set_info_term` 是**裸写入**：它不查重名。`[实测，审核]` 把同一个结构名依次
  * 写到 h1/h2/h3，三次全部 `LZ_OK` —— 只有调用者**主动**去 `locate` 才会发现冲突。
  * 而为这个情形准备的错误码 `LZ_E_OBJ_BAD_NAME`(66) 在**全 `src/` 没有任何发射者**。
@@ -115,7 +114,7 @@ int main(void)
        "7: **control: the raw set_info_term still allows the duplicate** (so the "
        "refusal above came from set_name, not from the storage layer)");
 
-    /* ---- 7b/7c: a HUGE incumbent name must not disable the whole pool (R237/F2) ----
+    /* ---- 7b/7c: a HUGE incumbent name must not disable the whole pool ----
      *
      * `[审核实测]` 一个 2001 节点的在任名字曾让**全池**所有 `set_name` 返回 66。
      * 根因：`locate` 把"任一侧不可数"当冲突，而"入名可数、候选不可数"时两侧节点数

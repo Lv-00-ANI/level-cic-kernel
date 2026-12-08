@@ -27,7 +27,7 @@
 typedef enum {
     FRAME_ENTER = 0,
     FRAME_BUILD = 1,
-    /* ★ **R305（审核 #25 的 D2）**：字面量子项。它不进入子项，直接把
+    /*  **R305（D2）**：字面量子项。它不进入子项，直接把
      * `fr.t` 当作子结果交上去 —— 用于 `Fix` 的 AUTO 哨兵（`R`/`wf` 为 0）。
      * 没有它，`rw_fix` 只能拒绝这类 Fix，而拒绝就意味着它无法被 lift/rewrite。 */
     FRAME_LIT = 2
@@ -41,13 +41,13 @@ typedef struct {
     uint32_t offset;
 } frame;
 
-/* ★★ **R696（审核 #694 的 D1）**：**结果栈必须按真实最坏形状配**。
+/*  **R696（D1）**：**结果栈必须按真实最坏形状配**。
  *
  * 旧写 `res[LZ2_MAX_STRUCT_DEPTH * 3u]` = 384，而 `Fix` 每层最坏留 **4** 个待定结果
  * （`A`、`R`、`wf`、`P`）⇒ 128 层需 `4*128+1 = 513` 个槽。
  * 审核实测：`Fix` 96 层（**在文档深度 128 内**）就能把 `rp` 推到 385。
  *
- * ⚠ 而 `res[]` 在结构体里**紧接在 `stk[]` 之后**，`&sp` 恰好在 `res[384]` 位置
+ *  而 `res[]` 在结构体里**紧接在 `stk[]` 之后**，`&sp` 恰好在 `res[384]` 位置
  * ⇒ 越界写不是"写到结构外"，而是**把机器自己的栈指针覆盖成被压入的句柄**，
  * 之后 `while (sp > 0) stk[sp-1]` 就是任意越界读写。`-O0` 崩溃（0xC0000005）；`-O2` 返回 OK（UB）。 */
 typedef struct {
@@ -56,7 +56,7 @@ typedef struct {
     uint32_t  sp;
     uint32_t  rp;
     uint32_t  depth_max;   /* 见过的最深层数，用于诊断 */
-    /* D6 (R171): the rebuild step needs the callback, its context and the
+    /* D6 : the rebuild step needs the callback, its context and the
      * recursion depth, because the `Case` branch table is rewritten by
      * re-entering the engine. Without these three it is impossible to
      * rewrite a branch (`do_rebuild` has no other route to `f`/`ctx`). */
@@ -95,7 +95,7 @@ static lz2_err push_frame(rw_state *s, frame_kind kind, lz2_term t,
     if (s->sp >= LZ2_MAX_STRUCT_DEPTH * LZ2_FRAMES_PER_LEVEL) {
         return LZ_E_DEPTH_EXCEEDED;
     }
-    /* R696: `need` must be **1**, not 0. `rem_short(sp, 0, cap)` answers "is sp + 0 > cap", i.e. it permits
+    /*  `need` must be **1**, not 0. `rem_short(sp, 0, cap)` answers "is sp + 0 > cap", i.e. it permits
      * `sp == cap` and then writes `stk[cap]`. The `sp >= MAX*FRAMES` gate above currently keeps this unreachable
      * for the frame stack, but the same off-by-one was the ACTUAL defect on the result stack (D1). */
     if (lz2_rem_short(s->sp, 1u,
@@ -114,7 +114,7 @@ static lz2_err push_frame(rw_state *s, frame_kind kind, lz2_term t,
 }
 
 static lz2_err push_res(rw_state *s, lz2_term t) {
-    /* R696 (audit #694 D1): `need` was 0, so `rp == cap` passed the check and `res[cap]` was written --
+    /*  `need` was 0, so `rp == cap` passed the check and `res[cap]` was written --
      * which, because `res[]` abuts the struct's `sp` field, overwrote the machine's own stack pointer. */
     if (lz2_rem_short(s->rp, 1u,
                       (uint32_t)(sizeof s->res / sizeof s->res[0]))) {
@@ -167,9 +167,9 @@ static lz2_err do_rebuild(lz2_arena *a, rw_state *s, lz2_term t,
         switch ((lz2_tag)n->tag) {
             case LZ2_T_CASE:
                 {
-                    /* D6 (R171): rewrite the BRANCH TABLE too.
+                    /* D6 : rewrite the BRANCH TABLE too.
                      *
-                     * `[R167 audit]` the old line reused `n->c` verbatim, so
+                     * `` the old line reused `n->c` verbatim, so
                      * `lift`/`subst` never entered the branches: `plus 2`
                      * produced a FREE `Var0` (a `Fix` whose body has a `Case`
                      * computed wrong).
@@ -371,11 +371,11 @@ static lz2_err do_rebuild(lz2_arena *a, rw_state *s, lz2_term t,
  * `lift 1` 变成 `Lam(dom=Var1, bod=Var2)` ⇒ binder 就是 **+1 层**，
  * 且 `Pi`/`Lam` 的**体**才 +1、**域**不 +1。
  *
- * ⚠ 与 `Lam(bod)` 的**易混点**：`Lam` 的 `bod` 不是完整项，它就是被 binder
+ *  与 `Lam(bod)` 的**易混点**：`Lam` 的 `bod` 不是完整项，它就是被 binder
  *   绑住的体 ⇒ 那里必须 +1。同一个表示里，"字段"与"binding_bod"不能套同一套
  *   规则。`Fix` 的 5 个字段都是**完整项** ⇒ 全 0。
  *
- * ⚠ 若这里写 +2（预支链里的两个 binder），链内会**再加**两次 ⇒ 自由 Var
+ *  若这里写 +2（预支链里的两个 binder），链内会**再加**两次 ⇒ 自由 Var
  *   被提 4 层 ⇒ 静默错位。这正是任务书担心的错法。 */
 static lz2_err rw_fix(lz2_arena *a, rw_state *st, lz2_term e, uint32_t offset,
                       lz2_term *out) {
@@ -389,13 +389,13 @@ static lz2_err rw_fix(lz2_arena *a, rw_state *st, lz2_term e, uint32_t offset,
         err = lz2_table_get(a, refs, i, &k[i]);
         if (err != LZ_OK) return err;
         if (k[i] > a->nterms) return LZ_E_BAD_REF;
-        /* ★ **R307（审核 #26 的 D5）**：只有 `R`/`wf` 的 0 是 AUTO 哨兵。`A`/`P`/`F` 的 0 没有
+        /*  **R307（D5）**：只有 `R`/`wf` 的 0 是 AUTO 哨兵。`A`/`P`/`F` 的 0 没有
          * AUTO 语义 ⇒ 保持从前的**拒绝**（实测：`Fix(A=0)`、`Fix(P=0)` 都会被 `lz2_fix` 接受，
          * 而 lift 会把 0 静默保存 —— 那是放宽错误信号）。 */
         if (k[i] == LZ2_TERM_NONE && i != (uint32_t)LZ2_FIX_R && i != (uint32_t)LZ2_FIX_WF) {
             return LZ_E_BAD_REF;
         }
-        /* ⚠ **审核 #25 的 D2（已知边界，非缺陷藏匿）**：`refs` 允许 `R = wf = NONE`（AUTO 形式，
+        /*  **D2（已知边界，非缺陷藏匿）**：`refs` 允许 `R = wf = NONE`（AUTO 形式，
          * 见 `term.c` 的 AUTO 处理），而这里拒绝 0。所以一个**含自由 Var 的 AUTO-Fix** 在
          * lift/rewrite 上会得到一个**具名**的 `E_BAD_REF`。
          *
@@ -407,7 +407,7 @@ static lz2_err rw_fix(lz2_arena *a, rw_state *st, lz2_term e, uint32_t offset,
 
     /* 字段按 `LZ2_FIX_*` 的**正序**压：A, R, wf, P, F。
      *
-     * ⚠ **倒序压栈**：`push_frame` 把新 frame 放在 `stk[sp]`、`sp += 1`，
+     *  **倒序压栈**：`push_frame` 把新 frame 放在 `stk[sp]`、`sp += 1`，
      *   所以 `stk[0]` 是**栈底**、`stk[sp-1]` 是**栈顶**。
      *   压 `F` 最后 ⇒ `F` 在栈顶 ⇒ **最先**被处理；压 `A` 最先 ⇒ `A` 最后。
      *   结果栈顺序因此是 `F, P, wf, R, A` —— 与 `do_rebuild` 的 `nkids == 5`
@@ -417,7 +417,7 @@ static lz2_err rw_fix(lz2_arena *a, rw_state *st, lz2_term e, uint32_t offset,
     err = push_frame(st, FRAME_BUILD, e, offset, 5u);
     if (err != LZ_OK) return err;
     for (i = (uint32_t)LZ2_FIX_NFIELDS; i > 0u; i -= 1u) {
-        /* R305: a 0 field (the AUTO sentinel for R/wf) is a LITERAL child, not a term to enter. */
+        /*  a 0 field (the AUTO sentinel for R/wf) is a LITERAL child, not a term to enter. */
         err = push_frame(st, (k[i - 1u] == LZ2_TERM_NONE) ? FRAME_LIT : FRAME_ENTER,
                          k[i - 1u], offset, 0u);
         if (err != LZ_OK) return err;
@@ -438,7 +438,7 @@ static lz2_err rw_fix(lz2_arena *a, rw_state *st, lz2_term e, uint32_t offset,
  *                         由 `Pi` 分支加（这里**不加**）。
  *                         但**表元整体不能重建** —— 见下。
  *
- * ## ★ `ctors` 的表元：为什么必须"改了就说改不了"
+ * ##  `ctors` 的表元：为什么必须"改了就说改不了"
  *
  * `lz2_rewrite(ctor)` 会把整条链**重建成新的 `Pi` 节点**，而新节点**后于**
  * `Ind` ⇒ `lz2_ind` 的"表元严格先于本节点"（`table_pre_ok`）直接拒绝。
@@ -450,7 +450,7 @@ static lz2_err rw_fix(lz2_arena *a, rw_state *st, lz2_term e, uint32_t offset,
  *     · 表元**有**自由 Var 且被改写 ⇒ 返回 `LZ_E_INTERNAL`
  *       （显式失败，而不是拿一张坏表去撞 `BAD_REF`、也不是静默返回原表）
  *
- * ⚠ 诚实边界 **H-B7-1**：**含自由 Var 的 `ctor` 声明今天不可 lift**。
+ *  诚实边界 **H-B7-1**：**含自由 Var 的 `ctor` 声明今天不可 lift**。
  *   判据：`test_rewrite_ind_fix` 的 ③b 钉住这条边界是**显式失败**。
  *   真正的修法需要"先建表元、后建 `Ind`"的两段式 API（arena 不可变，
  *   `Pi` 的 `dom`/`bod` 是字段不是可写槽），属于阶段 E 的范围。 */
@@ -459,7 +459,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term t, lz2_rewrite_fn f,
                              void *ctx, lz2_term *out, uint32_t depth,
                              uint32_t base_off);
 
-/* RW-MENTIONS (Round 131): does `e` appear within the first `d` layers of `v`?
+/* RW-MENTIONS (): does `e` appear within the first `d` layers of `v`?
  *
  * Needed because a recursive constructor type looks like `Pi(Ind, Ind)` --
  * it *directly* contains the Ind itself, so re-entering `lz2_rewrite_d` on it
@@ -483,7 +483,7 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
                    mentions(a, (lz2_term)n->b, e, d - 1u);
         case LZ2_T_CONSTRUCT:
             return mentions(a, (lz2_term)n->a, e, d - 1u);
-        /* ★ **R424（W5 样板）**：本 switch 现在**枚举穷尽**，没有 `default:`。
+        /*  **R424（W5 样板）**：本 switch 现在**枚举穷尽**，没有 `default:`。
          *
          * 旧版用 `default: return 0;` 表达"这些 tag 不往下看"。那一句同时承担两件事：
          *   ① 语义：`Sort`/`Var`/`Const` 是叶子，`Ind`/`Case`/`Fix`/`LetIn` 本函数**有意不深入**；
@@ -505,7 +505,7 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
     return 0;
 }
 
-/* ★ **R367（审核 #47 的 D-2 下半）**：`rw_ind` 必须带 `offset`。
+/*  **R367（D-2 下半）**：`rw_ind` 必须带 `offset`。
  * `Ind` 的表元是**外部**类型（`params` 里 `Var j` 指向 `Ind` 外面第 j 个绑定，所以不 +1）；
  * 但若 `Ind` 自己在 binder 之下，那些 `Var` **不是自由的** —— 丢 offset 就让 lift/代入把它们往上挪。
  * 审核实测：`lift(Lam(S0, Ind(params=[Var0])), 1)` 的 param0 从 `Var 0` 变 `Var 1`，且 `err=0`。 */
@@ -529,7 +529,7 @@ static lz2_err rw_ind(lz2_arena *a, lz2_term e, lz2_rewrite_fn f, void *ctx,
         uint32_t j;
         err = lz2_table_len_ex(a, tin[s], &len[s]);
         if (err != LZ_OK) return err;
-        /* ★★ **R705（审核 #694 的 D4）**：**表宽不是结构深度**，不能用 `DEPTH_EXCEEDED` 拒。
+        /*  **R705（D4）**：**表宽不是结构深度**，不能用 `DEPTH_EXCEEDED` 拒。
          *
          * 旧写 `if (len[s] > LZ2_MAX_STRUCT_DEPTH) return LZ_E_DEPTH_EXCEEDED;`。`[实测]` 一个 **129 元**的
          * `Ind`（结构深度才 **2**）就返回 `DEPTH_EXCEEDED` —— **名字在撒谎**；而同一引擎的
@@ -547,7 +547,7 @@ static lz2_err rw_ind(lz2_arena *a, lz2_term e, lz2_rewrite_fn f, void *ctx,
             err = lz2_table_get(a, tin[s], j, &v);
             if (err != LZ_OK) return err;
             if (v == LZ2_TERM_NONE || v > a->nterms) return LZ_E_BAD_REF;
-            /* ★ **RW-CYCLE（2026-11, Round 82；对抗性审核 R78 的 D1 根因）**
+            /*  **RW-CYCLE（2026-11, ；对抗性审核 R78 的 D1 根因）**
              *
              * `[实测]` 修前：一个**自引用**的 `Ind` 会让本行**无限递归**
              *   ⇒ 栈溢出 `0xC00000FD`（`lz2_rewrite` 是内核唯一遍历引擎，
@@ -556,7 +556,7 @@ static lz2_err rw_ind(lz2_arena *a, lz2_term e, lz2_rewrite_fn f, void *ctx,
              * 局部可判：环在这种结构里必然是"**某个表元就是本节点**"
              * ⇒ 一句比较即可，**不需要**改签名、不需要 visited 集。
              *
-             * ⚠ 这是**拒绝**，不是**求值**：本引擎不支持含环的项。
+             *  这是**拒绝**，不是**求值**：本引擎不支持含环的项。
              *   要真正求值（把 `Nat` 的 `S` 展开）需要不动点语义，
              *   那是另一个层面的工作。当前正确的行为是**明确报错**，
              *   而不是崩或静默返回错的东西。 */
@@ -565,12 +565,12 @@ static lz2_err rw_ind(lz2_arena *a, lz2_term e, lz2_rewrite_fn f, void *ctx,
              * R82 wrote `return LZ_E_DEPTH_EXCEEDED;` here -- that fixed D1
              * (no stack overflow) but the **return** fires before anything
              * else, so `rw_ind` aborts on the FIRST direct self-reference.
-             * `[R131 instrumented]` `[SP]` never printed and `[RW]` printed
+             * `` `[SP]` never printed and `[RW]` printed
              * only `depth=0`, which localized the error to THIS line rather
              * than to `push_frame` or the depth bound.
              * It also explains why R127's `mentions` had no effect.
              *
-             * R131: keep the handle unchanged and continue with the other
+             *  keep the handle unchanged and continue with the other
              * elements. `nv == v` => `struct_eq` reports "unchanged" =>
              * `rw_ind` keeps the original handle, which H-B7-1 permits.
              *
@@ -579,7 +579,7 @@ static lz2_err rw_ind(lz2_arena *a, lz2_term e, lz2_rewrite_fn f, void *ctx,
              * loop through Pi and come back.
              *
              * Neither branch recurses => D1 cannot come back. */
-            /* ★★ **R704（审核 #694 的 D3）**：**这一支不遍历**，而返回值是 `LZ_OK`。
+            /*  **R704（D3）**：**这一支不遍历**，而返回值是 `LZ_OK`。
              *
              * 后果必须写在这里，因为读代码的人会以为"拒绝"意味着"报错"：
              *
@@ -601,16 +601,16 @@ static lz2_err rw_ind(lz2_arena *a, lz2_term e, lz2_rewrite_fn f, void *ctx,
                 mentions(a, v, e, 64u)) {
                 nv = v;
             } else {
-            /* ★ **RW-DEPTH（2026-11, Round 126）**：重入带 `depth + 1`。
+            /*  **RW-DEPTH（2026-11, ）**：重入带 `depth + 1`。
              *
              * 引擎（`push_frame`）本来就有帧栈上限，但**本处是真的 C 递归**：
              *   每次重入都新建一个 `rw_state` ⇒ 各自的栈上限**互不知情**
              *   ⇒ `Ind → Pi → Ind` 的间接环让它无限重入
              *     ⇒ C 栈耗尽 ⇒ `0xC00000FD`（而不是可诊断的错误）。
              *
-             * `[R125]` 引擎的帧栈上限在 L75-81，它对深树有效、对重入无效。 */
+             * `` 引擎的帧栈上限在 L75-81，它对深树有效、对重入无效。 */
             err = lz2_rewrite_d(a, v, f, ctx, &nv, depth + 1u,
-                                    offset);   /* R367（D-2）：传真实的外层 binder 深度 */
+                                    offset);   /* 传真实的外层 binder 深度 */
                 if (err != LZ_OK) return err;
             }
 
@@ -656,7 +656,7 @@ static lz2_err rw_ind(lz2_arena *a, lz2_term e, lz2_rewrite_fn f, void *ctx,
     return err;
 }
 
-/* ★ **RW-DEPTH 实体**：多一个 `depth`。旧入口 `lz2_rewrite` 等于 `depth = 0`。
+/*  **RW-DEPTH 实体**：多一个 `depth`。旧入口 `lz2_rewrite` 等于 `depth = 0`。
  *
  * 为什么是**加性**的：`lz2_rewrite` 在仓内有 **12 处**调用
  * （`rewrite.c` 4 / `subst.c` 4 / `test_term.c` 4）。
@@ -668,12 +668,12 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term t, lz2_rewrite_fn f,
 static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                              void *ctx, lz2_term *out, uint32_t depth,
                              uint32_t base_off) {
-    /* ★ **RW-DEPTH 上限**：重入深度超限 ⇒ **具名错误**（而不是栈溢出）。 */
-    /* ★★ **RW-DEPTH 上限（Round 126\uff1b**\u6570\u503c\u4fee\u6b63\u4e8e R140 \u5bf9\u6297\u6027\u5ba1\u6838 D1**\uff09**
+    /*  **RW-DEPTH 上限**：重入深度超限 ⇒ **具名错误**（而不是栈溢出）。 */
+    /*  **RW-DEPTH 上限（\uff1b**\u6570\u503c\u4fee\u6b63\u4e8e R140 \u5bf9\u6297\u6027\u5ba1\u6838 D1**\uff09**
      *
      * ## \u65e7\u503c 1024 \u662f**\u4e00\u4e2a\u5047\u7684\u5b89\u5168\u9600**
      *
-     * `[R139 \u5ba1\u6838\u5b9e\u6d4b]` \u6bcf\u4e00\u5c42\u91cd\u5165\u90fd\u5efa\u4e00\u4e2a\u65b0\u7684 `rw_state`\uff0c
+     * `` \u6bcf\u4e00\u5c42\u91cd\u5165\u90fd\u5efa\u4e00\u4e2a\u65b0\u7684 `rw_state`\uff0c
      * \u800c `sizeof(rw_state)` = **49164 B**\uff08\u542b 3072 \u4e2a frame \u4e0e\u7ed3\u679c\u6808\uff09\u3002
      *
      * ```text
@@ -683,7 +683,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
      *   \u21d2 `0xC00000FD`\uff08STATUS_STACK_OVERFLOW\uff09
      * ```
      *
-     * `[R139 \u5b9e\u6d4b]` \u6df1\u5ea6 5/6/8 \u7684 ctor \u7c7b\u578b\u3001\u4ee5\u53ca**\u4e92\u9012\u5f52**\uff08\u4e24\u4e2a `Ind`
+     * `` \u6df1\u5ea6 5/6/8 \u7684 ctor \u7c7b\u578b\u3001\u4ee5\u53ca**\u4e92\u9012\u5f52**\uff08\u4e24\u4e2a `Ind`
      * \u5404\u81ea\u53ea\u63d0\u5bf9\u65b9\uff09\u5168\u90e8\u5d29\u5728 0xC00000FD\u3002
      *
      * ## \u21d2 \u73b0\u5728\u628a\u95f8\u4e0e**\u6808\u9884\u7b97\u540c\u6e90**
@@ -691,7 +691,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
      * ```text
      * \u4e0a\u9650 8 \u5c42 \u21d2 8 \u00d7 49 KB \u2248 **392 KB** \u226a 2 MiB  \u21d2 \u6808\u5b89\u5168
      * \u800c\u771f\u5b9e\u7528\u4f8b\u7684\u91cd\u5165\u6df1\u5ea6\u662f **1**\uff08`Nat` \u7684 `Pi(Nat,Nat)`\uff09
-     *   \u2014\u2014 `[R139]` \u5728 `test_rewrite_ind_fix`\uff0845/45 \u7eff\uff09\u4e0a\u63d2\u6869\u5b9e\u6d4b `depth = 1`
+     *   \u2014\u2014 `` \u5728 `test_rewrite_ind_fix`\uff0845/45 \u7eff\uff09\u4e0a\u63d2\u6869\u5b9e\u6d4b `depth = 1`
      * \u21d2 8 \u5bf9\u771f\u5b9e\u7528\u4f8b\u7ef0\u7ef0\u6709\u4f59\u3002
      * ```
      *
@@ -710,7 +710,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
      * 这正是我们想要的方向（"暂不支持"是**显式失败**，而不是"遍历时静默跳过
      * 它们的子项"）。
      *
-     * ## ★ 为什么 `Var` / `Sort` / `Const` **必须**在白名单里（CIC-A4 实测）
+     * ##  为什么 `Var` / `Sort` / `Const` **必须**在白名单里（CIC-A4 实测）
      *
      * 修前这里**没有** `LZ2_T_VAR`！于是 `lz2_subst_var(a, Var(1), 1, …)`
      * ——**一个叶子体**——直接返回 `LZ_E_BAD_REF`。
@@ -747,7 +747,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
      * ⇒ **不是**静默原样返回（那会是 `err=0, out==e`）—— 顶层是**显式拒绝**。
      *   所以第一层的答案是"安全，不骗人"。
      *
-     * ⚠ **但静默错位确实存在，只是晚了一层**：
+     *  **但静默错位确实存在，只是晚了一层**：
      *   `subst.c` 的 `sub_cb` 对命中的实参调 `lz2_lift`，而
      *   `if (lz2_rewrite(...) == LZ_OK)` **才**设 `has_result`。
      *   ⇒ `lift` 失败 ⇒ `has_result` 保持 0 ⇒ 替换**悄悄地不发生**
@@ -768,7 +768,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
      * "不替换"（**静默**：`r.has_result` 保持 0，别名 `Var 0` 原样留下）。
      * ⇒ 这正是"一个排除项，在所有**别的**构造子合法时看起来没事"的形状。
      *
-     * ⚠ `Construct` 的 `a`（归纳类型引用）与 `b`（下标）**不是**子项：
+     *  `Construct` 的 `a`（归纳类型引用）与 `b`（下标）**不是**子项：
      *   · `a` 是"这个值属于哪个归纳类型"——换元不需要动它
      *   · `b` 是下标（一个数）—— 更不能动
      *   ⇒ 重建时 `a` / `b` **原样贴回**（从 `n` 里取，不从结果栈里取）。 */
@@ -790,14 +790,14 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
         return LZ_E_BAD_REF;
     }
 
-    /* ★★ **R745（审核 R743 的 #2）**：旧写 `memset(&st, 0, sizeof st)` 每次调用清
+    /*  **R745（审核 R743 的 #2）**：旧写 `memset(&st, 0, sizeof st)` 每次调用清
      * **整个状态结构**（`stk[384]` + `res[513]`，实测 6,696 字节），而这两个数组都是
      * **严格栈**：`stk` 只读 `[0, sp)`，`res` 只读 `[0, rp)`，两者都由随后的 push 写入。
      * ⇒ 清整个数组不承载任何语义，纯粹是每次 `lz2_rewrite` 的白费。
      * 现在只清**标量**（3 个计数器 + 3 个回调字段），数组按"写先于读"保持不变。
      *
      * `[实测，审核]` 1 节点项 2.3–5.8×、3 节点 1.9–2.2×、`lift` 1.6–1.9×。
-     * ⚠ `res[]` 下面仍整体填 `LZ2_TERM_NONE` —— 那一项**保留**，因为它是"未写槽"的显式初值，
+     *  `res[]` 下面仍整体填 `LZ2_TERM_NONE` —— 那一项**保留**，因为它是"未写槽"的显式初值，
      *   与栈语义无关；本轮只删那段无用的数组清零。 */
     st.sp = 0u;
     st.rp = 0u;
@@ -811,7 +811,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
     if (err != LZ_OK) return err;
 
     while (st.sp > 0u) {
-    st.f = f;          /* D6 (R171) */
+    st.f = f;          /* D6 */
     st.ctx = ctx;
     st.depth = depth;
         frame fr = st.stk[st.sp - 1u];
@@ -890,10 +890,10 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                  *   ② 结果 `lz2_fill` 成一张新表
                  *   ③ `lz2_construct(ind, idx, 新表)` —— `ind` / `idx` **原样**
                  *
-                 * ⚠ **`ind` 不是子项**（"属于哪个归纳类型"的引用），
+                 *  **`ind` 不是子项**（"属于哪个归纳类型"的引用），
                  *   `idx` 更不是（一个数）⇒ 两者都从原节点取。
                  *
-                 * ⚠ **诚实边界（栈深）**：对每个实参递归一次，而 `rw_state`
+                 *  **诚实边界（栈深）**：对每个实参递归一次，而 `rw_state`
                  *   每层约 50 KB。嵌套 `Construct` 的层数受
                  *   `LZ2_MAX_STRUCT_DEPTH`（1024）限制，而 1024 × 50 KB
                  *   **远超默认栈** ⇒ 深层嵌套会栈溢出，**不是**返回
@@ -916,7 +916,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                     if (err != LZ_OK) return err;
                     err = lz2_table_len_ex(a, args_in, &na);
                     if (err != LZ_OK) return err;
-                    /* R705（审核 #694 的 D4）：同上 —— `Construct` 的**实参个数**不是结构深度。
+                    /* 同上 —— `Construct` 的**实参个数**不是结构深度。
                      * 旧写对 `na > LZ2_MAX_STRUCT_DEPTH` 返 `DEPTH_EXCEEDED`，实测一个 129 实参的
                      * `Construct`（深度 2）就被拒。宽度由表区容量与 `len_ex` 有界。 */
                     err = lz2_table_new(a, &args_out);
@@ -929,14 +929,14 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                         if (v == LZ2_TERM_NONE || v > a->nterms) {
                             return LZ_E_BAD_REF;
                         }
-                        /* R200 (audit #12 2.2): `lz2_rewrite` re-enters at depth 0
+                        /*  `lz2_rewrite` re-enters at depth 0
                          * and allocates a fresh ~49 KB `rw_state` per level, so a
                          * nested `Construct` 42 levels deep died with 0xC00000FD
                          * (STATUS_STACK_OVERFLOW) instead of a named error.
                          * The depth gate could not see this recursion at all. */
                         err = lz2_rewrite_d(a, v, f, ctx, &nv, depth + 1u,
                                             fr.offset);
-                        /* R366（审核 #47 的 D-2）：实参位于**当前** binder 深度，不是 `base_off`
+                        /* 实参位于**当前** binder 深度，不是 `base_off`
                          * （后者是 `do_rebuild` 入口的偏移，顶层恒 0）。旧写法让 binder 之下的
                          * Construct 实参被当成"无外层绑定" ⇒ lift/替换会移动**被绑定**的 Var
                          * ⇒ 静默的 de Bruijn 错位（审核实测 `err=0`，结果错）。 */
@@ -1003,7 +1003,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                  *       ⇒ 体的 offset 正好是 **2**。若这里多 +1 或少算一层，
                  *       体的 offset 变成 1 ⇒ `Var 1` 被提 ⇒ 结构变 ⇒ 红。
                  *
-                 * ### ⚠ `ctors` 表元**不能重建**（H-B7-1）
+                 * ###  `ctors` 表元**不能重建**（H-B7-1）
                  *
                  * `lz2_rewrite(ctor)` 会把整条链重建成新的 `Pi` 节点，而
                  * `lz2_ind` 要求"表元**严格先于**本节点"（`term.c` 的
@@ -1013,11 +1013,11 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                  * （**不是**句柄相等 —— 见 `rw_ind` 里的长注释：叶子也会被重建），
                  * 没改 ⇒ 填原句柄；真改了 ⇒ `LZ_E_INTERNAL`（显式失败）。
                  *
-                 * ⚠ **`Ind` 本身不分配**：三个字段全是表头 ⇒ "没改动"时
+                 *  **`Ind` 本身不分配**：三个字段全是表头 ⇒ "没改动"时
                  *   **原句柄直接就是结果** ⇒ 这正是**逐字节相同**的充分条件
                  *   （判据：测试 ⑥ 的 `out == ind`）。
                  *
-                 * ⚠ `Ind` 是**成员类型**而不是 binder：`params` 里 `Var j` 指
+                 *  `Ind` 是**成员类型**而不是 binder：`params` 里 `Var j` 指
                  *   的是 `Ind` **外面**的第 j 个绑定 ⇒ 没有"+1"属于 `Ind` 本身。 */
                 case LZ2_T_IND: {
                     lz2_term built = LZ2_TERM_NONE;
@@ -1046,7 +1046,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                  *     `Pi` 预支掉），链内会**再加两次** ⇒ 自由 Var 被提 **4** 层
                  *     ⇒ 静默错位。这正是任务书担心的错法，而答案是**别加**。
                  *
-                 *   ⚠ 与 `Lam` 的对照（**容易混**）：`Lam(bod)` 的 `bod` 不是
+                 *    与 `Lam` 的对照（**容易混**）：`Lam(bod)` 的 `bod` 不是
                  *     "完整的项"，它就是**被 binder 绑住的体** ⇒ 那里必须 +1。
                  *     同一个表示，`binding_bod` 与"字段"不能套同一套规则。
                  *
@@ -1058,7 +1058,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                  * ⇒ 走 `nkids == 5`（与 `Case` 的 `4` 同一种"专用 kid 数"标记，
                  *   而不是把 `Fix` 塞进 `nkids == 2`/`3` 的体内判 tag）。
                  *
-                 * ⚠ **不做"未改动 ⇒ 返回原句柄"的优化**：
+                 *  **不做"未改动 ⇒ 返回原句柄"的优化**：
                  *   要判"没改"就得记住每个字段的原句柄（一个额外的数组），
                  *   而由此省下的只是一次哈希表的分配。**逐字节相同**由测试
                  *   ⑥ 断言的是**结构**，不是句柄 —— 返回新句柄是允许的
@@ -1155,7 +1155,7 @@ lz2_err lz2_rewrite(lz2_arena *a, lz2_term t, lz2_rewrite_fn f, void *ctx,
     return lz2_rewrite_d(a, t, f, ctx, out, 0u, 0u);
 }
 
-/* ⚠️ **R478（审核 #477 实测）：上面 H-B7-1 的那句话已**过期**。
+/*  **上面 H-B7-1 的那句话已**过期**。
  *
  * 它说"`Ind` 的 ctor 声明含自由 Var 且被改写 ⇒ 返 `LZ_E_INTERNAL`"。**实测相反**：
  *     `Ind(ctors=[Pi(S0,Var1)])` 经 `lift(…,1)` 成功得 `Ind(ctors=[Pi(S0,Var2)])`，`err=OK`；

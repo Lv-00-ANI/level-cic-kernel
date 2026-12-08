@@ -8,7 +8,7 @@
  *   ① 一个 `Ind` 的 `ctors` 表元**应当**长什么样？（B1-R2：形状**规定**）
  *   ② 给定构造子签名与实参，它的**索引**是什么？（索引**实例化**，不是推理）
  *
- * ## ★ 为什么这不是"推理"
+ * ##  为什么这不是"推理"
  *
  * 索引**不是**从实参反推出来的（那要解方程 ⇒ 高阶 unification ⇒ 会引入猜测）。
  * 它由构造子的**声明**唯一决定：
@@ -21,7 +21,7 @@
  * ⇒ 内核只做一次**确定性代入**（`lz2_subst_var`），没有任何搜索。
  *   `CIC-B1-INDEXED-DESIGN.md` §1.2 的 S1-S3 就是这三步。
  *
- * ## ⚠ 形状判定的位置（P-59：在**构造时**判，不是"使用时再判"）
+ * ##  形状判定的位置（P-59：在**构造时**判，不是"使用时再判"）
  *
  * 若形状校验推迟到 `infer`，一个形状坏掉的 `Ind` 就已经进了 arena ⇒
  * 后面**每个**消费者都要自己再判一遍（P-47.1，且必然有人漏判）。
@@ -53,7 +53,7 @@
  *     其中 `I` 是应用串的**头部**（归纳族本身；本层**不**要求它是本 `Ind` 节点 ——
  *     `Construct.ind` 允许是 `Const`，返回类型同理由对象层解析）
  *
- * ⚠ **本层允许 ≠ 全链允许（R214 修，审核 #14 D3 的裁决）**
+ *  **本层允许 ≠ 全链允许**
  *
  *   上面的"允许 `Const` 头"是**签名分析器**（本模块）的契约：它只检查形状
  *   （`Pi` 链、位置个数、`R` 是应用串），**不解析** `Const → Ind`。
@@ -100,7 +100,7 @@
  *   也不静默截断。⇒ 它在"能力"上是开放的（改一个数就变宽），
  *   在"今天能跑什么"上是闭的。
  *
- * ⚠ 诚实边界 **H-B2-1**：`n_binds > LZ2_SIG_STACK_ARGS` 的构造子今天
+ *  诚实边界 **H-B2-1**：`n_binds > LZ2_SIG_STACK_ARGS` 的构造子今天
  *   **不可实例化**（返回 `LZ_E_ARENA_FULL`）。原因是内核**没有栈分配原语**，
  *   而 `lz2_subst_var` 收的是连续数组而不是表。今天是不可达的
  *   （没有任何测试或设计目标有 64 个绑定的构造子）。 */
@@ -120,7 +120,7 @@
  *                    索引个数 ≠ `indices` 长度
  *   `LZ_E_INTERNAL` ⇒ NULL 出参
  *
- * ⚠ 这是 `lz2_construct_indices` 的**前置条件**，但它也是公开的：
+ *  这是 `lz2_construct_indices` 的**前置条件**，但它也是公开的：
  *   构造 `Ind` 的那一刻就该调它（P-59），而不是等到第一次 `Construct`。 */
 lz2_err lz2_check_inductive_sig(const lz2_arena *a, lz2_term ind);
 
@@ -162,7 +162,7 @@ lz2_err lz2_ind_indexed(lz2_arena *a, lz2_table params, lz2_table indices,
  *   · `idx < ctors` 的长度
  *   · `nargs` **恰好**等于该构造子签名的绑定数（B1-U0）
  *
- * ## ★ AUTO 档（`indices` 为空）也是合法调用（CIC-B3 修）
+ * ##  AUTO 档（`indices` 为空）也是合法调用（CIC-B3 修）
  *
  *   `*out_indices` = **空表**，返回 `LZ_OK`。
  *
@@ -188,7 +188,7 @@ lz2_err lz2_ind_indexed(lz2_arena *a, lz2_table params, lz2_table indices,
  *       ⇒ **取后 n 个**写进 `*out_indices`（前 m 个是参数，顺带校验）
  *       `n == 0` ⇒ **空表**，**不**要求体是应用串（形态 A 的 AUTO 归档也走通）
  *
- * ## ★ de Bruijn 的代入顺序（本仓历史 bug 最密集处）
+ * ##  de Bruijn 的代入顺序（本仓历史 bug 最密集处）
  *
  * 签名是 `Pi x1. Pi x2. … Pi xk. R`（x1 **最外层**）。在 `R` 里：
  *
@@ -200,7 +200,7 @@ lz2_err lz2_ind_indexed(lz2_arena *a, lz2_table params, lz2_table indices,
  *     sub[j] = args[k-1-j]     ⇒    Var(k-1) = x1 ⇒ sub[k-1] = args[0] ✓
  *                                   Var(0)   = xk ⇒ sub[0]   = args[k-1] ✓
  *
- * ⚠ **这与 β 归约的方向是反的**：
+ *  **这与 β 归约的方向是反的**：
  *     β：`(λx1.λx2.b) a1 a2` 的实参在应用串里是 `[a1, a2]`（正序，与绑定同序），
  *        whnf 剥两层 λ 之后传给 `lz2_subst_var` 的是 `[a2, a1]`（rev）。
  *     这里：调用者给的 `args` 是**正序**（`args[0]` ↔ `x1`，与绑定**同序**），
@@ -226,13 +226,13 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
 
 #endif /* LZ2_SIG_H */
 
-/* ★ R444：**受检的归纳声明** —— 良构 + 正性，返回具名错码。
+/*  **受检的归纳声明** —— 良构 + 正性，返回具名错码。
  * `self` = 本归纳的**约定自由变量 id**（ctor 表里 `Var(self)` 即 `T`）；
  * `*out` 得到**回填后**的 Ind（ctor 里的 `Var(self)` 已换成 Ind 句柄）。
  * 传 `LZ2_POS_SELF_ANON` 表示无约定（将被拒绝）。
  * 任何**产品**归纳定义都必须走这里；`lz2_ind` 是低层构造器（不查）。
  *
- * ⚠️ **R452 实测的局限（必读）**：本入口当前**只能接受非递归归纳**。原因不在本函数，而在
+ *  **R452 实测的局限（必读）**：本入口当前**只能接受非递归归纳**。原因不在本函数，而在
  *   **表示层**：`term.c` 的 `table_pre_ok` 禁止表元引用表头（`v >= self ⇒ BAD_REF`），所以 `Ind`
  *   **无法在自己的构造子表里引用自己**；测试里的 `Var(SELF)` 是**约定**，不是表示层的事实。
  *   详见 `posjudge.c` 的"POS-STRICT"与"再进一步"两节（POS-STRICT 与「再进一步」两节）：那里已将"本内核拒绝自然数"
@@ -240,6 +240,6 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
  *   ⇒ 在表示层改好之前，本入口对递归归纳是**空转**的——它能拒绝坏形态，但**没有合法的递归形态可供它放行**。 */
 lz2_err lz2_declare_inductive(lz2_arena *a, lz2_term ind, uint32_t self, lz2_term *out);
 
-/* ★ R467：`Const(cid)` 自引用形式的受检声明（窄版：正性只接受 `Sort`/`Const(cid)`/本归纳句柄）。
+/*  `Const(cid)` 自引用形式的受检声明（窄版：正性只接受 `Sort`/`Const(cid)`/本归纳句柄）。
  * 对象层的 `cid ↔ ind` 登记由 `lz2_obj_bind_const` 另行完成。 */
 lz2_err lz2_declare_inductive_c(const lz2_arena *a, lz2_term ind, uint32_t cid, lz2_term *out);

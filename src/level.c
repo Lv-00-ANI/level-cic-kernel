@@ -4,7 +4,7 @@
  * 我们的层级是自然数，所以 normalize / equiv / geq 都退化成整数运算。
  */
 #include "level.h"
-/* ★ ARCH-M1-01：`lz2_level_of_pi_of_var_layer` 用的是 Θ 的**两个公开访问器**
+/*  ARCH-M1-01：`lz2_level_of_pi_of_var_layer` 用的是 Θ 的**两个公开访问器**
  *   （`lz2_theta_depth` / `lz2_theta_lookup_ex`）与 `lz2_is_var` / `lz2_try_bvar_idx`。
  *
  * 修前这里是 `#include "infer.h"`，而 `infer.h` 又 include `level.h`
@@ -30,12 +30,12 @@ lz2_lvl lz2_dom_lvl(lz2_lvl level_of_domain) {
      * 实测对照（旧实现 R2-01）：dom_sort 被取成"域的类型"而不是"域的层级"
      * ⇒ infer(Π(Prop,Prop)) 给出 Sort 2（应为 Sort 0），9/9 全错。
      *
-     * ★★ **DOM-LVL-PROP（2026-11-14，`check_red_ability` 抓出来的真缺陷）**
+     *  **DOM-LVL-PROP（2026-11-14，`check_red_ability` 抓出来的真缺陷）**
      *
      *   修前这一行把 `Type0` 写成了 `Prop`（即 `? LZ2_LVL_PROP : ...`），
      *   而上方的规格（L19）写的是 `dom_lvl(Prop) = const 1`。
      *
-     *   ⚠ **注释里不许再出现那行代码的逐字副本**：`red_check` 的
+     *    **注释里不许再出现那行代码的逐字副本**：`red_check` 的
      *     `dom_lvl_prop` 打坏点锚点就是那一行，注释里的副本会让
      *     `check_red_ability` 数到 **2 次命中**（锚点歧义）⇒ 打坏点被误判失效。
      *     `[实测]` 2026-11-14 就发生了这一次。
@@ -62,14 +62,14 @@ lz2_lvl lz2_dom_lvl(lz2_lvl level_of_domain) {
      *       **正好在坏状态下命中 0 次** ⇒ 它自己报"打不坏" ⇒ 而没人看。
      *     · `check_red_ability` 的锚点检查**抓到了它**（命中 0 次）。
      *
-     * ★★ **2026-11-14 14:24：这个修复被**并发进程**回退过一次**
+     *  **2026-11-14 14:24：这个修复被**并发进程**回退过一次**
      *
      *   `[实测]` 我 13:38 修好（`LZ2_LVL_TYPE0`），14:23 它又变回 `LZ2_LVL_PROP`。
      *   同批被改的还有 `argcheck.c` / `conv.c`（mtime 全是 14:23:5x），
      *   而 `build/_revert_backup/` 与 `build/_ir2_revert_backup/` 里躺着
      *   **v1 内核**的 `convert.c` / `kernel.c` ⇒ 判明是别的进程在做"回退到 v1"。
      *   ⇒ 本次重新修回，并**立即**跑 `test_conformance` 验证（69/0）。
-     *   ⚠ 教训：**多进程同时改 `src/kernel2` 时，任何单点修复都可能被覆盖**。
+     *    教训：**多进程同时改 `src/kernel2` 时，任何单点修复都可能被覆盖**。
      *     这正是 `tools/src_mutex.py` 存在的理由。
      */
     return (level_of_domain == LZ2_LVL_PROP) ? LZ2_LVL_TYPE0 : level_of_domain;
@@ -113,7 +113,7 @@ lz2_lvl lz2_level_of_pi(lz2_lvl dom_sort, lz2_lvl cod_ty_lvl) {
         return 0u;
     }
     {
-        /* R413（审核 #403 的 D1）：两边都是**类型层级** ⇒ `max(dom_param, cod_param)`。 */
+        /* 两边都是**类型层级** ⇒ `max(dom_param, cod_param)`。 */
         lz2_lvl w = cod_ty_lvl;
         lz2_lvl d = lz2_dom_lvl(dom_sort);
         return (d > w) ? d : w;
@@ -170,7 +170,7 @@ lz2_err lz2_level_of_pi_of_types(const lz2_arena *a,
 }
 
 /* ======================================================================
- * ★ CIC-C2 工包 2：类型项本身是 `Var` 时，**层级**怎么定
+ *  CIC-C2 工包 2：类型项本身是 `Var` 时，**层级**怎么定
  * ======================================================================
  *
  * ## 缺口（`[实测，work/cic_c2/probe_step4.c]`）
@@ -205,7 +205,7 @@ lz2_err lz2_level_of_pi_of_types(const lz2_arena *a,
  *     且**不丢分支**（取 max —— 与 Π-2 的 `max(dom_lvl, w)` 同一偏序，
  *     多取不会更窄）。
  *
- *   ⚠ 这与朴素递归**不同**：朴素递归在退化 Θ 上会**无限上升**
+ *    这与朴素递归**不同**：朴素递归在退化 Θ 上会**无限上升**
  *     （`[实测，work/cic_c2/probe_kn.c]` 的形态 A 夹具：
  *      Θ[1] = Var 2、Θ[2] = Var 3、Θ[3] = Var 4 …）。
  *     朴素版要跑到 `LZ2_MAX_STRUCT_DEPTH` 才停（那是个**假** STUCK）；
@@ -271,7 +271,7 @@ lz2_err lz2_level_of_pi_of_var_layer(lz2_arena *a, const lz2_theta *th,
                     /* `is_var` 说是 Var 却取不出下标 ⇒ 内核不变量坏（X-19） */
                     return LZ_E_INTERNAL;
                 }
-                /* ★ **修：`j >= cur` 是过强的守卫**（2026-11-09）
+                /*  **修：`j >= cur` 是过强的守卫**（2026-11-09）
                  *
                  * 修前：`if (j >= cur || j >= sp) return LZ_E_STUCK;`
                  *
@@ -303,12 +303,12 @@ lz2_err lz2_level_of_pi_of_var_layer(lz2_arena *a, const lz2_theta *th,
                  *   · `seen[j]`  ⇒ **重复访问** ⇒ 真的**环**（这个才是环检测）
                  *   ⇒ 两者都保留；`j >= cur` 删掉。
                  *
-                 * ⚠ 方向：删掉 `j >= cur` 是**放宽**（更多输入能算出层级）。
+                 *  方向：删掉 `j >= cur` 是**放宽**（更多输入能算出层级）。
                  *   而"算出层级"会让 `inf_ind_step` 从 INC 变成 YES
                  *   ⇒ **必须验证不产生假 YES**（判据见测试）。 */
                 if (j >= sp) return LZ_E_STUCK;    /* 指向不存在的层 */
 
-                /* ⚠ **两个保护，语义不同，都不可省**（AUDIT-C1 的 #3 复测）
+                /*  **两个保护，语义不同，都不可省**（AUDIT-C1 的 #3 复测）
                  *
                  * ## ① 语义：环（重复访问）⇒ `LZ_E_BAD_DEBRUIJN`
                  *

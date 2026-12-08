@@ -1,12 +1,11 @@
 /* test_obj_info_generation.c - an info term belongs to ONE arena generation
  *
- * ## 为什么需要（R240，审核 #16 的 F6）
- *
+ * ## 为什么需要*
  * `set_info_term` 存的是**裸句柄**。一次 `lz2_arena_init` 会让世代前进，于是那个句柄
  * 悄悄指向**另一个项**。审核实测：`set_name` 的判决随之翻转 —— gen1 里被拒的名字
  * 在 gen2 变成空闲、gen1 里存的名字在 gen2 变成"已占用"，而**唯一性静默失效**。
  *
- * `declare` 早就在记 `(arena_id, gen)`（R197，为 type 用）。本条把同一纪律扩展到
+ * `declare` 早就在记 `(arena_id, gen)`。本条把同一纪律扩展到
  * info 项。
  *
  * ## 语义（本文件钉住它）
@@ -114,8 +113,8 @@ int main(void)
 
     /* 5: a fresh object in gen2 can be named, and the DEAD name does not block it.
      *
-     * ⚠ gen1 的句柄（`ty`、`n1`）在 gen2 里**已死** —— `declare` 会正确拒绝它们
-     * （R197 的规则）。所以下面重建。 */
+     *  gen1 的句柄（`ty`、`n1`）在 gen2 里**已死** —— `declare` 会正确拒绝它们
+     * 。所以下面重建。 */
     ty = srt(1u);
     n1 = srt(2u);
     ck(lz2_obj_declare(&g_a, p, 2u, ty, LZ2_TERM_NONE, 0, 0u,

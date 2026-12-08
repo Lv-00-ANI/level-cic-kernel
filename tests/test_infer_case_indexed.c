@@ -96,7 +96,7 @@ static lz2_verdict res_fn(void *ctx, uint32_t const_id, lz2_term *out)
 }
 
 /* ============================================================================
- * ★★★ **`Case` 分支的精确约定**（2026-11 读 `inf_case_target` /
+ *  **`Case` 分支的精确约定**（2026-11 读 `inf_case_target` /
  *      `inf_case_branch_type` 之后写下的 —— 我在这里猜错过 6 次，所以留下规格）
  * ============================================================================
  *
@@ -124,7 +124,7 @@ static lz2_verdict res_fn(void *ctx, uint32_t const_id, lz2_term *out)
  *     ⑤ `Θ` 从前一个夹具**残留** ⇒ 索引/变量编号全歪
  *     ⑥ 零参数归纳用 1 个 binder 的分支（本轮）⇒ `want` 是非 Pi，不等
  *
- * ## ★ 逐行读 `inf_case_target` 之后的**精确**结论（Round 49）
+ * ##  逐行读 `inf_case_target` 之后的**精确**结论（）
  *
  * ```text
  * T_k 的构造（L2210-2295，逐行）：
@@ -160,7 +160,7 @@ static void ck(int cond, const char *what)
 }
 
 
-/* ★ 解析器返回 err（D2 的对照） */
+/*  解析器返回 err（D2 的对照） */
 static lz2_verdict res_fn_err(void *ctx, uint32_t const_id, lz2_term *out)
 {
     (void)ctx; (void)const_id; (void)out;
@@ -218,7 +218,7 @@ int main(void)
      *   \u2605 \u5728 `w` \u7684 binder \u57df\u4f4d\u7f6e\uff0c`n` \u662f `Var0`\u3002 */
     {
         lz2_term w_ty = ap(ap(vc, srt(3u)), vvar(0u));
-        lz2_term inner = lam(w_ty, srt(1u))   /* R612：去一层 Π（正确深度，audit #593 D-1） */;
+        lz2_term inner = lam(w_ty, srt(1u))   /* 去一层 Π（正确深度，audit #593 D-1） */;
         motive = lam(nat, inner);
     }
 
@@ -256,7 +256,7 @@ int main(void)
     }
 
     /* \u65e0\u89e3\u6790\u5668 \u21d2 \u56de\u9000\u5230\u539f\u884c\u4e3a\uff08INC/LOOKUP\uff09\u2014\u2014 \u8fd9\u662f\u96f6\u884c\u4e3a\u53d8\u5316\u7684\u8bc1\u636e */
-    /* ★ **RESOLVER-ERR**（agent-11 的 D2）：解析器返回 `err` **不得**上传。
+    /*  **RESOLVER-ERR**（agent-11 的 D2）：解析器返回 `err` **不得**上传。
      *
      * 契约：`NO` / err ⇒ 当作没解析出来 ⇒ 回退到原行为。
      * `[实测]` 修前 `lz2_v_err` 的 kind **就是 INC** ⇒ 先命中 `is_inc` 分支

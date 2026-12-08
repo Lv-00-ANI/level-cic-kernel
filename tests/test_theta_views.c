@@ -1,6 +1,6 @@
 /* test_theta_views.c - the Theta VIEW contract, end to end
  *
- * Promoted from an adversarial audit (R212) into the standing suite, because the
+ * Promoted from an adversarial audit into the standing suite, because the
  * rest of the suite cannot catch this class: `test_infer_case_indexed.c` only
  * exercises `n_indices == 1`, where both substitution orders are the same term.
 
@@ -875,7 +875,7 @@ static void case_section(void) {
         theta_set(base, 1u);
         scrut = vvar(0u);
         w_ty = ap(ap(vc, srt(3u)), vvar(0u));
-        inner = lamm(w_ty, srt(1u))   /* R612：去一层 Π（正确深度，audit #593 D-1） */;
+        inner = lamm(w_ty, srt(1u))   /* 去一层 Π（正确深度，audit #593 D-1） */;
         motive = lamm(nat, inner);
         bs[0] = lamm(ty0, lamm(nat, srt(0u)));
         cs = 0;
@@ -900,7 +900,7 @@ static void case_section(void) {
             theta_set(base, 1u);
             scrut = vvar(0u);
             w_ty = ap(ap(ap(vc, srt(3u)), vvar(1u)), vvar(0u));
-            inner = lamm(w_ty, srt(1u))   /* R612：去一层 Π（正确深度，audit #593 D-1） */;
+            inner = lamm(w_ty, srt(1u))   /* 去一层 Π（正确深度，audit #593 D-1） */;
             motive = lamm(nat, lamm(nat, inner));
             bs[0] = lamm(ty0, lamm(nat, lamm(nat, srt(0u))));
             cs = 0;

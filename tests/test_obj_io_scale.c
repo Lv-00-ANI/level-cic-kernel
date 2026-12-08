@@ -5,7 +5,7 @@
  *     200000 -> 12 800 028 bytes      = 28 + 64 * 200000
  *     1000000 -> 64 000 028 bytes     = 28 + 64 * 1000000
  *
- * i.e. a 28-byte header (v3 since R352: 7 u32, one is retired_mask) plus exactly 64 bytes per
+ * i.e. a 28-byte header (v3 since  7 u32, one is retired_mask) plus exactly 64 bytes per
  * decode (0.270 us) are LINEAR. A format change that doubled the stream, or an encoder that
  * started writing the index tables, would not fail any behavioural test -- only a size assertion
  * would notice. That is what this test is for.
@@ -112,7 +112,7 @@ int main(void)
     printf("  measured: %zu bytes for %u declarations (%.2f B/object)\n", g_len,
            (unsigned)IO_N, (double)g_len / (double)IO_N);
     /* the FORMAT (v3): 28-byte header + 64 bytes per declaration (measured at 200k and 1M).
-     * R352 (audit #45's D3): the header grew 24 -> 28 for `retired_mask`, which is TABLE state --
+     *  the header grew 24 -> 28 for `retired_mask`, which is TABLE state --
      * without it a loaded pool could reuse a retired number, a silent semantic strengthening. */
     ck(g_len == 28u + 64u * (size_t)IO_N,
        "**the stream is exactly 28 + 64*n bytes** (v3: 24-byte header + retired_mask)");

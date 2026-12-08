@@ -124,7 +124,7 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
     const struct lz2_tnode *n;
     lz2_err e;
 
-    /* R204 (audit #13 N2/N3): a NULL arena/namestack used to CRASH (0xC0000005),
+    /*  a NULL arena/namestack used to CRASH (0xC0000005),
      * and the recursion had no depth gate (300000-deep App => 0xC00000FD). Sibling
      * modules answer INTERNAL for NULL and DEPTH_EXCEEDED for deep terms. */
     if (na == NULL || a == NULL || ns == NULL || out == NULL) return LZ_E_INTERNAL;
@@ -179,7 +179,7 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
              *   Var0 在 sp=0 ⇒ 外部第 0 个
              *   Lam 内 Var1 在 sp=1 ⇒ 外部第 0 个  ⇒ 同一个 ✓
              * ⇒ identity 与"在项里的位置"无关，是稳定的。 */
-            /* ★ **R513（审核 #503 的 D-3）**：占位符区的**编码边界具名拒绝**。
+            /*  **R513（D-3）**：占位符区的**编码边界具名拒绝**。
              * 旧写直接算：`n->a < ns->sp` ⇒ **无符号下溢**落进占位符区；
              * `n->a - ns->sp ≥ 0x10000000` ⇒ 与占位符区重叠 ⇒ 解码成**另一个变量**。
              * 审核实测：`Var(0xFFFFFFFF)` ⇒ `Const(0xEFFFFFFF)`（静默换义、无错码）。 */
@@ -198,7 +198,7 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
             ne_term r = 0;
             e = ne_alloc(na, NE_CONST, &r);
             if (e != LZ_OK) return e;
-            /* ★ R513：真常量的 id 不得落进占位符区，否则解码会把它当成**自由变量**。
+            /*  真常量的 id 不得落进占位符区，否则解码会把它当成**自由变量**。
              * 对象层 id 上限 0xFFFFF ⇒ 真实调用不会进来；但静默换义必须不可能。 */
             if (n->a >= 0xF0000000u) return LZ_E_BAD_REF;
             ne_get(na, r)->a = n->a;
@@ -210,7 +210,7 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
             ne_term dom = 0, bod = 0, r = 0;
             /* 生成唯一名字：x_<sp>
              *
-             * ## ⚠ **④ NE-COV-01（本轮修复的栈溢出）**
+             * ##  **④ NE-COV-01（本轮修复的栈溢出）**
              *
              * 修前这两行是
              *
@@ -307,7 +307,7 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
         }
         /* ---- CIC 扩展的 5 个构造子：**暂不支持**（阶段 A 第一步）----
          *
-         * ⚠ **不是 `default`**（CIC-STANDARD-CHOICE §4 ②）。
+         *  **不是 `default`**（CIC-STANDARD-CHOICE §4 ②）。
          * 名字路径归约（X-44 对拍）需要为每个新构造子设计一个 `NE_*` 形态；
          * 在那之前返回 `LZ_E_INTERNAL` —— **明确失败**，不是静默改名。
          *
@@ -320,14 +320,14 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
         case LZ2_T_CASE:
         case LZ2_T_FIX:
         case LZ2_T_LETIN:
-            /* ★ **R516（审核 #503 的 D-4）**：**不支持的形状 ⇒ `STUCK`**，
+            /*  **R516（D-4）**：**不支持的形状 ⇒ `STUCK`**，
              * 而 `INTERNAL` **只留给"两路不一致"**。审核指出：两种语义共用一个码 ⇒
              * 测试无法区分"假红（该形状本就不支持）"与"真红（两路真的不一致）"。 */
             return LZ_E_STUCK;
         case LZ2_TAG_COUNT:
             return LZ_E_INTERNAL;   /* tag 写坏 ⇒ "不可能"，不是"不支持" */
     }
-    /* R425：分派对象是 `uint8_t` ⇒ 编译器不认为穷尽；哨兵保证新 tag 编译失败，本兵底保证字节不落出。 */
+    /* 分派对象是 `uint8_t` ⇒ 编译器不认为穷尽；哨兵保证新 tag 编译失败，本兵底保证字节不落出。 */
     return LZ_E_INTERNAL;
 }
 
@@ -335,7 +335,7 @@ lz2_err ne_of_term(ne_arena *na, const lz2_arena *a, lz2_term t,
                    ne_term *out) {
     ne_namestack ns;
     ns.sp = 0u;
-    if (na == NULL || out == NULL) return LZ_E_INTERNAL;   /* R204: N2 */
+    if (na == NULL || out == NULL) return LZ_E_INTERNAL;   /*  N2 */
     return conv_to_ne(na, a, t, &ns, 0u, out);
 }
 
@@ -439,9 +439,9 @@ static lz2_err ne_subst(ne_arena *na, ne_term t, const char *nm,
     const ne_node *n;
     lz2_err e;
 
-    /* R207 (audit #13 class sweep): this substitution is a plain tree recursion.
+    /*  this substitution is a plain tree recursion.
      * A deep term used to walk it to the point of a 0xC00000FD; every other
-     * recursive function in the kernel now carries a depth gate (R200, R204), and
+     * recursive function in the kernel now carries a depth gate , and
      * `tools/check_recursion_gates.py` enforces that mechanically. */
     if (na == NULL || nm == NULL || out == NULL) return LZ_E_INTERNAL;
     if (depth > LZ2_MAX_STRUCT_DEPTH) return LZ_E_DEPTH_EXCEEDED;
@@ -559,7 +559,7 @@ static lz2_err ne_const_body(ne_ctx *c, ne_arena *na, uint32_t obj,
 
     e = ne_of_term(na, c->a, bod, &v);
     if (e != LZ_OK) return e;
-    /* ⚠ **② NE-COV-01（本轮的 write-out-of-bounds 修复）**：
+    /*  **② NE-COV-01（本轮的 write-out-of-bounds 修复）**：
      *   这里原来是 `if (c->n < 64u)` —— **硬编码 64**，
      *   而 `objs[]` / `vers[]` 的维度是 `[NE_MAX_TRACKED_CONSTS]`。
      *   `NE_MAX_TRACKED_CONSTS < 64` 时，守卫放到 64、数组只有 N 格
@@ -572,10 +572,10 @@ static lz2_err ne_const_body(ne_ctx *c, ne_arena *na, uint32_t obj,
      *     NE_MAX_TRACKED_CONSTS=8  ⇒ chain 1..8 OK，9/10 变 LZ_E_INTERNAL
      *     NE_MAX_TRACKED_CONSTS=6  ⇒ chain 1..6 OK，7   变 LZ_E_BAD_REF
      *     NE_MAX_TRACKED_CONSTS=4  ⇒ chain 1..6 OK，7   变 LZ_E_BAD_REF
-     *   ⚠ **注意 4 与 6 表现完全相同** —— 那就是越界写的指纹：
+     *    **注意 4 与 6 表现完全相同** —— 那就是越界写的指纹：
      *     真实生效的上限不是常数本身，而是那个 64。
      *
-     *   ⚠ **这推翻了 CONSTANT-INDEPENDENCE.md §4.4 的说法**
+     *    **这推翻了 CONSTANT-INDEPENDENCE.md §4.4 的说法**
      *     （"缓存表溢出后会静默不缓存，仍返回正确值 —— 只影响性能"）。
      *     它**不是**只影响性能：它写坏内存。
      *
@@ -596,7 +596,7 @@ static lz2_err ne_const_body(ne_ctx *c, ne_arena *na, uint32_t obj,
  *   `0..NE_MAX_APP_ARGS`  参数个数（成功）
  *   `LZ2_APP_ARGS_OVERFLOW` (`(uint32_t)-1`)  **超限**
  *
- * ## ⚠ **③ NE-COV-01（本轮修复的静默降级）**
+ * ##  **③ NE-COV-01（本轮修复的静默降级）**
  *
  * 这里原来写的是
  *
@@ -618,7 +618,7 @@ static lz2_err ne_const_body(ne_ctx *c, ne_arena *na, uint32_t obj,
  *   （先例：`term.h:265` / `term.c:464,473` / `whnf.c:182` / `posjudge.c:882`）。
  *   **P-47.1：同一个语义只用一个记号。**
  *
- * ⚠ **调用方必须检查哨兵值** —— 否则"返回 -1 但没人看"与静默降级同义。
+ *  **调用方必须检查哨兵值** —— 否则"返回 -1 但没人看"与静默降级同义。
  *   本函数只有一个调用点（`ne_whnf_ex`），已在下一行做检查。 */
 static uint32_t ne_spine(ne_arena *na, ne_term t, ne_term *head,
                          ne_term *args) {
@@ -674,7 +674,7 @@ lz2_err ne_whnf_ex(ne_ctx *c, ne_arena *na, ne_term t, ne_term *out,
 
         if (n == NULL) return LZ_E_BAD_REF;
         if (steps >= fuel) return LZ_E_ARENA_FULL;
-        /* ★ **R504（审核 #503 的 D-1）**：**裸 `NE_CONST` 也必须进 δ 块**。
+        /*  **R504（D-1）**：**裸 `NE_CONST` 也必须进 δ 块**。
          *
          * 旧写 `!= NE_APP` ⇒ 裸常量在 `ne_spine` 之前就返回，δ 块永远到不了 ⇒
          * 名字路径与 de Bruijn 路径**不一致**（审核：`ne_crosscheck(Const4)=INTERNAL`；
@@ -682,7 +682,7 @@ lz2_err ne_whnf_ex(ne_ctx *c, ne_arena *na, ne_term t, ne_term *out,
          * `ne_spine` 对非 APP 头会 `*head=h; break;`（nargs=0），随后 δ 块照常展开。 */
         if (n->tag != (uint8_t)NE_APP && n->tag != (uint8_t)NE_CONST) { *out = cur; return LZ_OK; }
 
-        /* ⚠ **③ 的调用点判据（`check_dup.py` 会检查这一行的存在）**：
+        /*  **③ 的调用点判据（`check_dup.py` 会检查这一行的存在）**：
          *   `ne_spine` 超限时返回 `LZ2_APP_ARGS_OVERFLOW`（`(uint32_t)-1`）。
          *   必须**立刻**检查并转成明确的资源错误码，否则
          *   "返回 -1 但没人看"与**静默降级**是同一个结果（那正是修复前的缺陷）。
@@ -770,7 +770,7 @@ lz2_err ne_whnf_ex(ne_ctx *c, ne_arena *na, ne_term t, ne_term *out,
 
 /* 兼容入口
  *
- * ⚠ **⑤ NE-COV-01（本轮修复的既有缺陷 —— 已用 git log 证实是既有的）**
+ *  **⑤ NE-COV-01（本轮修复的既有缺陷 —— 已用 git log 证实是既有的）**
  *
  * `ne_ctx` 里有一个 `const lz2_arena *a` 字段：**δ 需要它**。
  * 常量体是 de Bruijn 项（存在 `lz2_arena` 里），要转成名字项必须先有
@@ -804,7 +804,7 @@ lz2_err ne_whnf_ex(ne_ctx *c, ne_arena *na, ne_term t, ne_term *out,
  *   ⇒ 补一行 `c.a = 某个 a` 是做不到的（没有 a 可用）。
  *   ⇒ 正确修法是把 arena 加进签名。
  *
- *   ⚠ 改签名而非补初始化：这正是 P-51.4（名字/契约必须与语义一致）的
+ *    改签名而非补初始化：这正是 P-51.4（名字/契约必须与语义一致）的
  *     要求 —— 一个头顶着"支持 δ"的契约、签名却拿不到 δ 所需的输入，
  *     那种函数**不该存在**。
  *
@@ -814,7 +814,7 @@ lz2_err ne_whnf_ex(ne_ctx *c, ne_arena *na, ne_term t, ne_term *out,
 lz2_err ne_whnf(lz2_arena *a, ne_arena *na, const lz2_env *env, ne_term t,
                 ne_term *out, uint32_t fuel) {
     ne_ctx c;
-    if (na == NULL || out == NULL) return LZ_E_INTERNAL;   /* R204: N2 */
+    if (na == NULL || out == NULL) return LZ_E_INTERNAL;   /*  N2 */
     memset(&c, 0, sizeof c);
     c.a = a;                    /* **⑤ 修复点**：δ 需要 arena */
     if (env != NULL) c.env = *env;
@@ -844,7 +844,7 @@ lz2_err ne_crosscheck(lz2_arena *a, ne_arena *na, const lz2_env *env,
 
     /* 路径 1：索引求值器
      *
-     * ⚠ **① NE-COV-01（本轮的 write-out-of-bounds 修复）**：
+     *  **① NE-COV-01（本轮的 write-out-of-bounds 修复）**：
      *   这里原来写的是 `lz2_delta_init(&d, dbuf, 16u);` —— **硬编码 16**，
      *   而 `dbuf` 的维度是 `[NE_MAX_DELTA]`。
      *   `NE_MAX_DELTA < 16` 时（如 4 / 8），Δ 被告知"有 16 个槽"，

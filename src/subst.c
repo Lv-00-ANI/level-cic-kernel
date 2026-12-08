@@ -19,7 +19,7 @@
 
 /* lift：把项里所有自由 Var 的索引加 d
  *
- * ★ **SUBST-ERR（2026-11 修）：回调必须能把失败带出去**
+ *  **SUBST-ERR（2026-11 修）：回调必须能把失败带出去**
  *
  *   `lz2_rewrite_fn` 的返回类型是 `lz2_rewrite_result { has_result, out }` ——
  *   **没有错误通道**。于是回调里任何分配失败（`LZ_E_ARENA_FULL` 等）
@@ -88,7 +88,7 @@ static lz2_rewrite_result sub_cb(void *c, const lz2_arena *a, lz2_term e,
             lift_ctx lc;
             lz2_err e2;
 
-            /* ★★ **R558（审核 #546 的 D-2）**：**`offset == 0` 是恒等（返同一句柄，不重建）**。
+            /*  **R558（D-2）**：**`offset == 0` 是恒等（返同一句柄，不重建）**。
              *
              * 旧写无条件调 `lz2_rewrite(…)`，而 `lz2_rewrite` **会重建整个子树**（含 `Fix` 的
              * `refs` 五字段与新表）⇒ `fix F = F (fix F)` 每次展开都把递归那个 `Fix` **重建成新句柄**（实测 +6/+86 nterms）。
@@ -96,7 +96,7 @@ static lz2_rewrite_result sub_cb(void *c, const lz2_arena *a, lz2_term e,
              * 而 `whnf.c` 正是基于"那个早退会生效"写了注释。
              * ⇒ 本短路同时：**恢复共享**、且 **那条注释变成真的**。
              *
-             * ⚠️ 上一次（R552）落地它时 `test_soundness` 掉到 39/42 —— 因为那个小-arena 夹具
+             *  上一次落地它时 `test_soundness` 掉到 39/42 —— 因为那个小-arena 夹具
              * **靠复制来耗尽 arena**。R557 已把夹具改为 `x x`（每步必分配），与共享策略无关。
              * ⇒ 本次落地应不再影响它。 */
             if (offset == 0u) {
@@ -178,13 +178,13 @@ lz2_err lz2_subst_var(lz2_arena *a, lz2_term body, uint32_t k,
  * 资源不足（arena 满 / 深度超限）**必须**把错误传出去 ——
  * 静默返回未 lift 的项正是 P0-8 的形态，不允许在这里复发。 */
 
-/* ★ **R283（审核 #20 的 P2）**：**闭项的 lift 是恒等**，不应该复制。
+/*  **R283（P2）**：**闭项的 lift 是恒等**，不应该复制。
  *
  * `lift` 只改**自由** `Var i`（`i >= depth`）。一个没有自由 Var 的项 ⇒ 结果与原项**逐节点相同**，
  * 所以可以直接返回同一个句柄。
  *
  * 为什么这不是微优化：`infer` 每进一层 binder 都把域项 lift 一份存进 Θ（theta.c）。
- * `[R283 实测]` 嵌套 Π 深度 n=891 吃光 400000 节点 —— 每层都复制整棵剩余树 ⇒ Θ(n²)。
+ * `` 嵌套 Π 深度 n=891 吃光 400000 节点 —— 每层都复制整棵剩余树 ⇒ Θ(n²)。
  * 闭项短路把它变成 Θ(n)。
  *
  * 扫描的代价是 O(n) 时间、**零分配**；它只在 lift 之前跑一次，且不改任何项。 */
@@ -216,7 +216,7 @@ int lz2_term_is_closed(const lz2_arena *a, lz2_term t, uint32_t depth, uint32_t 
                lz2_term_is_closed(a, (lz2_term)n->b, depth + 1u, budget);
 
     case LZ2_T_APP:
-        /* ★ **R307（审核 #26 的 D4）**：缺这一条 ⇒ **所有含应用的闭项**都被判“未证明”
+        /*  **R307（D4）**：缺这一条 ⇒ **所有含应用的闭项**都被判“未证明”
          * （实测 500 个随机项里 19 个假开）⇒ theta 对 `List A` / `Vec A n` 这类现实类型
          * **每层都复制**，捷径完全失效。方向安全，但性能上等于没有捷径。 */
         return lz2_term_is_closed(a, (lz2_term)n->a, depth, budget) &&
@@ -242,7 +242,7 @@ int lz2_term_is_closed(const lz2_arena *a, lz2_term t, uint32_t depth, uint32_t 
     case LZ2_TAG_COUNT:
         return 0;
     }
-    /* R425：分派对象是 `uint8_t` ⇒ 编译器不认为穷尽；哨兵保证新 tag 编译失败，本兵底保证字节不落出。 */
+    /* 分派对象是 `uint8_t` ⇒ 编译器不认为穷尽；哨兵保证新 tag 编译失败，本兵底保证字节不落出。 */
     return 0;
 }
 
@@ -250,10 +250,10 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
     lift_ctx lc;
     if (a == NULL || out == NULL) return LZ_E_INTERNAL;
     if (d == 0u) { *out = t; return LZ_OK; }
-    /* R748：旧写在这里说「闭项短路**不在这里**，因为改写方法靠**句柄**区分改没改」——
+    /* 旧写在这里说「闭项短路**不在这里**，因为改写方法靠**句柄**区分改没改」——
      * 那条理由是**错的**，已在下面的 R748 块里逐条更正（`rewrite.c:617` 明写必须用结构相等）。
      * 保留本行只为让 grep 能找到"这里曾经有过一条旧约束"。 */
-    /* ★ **LIFT-FAST（2026-11-14，实测）**：叶子项的快路径。
+    /*  **LIFT-FAST（2026-11-14，实测）**：叶子项的快路径。
      *
      * ## 为什么需要
      * 走 `lz2_rewrite` 的通路即使在去掉 `memset` 之后仍有 **~50 ns** 固定开销
@@ -277,7 +277,7 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
      *                    不必建整个 rewrite 栈
      *   ⇒ 三者都**不需要遍历**，快路径与慢路径**结果逐字节相同**。
      *
-     * ⚠ **`Var i` 的 `i + d` 溢出**：快路径与慢路径调的是**同一个**
+     *  **`Var i` 的 `i + d` 溢出**：快路径与慢路径调的是**同一个**
      *   `lz2_var(a, i + d, out)` —— 不是"等价"，是同一段代码
      *   ⇒ 回绕行为自然一致。
      *
@@ -286,7 +286,7 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
      *       i=0x80000000 d=0x80000000 ⇒ fast err=0 idx=0 | slow err=0 idx=0
      *       i=0xFFFFFFF0 d=0x20      ⇒ fast err=0 idx=16| slow err=0 idx=16
      *
-     *   ⚠ **`lz2_var` 并不检查 `idx` 的范围**（`term.c:407` 只调 `alloc_node`）
+     *    **`lz2_var` 并不检查 `idx` 的范围**（`term.c:407` 只调 `alloc_node`）
      *     —— 所以"回绕后的巨大索引"是**表示层允许**的行为，两条路径都接受它。
      *      本注释第一版写成「`lz2_var` 内部会做合法性检查并返回错误码」，
      *      那是**错的**（审核实测：它只在 arena 满时失败）。已改正。 */
@@ -302,7 +302,7 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
             }
         }
     }
-    /* ★★ **R748（审核 R743 的 #3，本轮更正了它的理由）**：**闭项短路**。
+    /*  **R748（审核 R743 的 #3，本轮更正了它的理由）**：**闭项短路**。
      * `lift` 对一个**闭项**是恒等（没有自由 `Var` ⇒ 没有东西可提），旧写仍整棵复制进 arena。
      * `[实测，审核]` 闭 Π 链 815×（17 节点）→ 9 449×（257 节点）。
      *
@@ -318,7 +318,7 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
      * ⇒ 放进来是**同一语义的唯一实现**（P-47.1），不是新增行为：
      *   以前每个调用者要自己记得先问 `is_closed`（`theta.c:212-224` 就这么做的）。
      *
-     * ⚠ `lz2_term_is_closed` 带 **budget**（超出即返 0 = "不知道"）⇒ 只在**能证明**闭时短路；
+     *  `lz2_term_is_closed` 带 **budget**（超出即返 0 = "不知道"）⇒ 只在**能证明**闭时短路；
      *   判不出来就照旧走 rewrite。方向安全：最多多做一次复制，不会给错结果。 */
     {
         uint32_t close_budget = 4096u;
@@ -347,7 +347,7 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
  * 两者字段完全相同（`{ uint32_t d; }`），所以类型**只写一次**。
  *
  * ============================================================================
- * ⚠ **类型合并，不代表函数可以合并**（这个区分很重要）
+ *  **类型合并，不代表函数可以合并**（这个区分很重要）
  * ============================================================================
  *
  * 看着像"同一个函数 + 一个方向参数"，但**不是**：
@@ -367,7 +367,7 @@ lz2_err lz2_lift(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
  *
  * ⇒ 所以：**类型一份，回调两份**。下一个人不要看到"类型合并了"就顺手把回调也合并。
  *
- * ⚠ lower 的前提见 subst.h：`t` 里的自由 Var 索引都 >= d。 */
+ *  lower 的前提见 subst.h：`t` 里的自由 Var 索引都 >= d。 */
 
 static lz2_rewrite_result lower_cb(void *c, const lz2_arena *a, lz2_term e,
                                    uint32_t depth) {
@@ -397,7 +397,7 @@ lz2_err lz2_lower(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
     lift_ctx lc;
     if (a == NULL || out == NULL) return LZ_E_INTERNAL;
     if (d == 0u) { *out = t; return LZ_OK; }
-    /* ★ **LOWER-FAST（2026-11-14）**：与 `lz2_lift` 的 LIFT-FAST 对称的叶子快路径。
+    /*  **LOWER-FAST（2026-11-14）**：与 `lz2_lift` 的 LIFT-FAST 对称的叶子快路径。
      *
      * `[实测]`（`work/bench/bench_fixed_cost.py`，`-O2`，最小输入）：
      *   · `lz2_lift(Sort1, 1)`  = **0 ns**（已有 LIFT-FAST）
@@ -438,14 +438,14 @@ lz2_err lz2_lower(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out) {
     }
 }
 
-/* ★ **R420（审核 #415 的 #1 的前置）**：**binder-aware 的"是否提到 Var k"**。
+/*  **R420（的 #1 的前置）**：**binder-aware 的"是否提到 Var k"**。
  *
  * 为什么需要它：`inf_app` 对宽脊柱是 O(n²)，因为每层都把**剩余整条 codomain**
  * 代入一遍。若 codomain **不**提到被绑变量，代入是恒等式 ⇒ 可以直接跳过。
  *
  * 现有的 `mentions`（`rewrite.c:457`）是**按句柄**的，不识 de Bruijn ⇒ 不能用。
  *
- * ★ **保守设计**：带表的形状（`Ind`/`Construct`/`Case`/`Fix`）一律返 **1**（"可能提到"）。
+ *  **保守设计**：带表的形状（`Ind`/`Construct`/`Case`/`Fix`）一律返 **1**（"可能提到"）。
  * 它们的表元处在特定深度（本弧线为此花了 R366/R367/R393 三轮），而**过扰与跳不跳**在这里是
  * 不对称的：多报一次 ⇒ 只是少一个优化；漏报一次 ⇒ **跳过一次必须做的代入**（错误的类型）。
  * ⇒ 它对纯脊柱（Var/Const/Sort/Pi/Lam/App）**精确**，对其余**保守**。
@@ -456,7 +456,7 @@ int lz2_mentions_var(const lz2_arena *a, lz2_term t, uint32_t k) {
     if (a == NULL || t == LZ2_TERM_NONE) return 0;
     n = lz2_get(a, t);
     if (n == NULL) return 1;                    /* 不可读 ⇒ 保守地说"提到" */
-    /* ★ **R482**：**O(1) 快路径**。`free_min` 非 0 表示子树里自由变量的最小索引已知；
+    /*  **R482**：**O(1) 快路径**。`free_min` 非 0 表示子树里自由变量的最小索引已知；
      * 若它 > k，则 **Var k 不可能出现** ⇒ 直接答 0，不用遍历。
      * `free_min == 0`（未知）时下面照旧遍历 ⇒ **只会少优化，不会错**。 */
     if (k < (uint32_t)LZ2_FREE_NONE && n->free_min != 0u &&
@@ -478,7 +478,7 @@ int lz2_mentions_var(const lz2_arena *a, lz2_term t, uint32_t k) {
         case LZ2_T_APP:
             return lz2_mentions_var(a, (lz2_term)n->a, k) ||
                    lz2_mentions_var(a, (lz2_term)n->b, k);
-        /* ★ **R426（W5）**：把保守兜底写成**显式分支**，并用哨兵把"新 tag"交给编译器。
+        /*  **R426（W5）**：把保守兜底写成**显式分支**，并用哨兵把"新 tag"交给编译器。
          *
          * 旧版 `default: return 1;` 同时表达：① 这五个 tag 带表/未枚举 ⇒ **保守地说"提到"**；
          * ② 任何新 tag 也算"提到"。第 ② 条是对的方向（保守），但它**不应该是默认的**：

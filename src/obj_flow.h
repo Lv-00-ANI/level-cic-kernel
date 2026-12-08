@@ -30,7 +30,7 @@
  * NATO 约束：装配产物存在**调用者拥有的** `lz2_obj_kernel` 里（不做静态存储）
  * ⇒ 可重入、可并发、无全局状态（P-51.1）。
  *
- * ⚠ `lz2_obj_kernel` **必须比 `lz2_kernel` 活得久**，且 `pool` 必须比它两者都活得久。
+ *  `lz2_obj_kernel` **必须比 `lz2_kernel` 活得久**，且 `pool` 必须比它两者都活得久。
  */
 
 /* ==== FLOW CONTRACT（I-3；判据 tools/check_flow_semantics.py / 规则见 design/kernel/LAYERS.md）====

@@ -39,7 +39,7 @@
  *   (c') "在扩展后的 Θ 下直接 infer 实参" ⇒ 同样**错**（见下面 §H-B6-ROOT）。
  *
  * ============================================================================
- * ★ H-B6-ROOT：`args[j]` 的 `Var` 编号相对于**什么**（本文件唯一的一套解释）
+ *  H-B6-ROOT：`args[j]` 的 `Var` 编号相对于**什么**（本文件唯一的一套解释）
  * ============================================================================
  *
  * ```text
@@ -84,8 +84,8 @@
  *     `lift`/`subst` **不报错**，那是静默错位。⇒ 必须显式回推（见
  *     一个"重推前缀"助手）。â‚  R529 已删除那个助手（它没有读者）。
  *
- * ⚠️⚠️ **R527（审核 #522 的 D-3）：上面 Q3 的论证**已过期** —— 它的前提是 ④ 里那个
- * **`lift(Tj, j)`**，而 R205（审核 #13 A1）已把 ④ 改成**直接代、不 lift**（见下方 ④ 的长注释）。
+ *  **上面 Q3 的论证**已过期** —— 它的前提是 ④ 里那个
+ * **`lift(Tj, j)`**，而 R205（A1）已把 ④ 改成**直接代、不 lift**（见下方 ④ 的长注释）。
  * ④ 不再 lift ⇒ `Tj` 不需要"@x̄ 都在"的视囒 ⇒ **②' 重推与 ③ push 已经没有任何读者**。
  *
  * 实测（审核）：
@@ -149,7 +149,7 @@
  *   手里已经有 `sig` + `args`，它只需要公开的 `lz2_infer` / `lz2_conv_core`。
  *   ⇒ 签名的七个参数**全部被用到**（P-56：签名里不出现不用的东西）。
  *
- *   ⚠ 代价（诚实）：`infer.c` 调用它时 fuel 是**另起的一把** ⇒ 只会**更多** INC，
+ *    代价（诚实）：`infer.c` 调用它时 fuel 是**另起的一把** ⇒ 只会**更多** INC，
  *     不会放宽判定。
  */
 #include "infer.h"
@@ -225,7 +225,7 @@ static lz2_verdict ac_kind_guard(lz2_arena *a, const lz2_env *env,
      *    且 `wty` 是一个**宇宙**，且 `wdom` **不是**宇宙。
      *    ⇒ 确定错：`STUCK`。
      *
-     *    ⚠ 三个前提缺一不可，各自对应一次真实误判：
+     *     三个前提缺一不可，各自对应一次真实误判：
      *      · `wdom` **是** `Sort`（`Pi(A : Type 0). …` 的第 0 层）：
      *        `infer(Sort 1) = Sort 2` 正该落在这层域上 ⇒ 合法。
      *      · `wty` **不是** `Sort`（Θ 里的变量 `P : Prop`）：`infer(P) = Prop`
@@ -243,7 +243,7 @@ static lz2_verdict ac_kind_guard(lz2_arena *a, const lz2_env *env,
         if (!dom_univ && ty_univ && arg_tyish) {
             return lz2_v_err(LZ_E_STUCK, at);
         }
-        /* ★ **R238（审核 #17 的 D1）**：只看**实参自身**是不是类型。
+        /*  **R238（D1）**：只看**实参自身**是不是类型。
          *
          * 旧版还看 `lz2_is_app(a, wty)`（实参的**类型**是应用串）。那是概念错误：
          * `infer` 的返回值**永远是类型**，`xs : Vec A n` 的类型是应用串，只说明
@@ -294,7 +294,7 @@ lz2_verdict lz2_check_args_against_sig(lz2_arena      *a,
     lz2_fuel fuel = fuel_io;
     /* 前 j 个实参的类型（= ③ push_ex 的输入）。②' 用它重推回 Θ。
      *
-     * ★ **视图不变量（R219，审核 #14 的"潜伏错"书面化）**
+     *  **视图不变量**
      *
      *   `tys[j]` 存的是**调用时刻的视图**（深度 = 函数入口的 `saved`），
      *   不是第 j 层的视图。它的**唯一消费者**是 `lz2_theta_push_ex`，
@@ -302,9 +302,9 @@ lz2_verdict lz2_check_args_against_sig(lz2_arena      *a,
      *
      *   ⇒ 两条路径（③ 当初的 push、②' 的重推）都经 `push_ex` ⇒ **一致**。
      *
-     *   ⚠ **隐患**：若将来有人直接**读**这些单元（如 `lz2_theta_lookup_ex`）
+     *    **隐患**：若将来有人直接**读**这些单元（如 `lz2_theta_lookup_ex`）
      *     而不经 `push_ex`，它们就少了 `lift j` ⇒ 得到的是**深度 saved 的**项。
-     *     `[R215 审核实测]` 把存储值换成 `lift(arg_ty,1)` 后，119 行输出**零**
+     *     `` 把存储值换成 `lift(arg_ty,1)` 后，119 行输出**零**
      *     差异 —— 因为当前没有任何代码读回它。⇒ 今天不可观测，
      *     所以它是**契约**，不是 bug；决定要读回时，必须同时加那一次 lift。 */
     uint32_t saved;
@@ -338,8 +338,8 @@ lz2_verdict lz2_check_args_against_sig(lz2_arena      *a,
      *   ⑤ 两边各自把 x̄ 代掉（§Q1 的恒等式）
      *   ⑥ 类别守卫 → ⑦ conv_core 判等 → ⑧ 域是否仍引用 x_j
      *
-     * ⚠ ② 的 Θ 必须是**调用时刻**的（深度 saved），②' 才把前 j 层推回来。
-     * ⚠ 所有失败都只是 `break`，出口只有一个（见函数末尾）。 */
+     *  ② 的 Θ 必须是**调用时刻**的（深度 saved），②' 才把前 j 层推回来。
+     *  所有失败都只是 `break`，出口只有一个（见函数末尾）。 */
     for (j = 0u; j < nargs; j += 1u) {
         lz2_term arg = args[j];
         lz2_term dom = LZ2_TERM_NONE;
@@ -366,7 +366,7 @@ lz2_verdict lz2_check_args_against_sig(lz2_arena      *a,
          *   第 i 个实参类型" ⇒ 第 j>=1 层恒真 ⇒ **假 YES**。
          * ```
          *
-         * ⚠ 形状是 (i)「pop → infer → 回推」，不是 (ii) 第二把 Θ：
+         *  形状是 (i)「pop → infer → 回推」，不是 (ii) 第二把 Θ：
          *   · `lz2_theta` 是不透明类型，**没有**拷贝入口（只有
          *     init/push_ex/pop_to/lookup_ex/depth）⇒ 快照 (iii) **不存在**；
          *   · 第二把 Θ 要管生命周期、还要把 saved 层逐层搬过去 ⇒ 多一份状态；
@@ -379,10 +379,10 @@ lz2_verdict lz2_check_args_against_sig(lz2_arena      *a,
         out = lz2_infer(a, env, th, delta, fuel, arg, &arg_ty, &fuel);
         if (!lz2_v_is_yes(out)) break;
 
-        /* ★★ **R529（审核 #522 的 D-3）**：**②' 重推与 ③ push 已删除** —— 它们**没有读者**。
+        /*  **R529（D-3）**：**②' 重推与 ③ push 已删除** —— 它们**没有读者**。
      *
      * 为什么它们以前看起来必要：旧 ④ 做 `lift(Tj, j)` 再代，那确实需要"x̄ 都在"的视囒。
-     * R205（审核 #13 A1）把 ④ 改成**直接代、不 lift** 之后，循环里只剩两个读者：
+     * R205（A1）把 ④ 改成**直接代、不 lift** 之后，循环里只剩两个读者：
      *   · `dom`（做 `ac_subst_prefix`），
      *   · **saved 视囒** 的 `infer(args[j])`。
      * ⇒ 推进去的 `arg_ty` 与重推的 `tys[]` 只被下一次 `pop_to` 消费。
@@ -406,7 +406,7 @@ lz2_verdict lz2_check_args_against_sig(lz2_arena      *a,
          * `Var 0..j-1`），而 `args` 也是外部视角 ⇒ 直接把 args 代进去，结果仍是
          * 外部视角，与 `arg_ty`（外部视角）直接可比。
          *
-         * `[R205 修，审核 #13 A1]` 修前这里是 `lift(dom, j)` 再代 —— lift 把链上
+         * `` 修前这里是 `lift(dom, j)` 再代 —— lift 把链上
          * binder 推到 `Var j..2j-1`，随后的 `ac_subst_prefix(·, args, j)` 就**代不到
          * 它们**，反而代到了"被 lift 后落到 0..j-1 的外部引用" ⇒ 域与实参类型双双被
          * 错改。实测：D1 给**假 YES**（应 NO）、D2 给假拒（应 YES）。
@@ -454,7 +454,7 @@ lz2_verdict lz2_check_args_against_sig(lz2_arena      *a,
             }
         }
 
-        /* ⑧ **删除（R212，审核 #14 D2）**。
+        /* ⑧ **删除**。
          *
          * 旧判据声称"`lhs` 最内层的自由 `Var 0` 只能是 `x_j` ⇒ 依赖域 ⇒ 判不了"。
          * 但 `T_j` 是在**它自己的 binder 之外**求值的 —— 它**永远不可能**引用 `x_j`；

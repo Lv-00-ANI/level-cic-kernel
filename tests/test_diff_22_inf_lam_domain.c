@@ -1,4 +1,4 @@
-/* test_diff_22_inf_lam_domain.c -- ★ 第 22 处差异的钉子（2026-11，随机语料差分发现）
+/* test_diff_22_inf_lam_domain.c --  第 22 处差异的钉子（2026-11，随机语料差分发现）
  *
  * ============================================================================
  * 本文件钉的是什么
@@ -46,7 +46,7 @@
  * 本文件取最简的一类（域是**光秃的** `Var 0`）作为判据。
  *
  * ============================================================================
- * ★ 自我预言（学 `test_cic_conv_ctors.c` 的 A-1b 模式）—— **已应验（2026-11）**
+ *  自我预言（学 `test_cic_conv_ctors.c` 的 A-1b 模式）—— **已应验（2026-11）**
  * ============================================================================
  *
  * 本文件原先断言 C 侧**当时**的行为（INC + `BAD_DEBRUIJN`）—— 那是**已知缺陷**，
@@ -70,17 +70,17 @@
 
 #include "term.h"
 #include "infer.h"
-/* ⚠ `lz2_theta_*` 的声明在 **`infer.h`**，没有 `theta.h`（`[实测]`：include 它报
+/*  `lz2_theta_*` 的声明在 **`infer.h`**，没有 `theta.h`（`[实测]`：include 它报
  *    `fatal error: theta.h: No such file or directory`）。
  *    权威：`infer.h:107`（`lz2_theta_init`）/ `infer.h:198`（`lz2_theta_placement_new`）。 */
 
-/* ★ 自我预言开关：1 = 钉住"域推断失败"（缺陷未修）；0 = 缺陷已修。
+/*  自我预言开关：1 = 钉住"域推断失败"（缺陷未修）；0 = 缺陷已修。
  *
  * 修好 `inf_lam`（删掉 `inf(c, dom, &dom_ty)` 那两行）之后，
  * λ(x : Var 0). Sort 1 在空 Θ 下应当给 **YES**（类型 Π(Var 0, Sort 1)）。
  * ⇒ 那时本常量改成 0，下面的断言自动切到新口径。
  *
- * ## ★★ **自我预言已应验（2026-11）**
+ * ##  **自我预言已应验（2026-11）**
  *
  *   `[实测]` 修前：`infer(λ(x : Var 0). Sort 1)` = **INC / BAD_DEBRUIJN**
  *             （本文件当时断言 INC，**绿**）
@@ -127,7 +127,7 @@ static lam_obs infer_lam_domain_var(void)
     if (lz2_arena_init(&g_a, g_buf, sizeof g_buf, 4096) != LZ_OK) return o;
 
     /* Θ = []（深度 0）—— 与 `snapshot_c.tsv` 的文件头 `#theta empty(depth=0)` 同一口径。
-     * ⚠ `lz2_infer` 把 `th == NULL` 当不变量破坏 ⇒ 必须构造一个**真的**空 Θ。 */
+     *  `lz2_infer` 把 `th == NULL` 当不变量破坏 ⇒ 必须构造一个**真的**空 Θ。 */
     th = lz2_theta_placement_new(th_buf);
     if (th == NULL) return o;
     if (lz2_theta_init(th, th_t, th_n, 16u) != LZ_OK) return o;
@@ -181,7 +181,7 @@ int main(void)
 
 #if EXPECT_DOMAIN_INFER_FAILS
     /* 当前缺陷未修：C 应当给 INC + BAD_DEBRUIJN。
-     * ⚠ 这是**钉住已知缺陷**，不是"正确行为"。 */
+     *  这是**钉住已知缺陷**，不是"正确行为"。 */
     if (strcmp(o.kind, "INC") != 0) {
         printf("FAIL  kind=%s（钉住的是 INC —— 若已变成 YES，**缺陷修好了**，\n"
                "      请把本文件的 EXPECT_DOMAIN_INFER_FAILS 改成 0）\n", o.kind);

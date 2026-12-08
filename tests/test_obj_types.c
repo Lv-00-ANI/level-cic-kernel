@@ -78,7 +78,7 @@ int main(void)
     /* ---- 2: ordinary object ---- */
     ck(lz2_obj_create(p, 20u, 0u, &a) == LZ_OK, "2: create ordinary object");
     ck(lz2_obj_is_type(p, a) == 0, "2: not a type");
-    /* R190: an ordinary object IS an instance by type_id; it simply has no
+    /*  an ordinary object IS an instance by type_id; it simply has no
      * type link yet. */
     ck(lz2_obj_is_instance(p, a) == 1, "2: an ordinary object is an instance");
     got = 0;
@@ -98,7 +98,7 @@ int main(void)
     ck(lz2_obj_create(p, 21u, 0u, &b) == LZ_OK, "4: create b");
     ck(lz2_obj_bind_instance(p, b, a) == LZ_E_BAD_REF,
        "4: **binding to a NON-type => BAD_REF**");
-    /* R186: `bind_instance(T, T)` is refused by the self rule, but that rule is
+    /*  `bind_instance(T, T)` is refused by the self rule, but that rule is
      * REDUNDANT with "inst is a type". So test the DISCRIMINATING case instead:
      * a type object made an instance OF ANOTHER type => only the "inst is a type"
      * rule can refuse it. */

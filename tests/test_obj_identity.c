@@ -1,8 +1,7 @@
 /* test_obj_identity.c - the two doors have different IDENTITY semantics, and the
  *                       difference must be observable
  *
- * ## 为什么需要（R235，审核 #15 的 L）
- *
+ * ## 为什么需要*
  * `placement_new` 与 `pool_init` 都能"重新开始"，但语义**不同**：
  *
  *       pool_init   \u540c\u4e00\u4e2a\u8eab\u4efd\u91cd\u5165  \u21d2 `used` **\u4fdd\u7559**\uff08S-24\uff09
@@ -100,7 +99,7 @@ int main(void)
     /* 4: a new object gets a handle BEYOND the old ones */
     ck(lz2_obj_declare(&g_a, p, 52u, ty, LZ2_TERM_NONE, 0, 0u, 0u, &h3) == LZ_OK,
        "4: declare cid=52 in the re-inited pool");
-    /* R251: 句柄是**不透明值**。旧断言“新句柄大于上一代所有句柄”依赖
+    /*  句柄是**不透明值**。旧断言“新句柄大于上一代所有句柄”依赖
      * "句柄 == 下标"。与世代无关、且两种实现下都真的断言是：**新句柄是活的**。 */
     ck(h3 != LZ2_HANDLE_NONE && lz2_obj_type(p, h3) != 0u,
        "4: **the new object's handle is live** (handle values are opaque)");
