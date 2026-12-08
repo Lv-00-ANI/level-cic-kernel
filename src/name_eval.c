@@ -1,10 +1,46 @@
-/* name_eval.c -- 名字求值器实现
+/* name_eval.c -- an independent evaluator that works in names instead of indices.
  *
- * 完全独立的求值路径：de Bruijn → 名字 → 归约 → de Bruijn。
- * 名字表示里**没有索引**，所以"相对性"这个错源不存在。
+ * WHAT THIS MODULE IS
  *
- * 只在测试编译（LZ2_TEST_BUILD）。
+ *   A second way to reduce terms, used only to cross-check the first. Terms are converted
+ *   from de Bruijn indices to a name-carrying form, reduced there, and converted back.
+ *
+ *   Its value is that it shares no code path with the kernel's own reducer. Two
+ *   computations that agree are evidence; one computation that agrees with itself is not.
+ *   This evaluator exists so that the comparison can be made at all.
+ *
+ * WHY NAMES, AND WHAT IT COSTS
+ *
+ *   De Bruijn indices are relative: the same variable is written differently depending on
+ *   how many binders surround it. That relativity is the single most common source of
+ *   bugs in substitution and shifting.
+ *
+ *   A name-carrying form removes that source. A variable is identified by its name, so a
+ *   term does not change meaning when it moves under a binder, and no shifting arithmetic
+ *   exists to be wrong.
+ *
+ *   The cost is that names are not canonical: two alpha-equivalent terms may be written
+ *   differently, so comparison in the name world requires alpha-conversion rather than
+ *   equality. That is a real cost, accepted here because this evaluator is not on the
+ *   critical path -- it only has to be correct, not fast.
+ *
+ * WHAT IT CANNOT BE USED FOR
+ *
+ *   Anything in production. The whole unit is inside `LZ2_TEST_BUILD` and preprocesses to
+ *   an empty translation unit otherwise.
+ *
+ *   It is also not a fallback. If this evaluator and the kernel disagree, the kernel is not
+ *   silently replaced by this one; the disagreement is a defect to be resolved, because the
+ *   kernel is the implementation whose behaviour is specified.
+ *
+ * WHAT A DISAGREEMENT MEANS
+ *
+ *   The two paths share only the term representation. So a disagreement localises the error
+ *   to one of: the conversion between representations, the reduction rules, or the
+ *   comparison itself. That is a much smaller search space than "the reducer is wrong
+ *   somewhere".
  */
+
 #include "name_eval.h"
 #include "config.h"
 
