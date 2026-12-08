@@ -2,7 +2,7 @@
  *
  * ## \u8fd9\u4e2a\u5224\u636e\u9489\u7684\u662f R751 \u4fee\u6389\u7684\u4e00\u4e2a**\u5047 NO**
  *
- * \u5f62\u72b6\uff08`[\\u5b9e\\u6d4b]`\uff09\uff1a
+ * \u5f62\u72b6\uff08`[实测]`\uff09\uff1a
  *
  *     t = \u03a0((\u03bbx.x) Sort0, indA)        u = \u03a0(Sort0, indB)
  *
