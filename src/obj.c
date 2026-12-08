@@ -1,31 +1,52 @@
-/* obj.c -- 对象系统实现（L0–L2 的业务切片
+/* obj.c -- the object layer: header layout, pool, and object operations.
  *
- * 契约见 `obj.h`。本文件只有**业务逻辑**（布局 / 池 / 操作），没有流程文件。
+ * The contract lives in obj.h. This file contains the behaviour and nothing else.
  *
- * ============================================================================
- * 三个设计决定，以及它们的判据
- * ============================================================================
+ * THREE DECISIONS, AND WHAT UPHOLDS EACH
  *
- * ① **句柄是 1-based 槽下标，0 是哨兵**
- *    ⇒ 与 `lz2_term` 同形。`HANDLE_NONE` 与 `TERM_NONE` 是同一个约定，
- *      读者不用记第二套。
+ * DECISION 1  A handle is a one-based slot index with generation bits, and 0 is the
+ *             sentinel.
  *
- * ② **槽位单调分配**（O(1)），**永不复用**
- *    `[判断]` 第一版是"线性扫描找空槽"（O(cap)，且**会复用**）。审核实测
- *    那个版本有两个问题，而且第二个是**已登记**的旧缺陷：
- *      · 建满一个池是 O(n²)（实测 cap=16384 时 257.7 ms）
- *      · **S-24 的 ABA**：复用的槽让旧句柄的 `unref` 杀掉新对象
- *        （`REVIEW-IR-01.md` 的 S-24；与 `obj.h` 的"失效句柄 ⇒ BAD_REF"矛盾）
- *    ⇒ 改成单调分配：`create` 只从 `p->used` 取槽，`used` 只增。
- *      一个槽释放后**永远**是死的 ⇒ 句柄唯一 ⇒ ABA 按构造消失。
- *    **代价**：`cap` 的语义从"存活对象数"变成"**历史对象总数**"。
- *    `[判据]` `test_obj.c` 的"S-24 段"钉住"释放的槽不被复用"。
+ *             The encoding is the same shape as lz2_term, so a reader who has understood
+ *             one handle representation has understood both. HANDLE_NONE and TERM_NONE
+ *             mean the same thing by the same convention.
  *
- * ③ **不 include 任何判定头**
- *    ⇒ K-7.7（对象层错误不改判定）在结构上成立，而不是靠纪律。
- *      `obj.h` 只 include `term.h`（为了 `lz2_err` 与 `lz2_term` 的命名族）；
- *      `check_modules.py` 把本模块登记为 `deps = {M0}`。
+ * DECISION 2  Slots are allocated from a free list and ARE reused. Reuse is made safe by
+ *             the generation field, not by refusing to reuse.
+ *
+ *             A retired slot goes back on the free list; the next allocation takes it
+ *             and increments its generation. A handle issued before the reuse therefore
+ *             no longer matches, which is what "invalid handle" means here.
+ *
+ *             The alternative -- never reusing a slot -- removes the ABA question by
+ *             construction, but it also changes the meaning of `cap` from "objects that
+ *             fit" to "objects ever created". Under that rule a pool of capacity n
+ *             supports n creations for its entire lifetime, which for a long-running
+ *             editor is the wrong axis to be bounded on.
+ *
+ *             So the choice is deliberate: reuse with generations, at the cost of an
+ *             allocator that must be correct rather than trivially correct. The cost is
+ *             bounded and the bound is a constant: each slot serves
+ *             LZ2_OBJ_REUSE_PER_SLOT generations before retiring permanently.
+ *
+ *             What upholds it: test_obj_churn_exhaustion pins that the churn ceiling is
+ *             exactly capacity times the per-slot reuse count, and test_obj_gen_capacity
+ *             pins that a retired slot is never handed out again.
+ *
+ * DECISION 3  This file includes no decision-layer header.
+ *
+ *             The object layer supplies constants and never observes how they are judged.
+ *             That is enforced by the include graph rather than by an agreement, so the
+ *             decision layer cannot reach into this file even if someone tries.
+ *
+ * WHAT THIS FILE DOES NOT DO
+ *
+ *   It does not interpret payloads. The optional headers record that a property exists;
+ *   the value lives in a per-type union and means whatever the caller made it mean.
+ *
+ *   It does not allocate. Every buffer is supplied at pool construction.
  */
+
 #include <stdio.h>
 #include "obj.h"
 #include "obj_limits.h"   /* 位宽与容量的唯一权威 */
