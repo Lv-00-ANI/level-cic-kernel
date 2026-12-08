@@ -1,52 +1,63 @@
-/* LevelZero 内核 v2 · 类型推断（M5-lite）
+/* infer.h -- type inference, and the local context it reads.
  *
- * 对照 Lean 4：src/kernel/type_checker.cpp 的 infer_type_core（:332 起）
+ * WHAT THIS MODULE GUARANTEES
  *
- * ## 照做什么
+ *   lz2_infer computes the type of a term. All six constructors are covered:
+ *   Sort, Var, Const, Pi, Lam, App -- plus the case, fix, let and inductive forms
+ *   declared below.
  *
- *   Lean 的 infer 是**六个构造子各一个函数**：
- *     infer_fvar / infer_lit / infer_constant / infer_lambda
- *     infer_pi / infer_app / infer_proj / infer_let
- *   我们只有六个构造子（HARD-6），所以四个函数：
- *     infer_sort / infer_var / infer_const / infer_pi / infer_lam / infer_app
+ *   The local context Theta is consulted for every Var. A variable that cannot be
+ *   found in Theta is reported as LZ_E_BAD_DEBRUIJN, never guessed at. Theta is a
+ *   persistent structure: extending it does not modify the structure it extends, so a
+ *   caller may keep an older Theta and continue to use it.
  *
- * ## 改造（因为 Γ/Θ 必须真的被用）
+ * WHAT IT DOES NOT GUARANTEE
  *
- *   旧实现（src/kernel）把 Θ 传进 conv 但函数体引用 **0 次**
- *   ⇒ K-4.4 的「Γ/Θ 分离」形式上满足，实质上 0。
+ *   That inference succeeds. Running out of budget yields INC, and an ill-typed term
+ *   yields a named error. A caller must distinguish the two: INC means "retry with a
+ *   larger budget", an error means "this term is not well typed".
  *
- *   本实现：
- *     · infer(Var i) **必须**查 Θ；查不到就报 E-BAD-DEBRUIJN
- *     · Θ 是持久结构（Θ▷(x:A) 不改原 Θ），由调用者提供 push 回调
+ *   That a type is unique. Definitional equality is up to conversion (conv.h), so two
+ *   inferred types may differ syntactically while being the same type.
  *
- * ## 关键：Pi 的层级（K-2.8，旧实现 R2-01 的错法）
+ * THE ONE INVARIANT THAT MATTERS: THE LEVEL CONVENTION
  *
- * ```text
- * 旧实现的错：把 infer(A) = Sort (l+1) 里的 l+1 当成了 A 的层级
- *   ⇒ infer(Π(Prop,Prop)) 给出 Sort 2（应 Sort 0），9/9 全错
+ *   This is the single most error-prone point in the module, and it is a convention
+ *   rather than a theorem. Read it before touching any level arithmetic.
  *
- * 正确：
- *   infer(A) 给出的是 A 的**类型**（一个 Sort (l+1)，其中 l 是 A 自己的层级）
+ *   Let A be a term and let l be A's OWN level, so that infer(A) = Sort (l + 1).
+ *   Then:
  *
- *   ⚠ **`lz2_level_of_pi` 的第一个参数要的是 "A 的类型层级" = l+1**，
- *     不是 "A 自己的层级" = l。（K-2.8：`dom_lvl` 的输入）
+ *       lz2_sort_level(infer(A))   ==   l + 1        the level of A's TYPE
+ *       the level of A itself      ==   l            one less
  *
- *   ⇒ 传入的值 = `lz2_sort_level(infer(A))` = l+1。**不减 1**。
+ *   lz2_level_of_pi takes the FIRST of these: the level of the domain's type, that is
+ *   l + 1. Passing A's own level instead is off by one, and the mistake is silent --
+ *   it produces a well-formed level that is simply wrong. Concretely:
  *
- *   这一句曾写成 `dom_sort = lz2_sort_level(infer(A))` 并配以
- *   "不减 1"的反面推理，导致 P-17（`infer.c` 多减了 1）。
- *   见 DUP-AUDIT.md §3。
+ *       infer(Pi(Prop, Prop)) must yield Sort 0.
+ *       Computing the domain's own level gives Sort 1, hence Sort 2 for the whole Pi.
  *
- *   **名字不必要覆盖口语差异**：按 P-47，正确做法是让
- *   `infer.c` **不表达**这条规则，而是调一个封装好的函数。
- * ```
+ *   Because the error is silent, this rule is stated once here and expressed once in
+ *   the implementation; no call site re-derives it.
  *
- * ## 边界
+ * SCOPE
  *
- *   本模块只做**最小推断**：六构造子全覆盖，但
- *     · 不做 coercion（N1）
- *     · 不做高阶 unification（K-1.5(c) 说高阶要进内核，但那需要 M4）
- *     · 归纳类型未实现（M6）
+ *   Minimal inference only. Six constructors are fully covered, and the module
+ *   deliberately omits:
+ *
+ *     - coercions;
+ *     - higher-order unification (requires metavariables, which this kernel does not
+ *       represent);
+ *     - inductive type construction beyond the declaration forms below.
+ *
+ * RELATIONSHIP TO NEIGHBOURS
+ *
+ *   Depends on term.h, whnf.h and theta.h. Calls conv.h, and conv.h calls back into
+ *   this module through the type_of hook -- the cycle is broken by passing the
+ *   capability in, not by a global. Theta's type and API live in theta.h rather than
+ *   here, so that level.c can use Theta without including infer.h, which would
+ *   reintroduce the cycle.
  */
 #ifndef LZ2_INFER_H
 #define LZ2_INFER_H
@@ -55,9 +66,15 @@
 #include "level.h"
 #include "whnf.h"
 
-#include "theta.h"   /* ★ ARCH-M1-01：Θ 的类型与 API 已下沉到 theta.h（M1 层），
-                        *   本文件不再声明它们 —— 否则 level.c 想用 lz2_theta
-                        *   就得 include infer.h ⇒ 环 M1→M8→M1。 */
+#include "theta.h"
+
+/* ------------------------------------------------------------------ */
+/* Inference context                                                  */
+/* ------------------------------------------------------------------ */
+/* The context is public because the functions that fill it and the entry points that
+ * read it are compiled separately; keeping it anonymous would make them unable to see
+ * its fields. It is a plain struct with no invariants of its own -- every field is
+ * supplied by the caller. */
 
 /* ------------------------------------------------------------------ */
 /* 推断上下文（★ ARCH-M8-01：从 `infer.c` 的私有 typedef 挑出来）            */
