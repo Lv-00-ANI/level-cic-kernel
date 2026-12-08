@@ -52,6 +52,7 @@
 #define LZ2_WHNF_H
 
 #include "term.h"
+#include "whnf_cache.h"
 
 /* A node-count bound kept for callers that still want one.
  *
@@ -282,6 +283,20 @@ lz2_verdict lz2_whnf_conv(lz2_arena      *a,
  * test_regress_round2 的 (1e)（"面不可见 ⇒ 不展开、不进 Δ"）只能靠位集通道
  * 传**空可见集**那条通道表达。位集删除后那两处**没有对应物**——
  * 覆盖会**真的减少**。⇒ 补齐本入口，让那两条断言迁到"第三扇门"上。 */
+/* ★ **R756**：带记忆化的转换侧入口。
+ * 除接受一块调用者提供的缓存表外，与 lz2_whnf_conv 逐字等价（cache == NULL时）。
+ *
+ * 缓存的**生存期必须等于一次判定**：键含 delta 的长度，而该长度在判定边界被清零。
+ * 跨越一次清零的缓存会把上一次判定的结果用在这一次上。 */
+lz2_verdict lz2_whnf_conv_cached(lz2_arena      *a,
+                                 const lz2_env  *env,
+                                 lz2_delta      *delta,
+                                 lz2_fuel        fuel_io,
+                                 lz2_term        t,
+                                 lz2_term       *out,
+                                 lz2_fuel       *fuel_out,
+                                 lz2_whnf_cache *cache);
+
 lz2_verdict lz2_whnf_nodelta(lz2_arena      *a,
                              const lz2_env  *env,
                              lz2_delta      *delta,

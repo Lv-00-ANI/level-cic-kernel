@@ -9,6 +9,7 @@
  * 旧实现的 lz_subst 手写了两版都错（S-01(a)）。
  */
 #include "whnf.h"
+#include "whnf_cache.h"
 #include "rewrite.h"
 
 #include <string.h>
@@ -208,7 +209,8 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                              lz2_fuel        fuel_io,
                              lz2_term        t,
                              lz2_term       *out,
-                             lz2_fuel       *fuel_out);
+                             lz2_fuel       *fuel_out,
+                             lz2_whnf_cache *cache);
 
 static lz2_verdict whnf_impl(lz2_arena      *a,
                              const whnf_ops  *ops,
@@ -219,7 +221,8 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                              lz2_fuel        fuel_io,
                              lz2_term        t,
                              lz2_term       *out,
-                             lz2_fuel       *fuel_out) {
+                             lz2_fuel       *fuel_out,
+                             lz2_whnf_cache *cache) {
     lz2_term cur = t;
     lz2_fuel fuel = fuel_io;
     uint32_t steps = 0u;
@@ -559,7 +562,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
             }
             fuel.depth -= 1u;
             vs = whnf_impl(a, ops, env_ctx, have_env, allow_delta, delta,
-                           fuel, scrut, &sw, &fuel);
+                           fuel, scrut, &sw, &fuel, cache);
             if (lz2_v_has_err(vs)) {
                 if (fuel_out) *fuel_out = fuel;
                 return lz2_v_err(vs.err, cur);
@@ -794,7 +797,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                         fuel.depth -= 1u;
                         lz2_verdict vv2 = whnf_impl(a, ops, env_ctx, have_env,
                                                     allow_delta, delta, fuel,
-                                                    args[0], &vred, &fuel);
+                                                    args[0], &vred, &fuel, cache);
                         if (!lz2_v_is_yes(vv2)) {
                             /* 实参归约未完成 ⇒ 守卫**不可判** ⇒
                              * **把它的 verdict 传出去**（不能落回 stuck 而报 YES）。
@@ -1179,7 +1182,8 @@ static lz2_verdict whnf_named(lz2_arena      *a,
                               lz2_fuel        fuel_io,
                               lz2_term        t,
                               lz2_term       *out,
-                              lz2_fuel       *fuel_out);
+                              lz2_fuel       *fuel_out,
+                              lz2_whnf_cache *cache);
 
 /* 「不展开 δ 的 whnf」——**按名字实现**（XA2-06 / P-51.4）。
  *
@@ -1201,7 +1205,7 @@ lz2_verdict lz2_whnf_no_delta(lz2_arena *a, lz2_term t, lz2_term *out) {
     uint32_t buf[1];
     lz2_fuel f = lz2_fuel_default();
     lz2_delta_init(&d, buf, 1u);
-    return whnf_named(a, NULL, 0, &d, f, t, out, NULL);
+    return whnf_named(a, NULL, 0, &d, f, t, out, NULL, NULL);
 }
 
 /* ================================================================== */
@@ -1234,7 +1238,8 @@ static lz2_verdict whnf_named(lz2_arena      *a,
                               lz2_fuel        fuel_io,
                               lz2_term        t,
                               lz2_term       *out,
-                              lz2_fuel       *fuel_out) {
+                              lz2_fuel       *fuel_out,
+                              lz2_whnf_cache *cache) {
     whnf_ops ops;
 
     if (a == NULL || out == NULL) return lz2_v_err(LZ_E_INTERNAL, t);
@@ -1250,13 +1255,13 @@ static lz2_verdict whnf_named(lz2_arena      *a,
         ops.get_body = env->get_body ? env->get_body : no_body;
         ops.is_transparent = env->is_transparent ? env->is_transparent : no_trans;
         return whnf_impl(a, &ops, env->ctx, 1, allow_delta,
-                         delta, fuel_io, t, out, fuel_out);
+                         delta, fuel_io, t, out, fuel_out, cache);
     }
     ops.get_type = no_type;
     ops.get_body = no_body;
     ops.is_transparent = no_trans;
     return whnf_impl(a, &ops, NULL, 0, 0,
-                     delta, fuel_io, t, out, fuel_out);
+                     delta, fuel_io, t, out, fuel_out, cache);
 }
 
 lz2_verdict lz2_whnf_typing(lz2_arena      *a,
@@ -1266,7 +1271,7 @@ lz2_verdict lz2_whnf_typing(lz2_arena      *a,
                             lz2_term        t,
                             lz2_term       *out,
                             lz2_fuel       *fuel_out) {
-    return whnf_named(a, env, 1, delta, fuel_io, t, out, fuel_out);
+    return whnf_named(a, env, 1, delta, fuel_io, t, out, fuel_out, NULL);
 }
 
 lz2_verdict lz2_whnf_conv(lz2_arena      *a,
@@ -1276,7 +1281,7 @@ lz2_verdict lz2_whnf_conv(lz2_arena      *a,
                           lz2_term        t,
                           lz2_term       *out,
                           lz2_fuel       *fuel_out) {
-    return whnf_named(a, env, 1, delta, fuel_io, t, out, fuel_out);
+    return whnf_named(a, env, 1, delta, fuel_io, t, out, fuel_out, NULL);
 }
 
 /* 第三个具名入口（VIS-02 步 B 补登）。
@@ -1291,6 +1296,29 @@ lz2_verdict lz2_whnf_conv(lz2_arena      *a,
  *   而不是让关 δ 只剩一个无 env 的简化版。语义与 `lz2_whnf_no_delta` 相同，
  *   但**收 env 与 Δ**：Δ 仍然初始化（`whnf_impl` 在 allow_delta == 0 时不碰它），
  *   保留它是为了让"没有 Δ 时行为如何"不被隐式依赖（XA2-06）。 */
+
+/* ★ **R756**：带缓存的转换侧归约入口。
+ *
+ * 与 `lz2_whnf_conv` 的唯一差别是它接受一块调用者提供的记忆化表。缓存的**生存期必须
+ * 等于一次判定**：键里含 `delta` 的长度，而该长度在判定边界被清零，跨越一次清零的
+ * 缓存会把上一次判定的结果用在这一次上。
+ *
+ * `cache == NULL` 时与 `lz2_whnf_conv` 逐字等价。
+ *
+ * ⚠ 缓存只在 `ldelta` 的长度于本次计算期间未改变时写入条目（见
+ * `lz2_whnf_cache_should_insert`）：Δ 记录"哪些常量已展开过"，因此展开更多不是
+ * "归约更彻底"，而是另一种归约。 */
+lz2_verdict lz2_whnf_conv_cached(lz2_arena        *a,
+                                 const lz2_env    *env,
+                                 lz2_delta        *delta,
+                                 lz2_fuel          fuel_io,
+                                 lz2_term          t,
+                                 lz2_term         *out,
+                                 lz2_fuel         *fuel_out,
+                                 lz2_whnf_cache   *cache) {
+    return whnf_named(a, env, 1, delta, fuel_io, t, out, fuel_out, cache);
+}
+
 lz2_verdict lz2_whnf_nodelta(lz2_arena      *a,
                              const lz2_env  *env,
                              lz2_delta      *delta,
@@ -1298,5 +1326,5 @@ lz2_verdict lz2_whnf_nodelta(lz2_arena      *a,
                              lz2_term        t,
                              lz2_term       *out,
                              lz2_fuel       *fuel_out) {
-    return whnf_named(a, env, 0, delta, fuel_io, t, out, fuel_out);
+    return whnf_named(a, env, 0, delta, fuel_io, t, out, fuel_out, NULL);
 }
