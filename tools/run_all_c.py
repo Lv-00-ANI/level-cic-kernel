@@ -56,6 +56,17 @@ def main():
     for t in tests:
         exe = os.path.join(BUILD, t[:-2] + (".exe" if os.name == "nt" else ""))
         rel_t = os.path.join("tests", t)
+        # Remove a stale binary before linking.
+        #
+        # Without this the link fails with "cannot open output file" whenever a
+        # previous run left the same executable still running or otherwise held open.
+        # That failure is reported as COMPILE FAIL, which is a false alarm: the
+        # criterion itself is fine. It was observed on Windows, on a different test
+        # each run, which is what made it worth fixing rather than working around.
+        try:
+            os.remove(exe)
+        except OSError:
+            pass
         b = subprocess.run([CC] + CFLAGS + ["-o", exe, rel_t] + srcs,
                            cwd=ROOT, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
