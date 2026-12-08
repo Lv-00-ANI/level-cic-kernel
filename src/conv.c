@@ -76,9 +76,9 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
 
 /* 结构递归：`depth`（结构深度）与 `rpi_depth`（R-PI 嵌套）**都**透传。
  *
- *  **XA2-02**：修前本函数没有 `rpi_depth` 参数 ⇒ 全仓的 R-PI 调用点只能传
- *   `0u` ⇒ `LZ2_MAX_RPI_DEPTH = 32` 是死路径（`conv.c:22-23` 的 "Lock (2)"
- *   自述是假的）。现在它成为一个**真正递减的量**。 */
+ *  `rpi_depth` 是 R-PI 展开的深度，**必须递减**。此前的调用点无法递减它，
+ *  于是 `LZ2_MAX_RPI_DEPTH` 的上限检查从未被触发过 —— 一个写了却永远为假的边界。
+ *  现在它作为参数传递，因此那个上限是真正生效的量。 */
 static lz2_verdict conv_core_rec(lz2_arena     *a,
                                  const lz2_env *env,
                                  lz2_delta     *delta,
