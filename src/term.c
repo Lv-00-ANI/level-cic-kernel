@@ -150,7 +150,7 @@ lz2_verdict lz2_v_err(lz2_err err, lz2_term at) {
         case LZ_E_BAD_REF:           v.cut = LZ2_CUT_LOOKUP;   break;
         case LZ_E_BAD_DEBRUIJN:      v.cut = LZ2_CUT_LOOKUP;   break;
         case LZ_E_OBJ_NOT_FOUND:     v.cut = LZ2_CUT_LOOKUP;   break;
-        case LZ_E_STUCK:             v.cut = LZ2_CUT_LEVEL;    break;    break;
+        case LZ_E_STUCK:             v.cut = LZ2_CUT_LEVEL;    break;
         /* ---- 未分类 ---- */
         case LZ_E_OBJ_READONLY:      v.cut = LZ2_CUT_UNKNOWN;  break;
         case LZ_E_OBJ_BAD_NAME:      v.cut = LZ2_CUT_UNKNOWN;  break;
