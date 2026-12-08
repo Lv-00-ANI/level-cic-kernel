@@ -1,66 +1,94 @@
-/* pos.h -- 极性代数（公开接口
+/* pos.h -- the polarity algebra of a type variable at one position.
  *
- * 对照物：design/kernel/lean-spec/Positivity.lean §1
- * 条文：K-5.6（极性的合成）、K-5.7（代数律）
+ * WHAT THIS MODULE DOES
  *
- * ============================================================================
- * 这个模块的边界（R-INV）
- * ============================================================================
- * **极性判定只读签名，不读体。**
+ *   Defines the three-valued polarity domain used by the positivity judgement, and the
+ *   two composition operators on it. A polarity records how a type variable occurs at a
+ *   position of a constructor argument: not at all, positively, or negatively.
  *
- *   ⇒ 本头文件里**没有** Env / arena / whnf 的任何类型
- *   ⇒ 反过来说："想在这里做 δ 展开"在类型上就写不出来
+ *   `flip` is the polarity seen after crossing one function arrow; `plus` composes two
+ *   occurrences at the same position; `times` composes an outer occurrence with the
+ *   occurrence of the whole subterm. The judgement that assigns a polarity to a
+ *   signature lives in posjudge; this module contains only the algebra, and depends on
+ *   nothing.
  *
- * 本文件只提供**代数部分**（flip / plus / times）。
- * `sp` 的判定在下一个文件（`posjudge.h`），它依赖 `term`。
+ * THE ONE PROPERTY THAT MATTERS
+ *
+ *   The domain has exactly three values. There is no fourth "unknown" value, and no
+ *   function returns an error: every input maps to a value in the domain. This is not a
+ *   simplification. The positivity judgement is defined so that every syntactic form
+ *   has a polarity, including the forms it cannot analyse, which are assigned the
+ *   conservative value. A fourth value would move that decision into every caller.
+ *
+ *   Because the domain is closed, a `switch` over it can be checked exhaustively by the
+ *   compiler. The build uses `-Wswitch -Werror=switch`, so omitting a case is a
+ *   compilation failure rather than a silent default that happens to return an
+ *   acceptable value on the current tests.
+ *
+ * OUT-OF-RANGE INPUTS
+ *
+ *   A C enumeration can hold values outside its enumerators, so the algebra functions
+ *   first test their arguments with `lz2_pol_valid`. A value outside the domain is
+ *   answered with absent: absent is the value that contributes nothing to either
+ *   composition, so a caller that ignored the test cannot thereby turn a variable
+ *   negative. The two composition operators perform this test; `flip` relies on the
+ *   exhaustive switch plus a final return for the same result.
+ *
+ * WHAT THIS MODULE DOES NOT DO
+ *
+ *   It does not inspect terms, signatures or the local context, and it does not decide
+ *   whether a declaration is positive. Its header mentions no type from the term,
+ *   environment or reduction layers, so the operation "unfold a constant here" cannot
+ *   be expressed against this interface at all.
  */
 #ifndef LZ2_POS_H
 #define LZ2_POS_H
 
-/* 极性：类型变量在某个位置的三种出现方式。
+/* The polarity of one occurrence: absent, positive, negative.
  *
- * 与 Lean 的 `inductive Pol where | absent | pos | neg` 一一对应。
- *
- * **注意**：这里**没有**第四个值（比如 `UNKNOWN` / `ERROR`）。
- * 理由：K-5.2 的 SP-5 说"其余 ⟹ Neg"，所以任何情形都有值。
- * ⇒ 若将来需要第四态，那是**规格变更**，不是实现细节。 */
+ * The numbering is part of the interface only in that zero means "no occurrence"; no
+ * code depends on the other two values being adjacent. */
 typedef enum {
-    LZ2_POL_ABSENT = 0,   /* 不出现 */
-    LZ2_POL_POS    = 1,   /* 正出现 */
-    LZ2_POL_NEG    = 2    /* 负出现 */
+    LZ2_POL_ABSENT = 0,   /* the variable does not occur */
+    LZ2_POL_POS    = 1,   /* the variable occurs in positive position */
+    LZ2_POL_NEG    = 2    /* the variable occurs in negative position */
 } lz2_pol;
 
-/* 极性翻转（对合：flip(flip p) == p，见 T-P-6）。
+/* Polarity under one function arrow (an involution: flip(flip p) is p).
  *
- * Lean: `def Pol.flip : Pol → Pol` */
+ *   flip(Absent) = Absent    flip(Pos) = Neg    flip(Neg) = Pos
+ *
+ * The involution is what makes "cross an even number of arrows" disappear; a caller
+ * that needs to cross an odd number must apply this function an odd number of times. */
 lz2_pol lz2_pol_flip(lz2_pol p);
 
-/* 同位置合成 ⊕（K-5.6）。
+/* Composition of two occurrences at the same position.
  *
- *   Absent ⊕ b = b
- *   a ⊕ Absent = a
- *   Pos ⊕ Pos  = Pos
- *   Neg ⊕ Neg  = Neg
- *   Pos ⊕ Neg  = **Neg**（冲突取负，保守）
- *   Neg ⊕ Pos  = **Neg**
+ *   Absent (+) b = b            a (+) Absent = a
+ *   Pos    (+) Pos = Pos        Neg (+) Neg = Neg
+ *   Pos    (+) Neg = Neg        Neg (+) Pos = Neg
  *
- * Lean: `def Pol.plus : Pol → Pol → Pol` */
+ * A conflict is resolved to negative. The direction is deliberate: negative is the
+ * value that forbids the declaration, so an occurrence that is both positive and
+ * negative must not be approved by accident. */
 lz2_pol lz2_pol_plus(lz2_pol a, lz2_pol b);
 
-/* 嵌套合成 ⊗（K-5.6）。
+/* Composition of an outer occurrence with the occurrence of the nested subterm.
  *
- *   Absent ⊗ b = Absent
- *   a ⊗ Absent = Absent
- *   Pos ⊗ b    = b
- *   Neg ⊗ b    = flip b
+ *   Absent (x) b = Absent       a (x) Absent = Absent
+ *   Pos    (x) b = b            Neg (x) b = flip b
  *
- * Lean: `def Pol.times : Pol → Pol → Pol` */
+ * The second row is the reason `flip` exists: a nested occurrence under a negative
+ * position has its polarity reversed. */
 lz2_pol lz2_pol_times(lz2_pol a, lz2_pol b);
 
-/* 值是否在枚举范围内（诊断用，不参与判定）。 */
+/* Whether a value lies in the domain. Diagnostic only; not part of any decision.
+ *
+ * Returns 0 for every value outside the three enumerators. Callers that read a
+ * polarity from untrusted storage use this before applying the algebra. */
 int lz2_pol_valid(lz2_pol p);
 
-/* 名字（诊断用）。 */
+/* Printable name, for diagnostics. Out-of-range values yield "?". */
 const char *lz2_pol_name(lz2_pol p);
 
 #endif /* LZ2_POS_H */

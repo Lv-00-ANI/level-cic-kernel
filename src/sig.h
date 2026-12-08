@@ -1,38 +1,56 @@
-/* sig.h -- 构造子签名与**索引实例化**（CIC-B1 / B1-R2 + B1-2
+/* sig.h -- constructor signatures and index instantiation.
  *
- * 对照：Coq `Inductive`/`Construct` 的返回类型计算；Lean 4 的
- * `inductive_val.ctors` 与 `instantiate`（构造子类型 = `Pi 链`，返回类型在**体**里）。
+ * WHAT THIS MODULE DOES
  *
- * ## 本模块回答的两个问题（只有这两个）
+ *   Given an inductive declaration and a constructor index, produces the constructor's
+ *   signature, and instantiates that signature's indices for a particular scrutinee.
  *
- *   ① 一个 `Ind` 的 `ctors` 表元**应当**长什么样？（B1-R2：形状**规定**）
- *   ② 给定构造子签名与实参，它的**索引**是什么？（索引**实例化**，不是推理）
+ *   The two operations look like bookkeeping and are not. An indexed inductive family
+ *   has constructors whose return types mention indices that the constructor does not
+ *   bind; those are supplied when a value is constructed or eliminated. Getting the
+ *   substitution wrong does not produce an ill-formed type; it produces a well-formed
+ *   type about the wrong index, which then makes an elimination look justified when it
+ *   is not.
  *
- * ##  为什么这不是"推理"
+ *   The signature of a constructor is a Pi chain whose body is the return type:
  *
- * 索引**不是**从实参反推出来的（那要解方程 ⇒ 高阶 unification ⇒ 会引入猜测）。
- * 它由构造子的**声明**唯一决定：
+ *       Pi(a1 : T1). ... Pi(ak : Tk). R
+ *       R = App(... App(I, p1) ..., pm, i1 ... in)
  *
- *     cons : Pi(A:Type). Pi(n:Nat). Pi(x:A). Pi(xs:Vec A n). Vec A (S n)
- *                                                     ^^^^^^^^^^^^^ 返回类型
- *     Construct(Vec, cons, [A, n, x, xs])
- *       ⇒ 索引 = 返回类型里 `pm` 之后的 `n` 个位置，实参代入后 = [S n]
+ *   The first m positions are the parameters, the last n the indices. The chain may
+ *   bind more variables than R mentions: a parameter used only to build the value is
+ *   still bound. The number of positions is therefore not the arity.
  *
- * ⇒ 内核只做一次**确定性代入**（`lz2_subst_var`），没有任何搜索。
- *   `CIC-B1-INDEXED-DESIGN.md` §1.2 的 S1-S3 就是这三步。
+ * ZERO NEW ALGORITHMS
  *
- * ##  形状判定的位置（P-59：在**构造时**判，不是"使用时再判"）
+ *   This file introduces no algorithm of its own. Substitution goes through the kernel's
+ *   single substitution implementation, application spines are walked by the same
+ *   accessors the rest of the kernel uses, and tables are built by the same primitives.
+ *   What remains here is the shape check and four administrative steps: fetch the
+ *   signature, reverse the order, split at a position, build a table.
  *
- * 若形状校验推迟到 `infer`，一个形状坏掉的 `Ind` 就已经进了 arena ⇒
- * 后面**每个**消费者都要自己再判一遍（P-47.1，且必然有人漏判）。
- * ⇒ 落点是本模块的**新入口**，不是 `lz2_ind`：
+ *   The rule behind that: a second implementation of an operation is not cheaper than a
+ *   call to the first one, and it is guaranteed to differ somewhere.
  *
- *   · `lz2_ind`                          **不动**（AUTO 档仍宽松，零回归）
- *   · `lz2_ind_indexed`                  indexed 的新入口：先校验形状，再转调 `lz2_ind`
- *   · `lz2_construct_indices`            签名代入
+ * ORDER IS PART OF THE CONTRACT
  *
- * ⇒ **AUTO 档不收紧**：`indices` 为空 ⇒ `lz2_ind_indexed` 直接转调 `lz2_ind`，
- *   形状规则**一条都不加**（今天 22 个测试里两种形态都有，收紧会红）。
+ *   A de Bruijn index in the body numbers the chain binders from the innermost outward:
+ *   the outermost binder is `Var(k-1)` and the innermost is `Var(0)`. Substitution takes
+ *   its argument array in the opposite order, with `args[0]` replacing `Var(0)`. The
+ *   reversal therefore happens exactly once, in `lz2_construct_indices`, and callers of
+ *   this interface supply the signature's own order. Applying the reversal twice, or
+ *   not at all, produces a type that is well formed and wrong.
+ *
+ * WHAT THIS MODULE DOES NOT DECIDE
+ *
+ *   It does not decide whether a declaration is admissible. Strict positivity is decided
+ *   elsewhere, and level constraints are decided elsewhere. This module assumes both
+ *   have been settled and concerns itself only with what the signature is, not with
+ *   whether it should have been allowed.
+ *
+ *   Keeping that separation is what lets the positivity check read only the declaration.
+ *   If this module also enforced admissibility, the two rules would each rely on the
+ *   other having been applied first.
  */
 #ifndef LZ2_SIG_H
 #define LZ2_SIG_H
@@ -40,206 +58,137 @@
 #include "term.h"
 
 /* ------------------------------------------------------------------ */
-/* ① 构造子声明的**规定形状**（B1-R2）                                  */
+/* The prescribed shape of a constructor declaration                  */
 /* ------------------------------------------------------------------ */
-/* ## 规定（indexed 归纳强制，AUTO 档不要求）
+/* The shape rule applies to indexed families only; for a family without indices the
+ * declaration is accepted as it is. There is exactly one implementation of the rule, and
+ * both public entry points below reach it, so a check added in one path cannot be
+ * bypassed through the other.
  *
- * 一个构造子声明是一个 **`Pi` 链**，且**链的体是返回类型**：
+ * Rejection is by `LZ_E_BAD_REF` except where the rejection is a resource limit, which
+ * keeps its own error code. The distinction matters: "your declaration is malformed" and
+ * "this buffer is too small" call for different reactions, and collapsing them makes the
+ * second look like a mistake in the input.
  *
- *     Pi(a1 : T1). Pi(a2 : T2(a1)). … Pi(ak : Tk(a1..a{k-1})).  R
- *     └──────────────── 绑定 = 构造子的**参数** ────────────────┘  └ 返回 ┘
+ * The rule checks four things:
  *
- *     R 必须是**应用串** `App(App(… App(I, p1) …, pm), i1 … in)`
- *     其中 `I` 是应用串的**头部**（归纳族本身；本层**不**要求它是本 `Ind` 节点 ——
- *     `Construct.ind` 允许是 `Const`，返回类型同理由对象层解析）
+ *   - every table is readable and every element is a non-null term handle;
+ *   - at least one constructor is present;
+ *   - each constructor is a non-empty Pi chain whose body is an application spine, and
+ *     the number of positions is exactly params + indices;
+ *   - the first `params` positions are the corresponding chain variables, position j
+ *     being `Var(k-1-j)` for a chain of k binders.
  *
- *  **本层允许 ≠ 全链允许**
+ * The last check is what makes "the first m positions are parameters" a verified fact
+ * rather than a convention. Without it, a signature that interleaves parameters and
+ * indices still has the right position count, and an elimination that fills the first m
+ * positions would put a parameter where an index was expected. */
+
+/* The number of constructor binders this module can instantiate from stack storage.
  *
- *   上面的"允许 `Const` 头"是**签名分析器**（本模块）的契约：它只检查形状
- *   （`Pi` 链、位置个数、`R` 是应用串），**不解析** `Const → Ind`。
- *
- *   `infer` 在此之上**必须降窄**：它要求应用串头部 `∈ { 本 Ind 节点, Var(p < n_binds) }`
- *   （`infer.c` 的 CTOR-RETURN-HEAD）。理由是本仓的 **K-7.7**：`infer` 不得依赖
- *   对象层，而把 `Const c` 解析成某个 `Ind` 需要 **`Const ↔ Ind` 登记表**（在对象层）。
- *   `infer` 拿不到那张表 ⇒ 它只能**拒绝**，不能"当作同一个归纳"。
- *
- *   ⇒ 一个 `Const` 头的构造子签名，**签名分析器**接受、**`infer`** 拒绝（`BAD_REF`）。
- *     这是**有意的**：拒绝是安全方向；放行一个解析不了的头部，就等于承认
- *     "这个构造子属于某个我说不出名字的归纳族"。
- *
- *   ⇒ 想在 `infer` 里接受 `Const` 头，**唯一**的路是把登记表做成 `infer` 能问的
- *     回调（像 `lz2_env` 那样），那要改产品签名 —— 不在本模块的权限内。
- *     `p1..pm` 是 m 个**参数**位置（m = `Ind.params` 的长度）
- *     `i1..in` 是 n 个**索引**位置（n = `Ind.indices` 的长度）
- *
- * ## 为什么必须是 `Pi` 链（而不是 `Lam`，也不是"裸的类型"）
- *
- *   · `Lam`：构造子**没有计算内容**（它不是函数，而是"一次构造"）。
- *     把参数写成 `Lam` 就是把"参数个数"与"实参个数"的对应关系说成
- *     归约关系 ⇒ 长度校验（B1-U0）失去依据。
- *   · 裸类型（今天的"形态 A"）：**没有返回类型** ⇒ 索引**推不出来**。
- *     这是 `posjudge.c:2047-2094` 兼容两种形态留下的缺口：
- *     形态 A 只是"参数的类型"，它连"参数有几个"都看不出来。
- *
- * ⇒ 这就是 `CIC-B1-INDEXED-DESIGN.md` §3.2 的 B1-R2。
- *
- * ## `n == 0` 的情况（AUTO 档）
- *
- *   索引**空**的归纳（`Bool` / `Nat`）在 MANUAL 档下也**不**强制
- *   "返回类型是应用串"：`Nat : Type` 的返回类型是一个 `Sort`。
- *   ⇒ 判据：`indices` 为空 ⇒ 本模块的检查**全部短路为 OK**。
- *     这就是"AUTO 档不收紧"的**唯一**实现位置（不要在两处写）。 */
-/* 栈缓冲的绑定数上限（**不是**语义上限）。
- *
- * `lz2_construct_indices` 需要一个 `lz2_term` 数组来承载"rev 顺序的实参"。
- * 前这么多个走栈；更多的**本版本如实报 `LZ_E_ARENA_FULL`**（见 H-B2-1）。
- *
- * 为什么它不违反 U-16（禁止固定上限）：
- *   U-16 禁的是**语义**上限（"最多 8 个参数"那种会改变可接受输入集合的常量）。
- *   这里是**缓冲**策略：超出的输入**被资源错误明确拒绝**，不产生错误结果，
- *   也不静默截断。⇒ 它在"能力"上是开放的（改一个数就变宽），
- *   在"今天能跑什么"上是闭的。
- *
- *  诚实边界 **H-B2-1**：`n_binds > LZ2_SIG_STACK_ARGS` 的构造子今天
- *   **不可实例化**（返回 `LZ_E_ARENA_FULL`）。原因是内核**没有栈分配原语**，
- *   而 `lz2_subst_var` 收的是连续数组而不是表。今天是不可达的
- *   （没有任何测试或设计目标有 64 个绑定的构造子）。 */
+ * This is a buffer bound, not a semantic one. `lz2_construct_indices` needs a contiguous
+ * array to hand to the substitution, and the kernel does not allocate; the first
+ * `LZ2_SIG_STACK_ARGS` binders therefore use stack storage, and a constructor with more
+ * binders is refused with `LZ_E_ARENA_FULL` instead of being truncated or guessed at.
+ * The refusal is a named resource error, so a caller can distinguish "not supported at
+ * this size" from "not a valid declaration". */
 #define LZ2_SIG_STACK_ARGS 64
 
-/* 校验 `ind` 是**形状合法的 indexed 归纳**。
+/* Validate that an `Ind` node has the shape prescribed above.
  *
- *   `ind`       必须是 `Ind` 节点
- *   `n_indices` 非 0 ⇒ 本函数做全部形状检查；0 ⇒ 只做"是 Ind 节点"这一步
+ * `ind` must be an `Ind` node. When the family has no indices, the shape rules are not
+ * applied, but the tables and their payloads are still checked: a null table element is
+ * refused in both modes, so the two entry points agree on what is a readable
+ * declaration.
  *
- * 顺带校验每条构造子签名的**绑定数**与 `Construct` 实参数的**同一性依据**：
- * 本函数把签名链走一遍，确认整条链是 `Pi`/`Pi`/…/`Pi` + 体。
+ * Errors: `LZ_E_BAD_REF` for a non-`Ind` node, an unreadable table, a null payload, an
+ * empty constructor table, a constructor that is not a Pi chain, a body that is not an
+ * application spine, a position count that does not match, or a parameter position that
+ * is not the corresponding chain variable; `LZ_E_ARENA_FULL` when the buffer bound above
+ * is exceeded; `LZ_E_INTERNAL` for a NULL arena or output.
  *
- * 错误码
- *   `LZ_E_BAD_REF` ⇒ 不是 `Ind` / 表坏了 / 表元不是 `Pi` 链 /
- *                    体不是应用串 / 参数个数 ≠ `params` 长度 /
- *                    索引个数 ≠ `indices` 长度
- *   `LZ_E_INTERNAL` ⇒ NULL 出参
- *
- *  这是 `lz2_construct_indices` 的**前置条件**，但它也是公开的：
- *   构造 `Ind` 的那一刻就该调它（P-59），而不是等到第一次 `Construct`。 */
+ * This is a precondition of the instantiation below, but it is also public: the moment a
+ * declaration is constructed is the moment to check it, not the first time a value is
+ * built from it. */
 lz2_err lz2_check_inductive_sig(const lz2_arena *a, lz2_term ind);
 
-/* indexed 归纳的**新入口**：先按 B1-R2 校验，再转调 `lz2_ind`。
+/* Build an indexed inductive while checking the prescribed shape first.
  *
- * ## 与 `lz2_ind` 的关系（**不是**另一个实现）
+ * This is not another implementation of `lz2_ind`: it runs the shape check, then calls
+ * `lz2_ind`, so tables, marks and header ordering are built in one place. Checking before
+ * building means a rejected declaration leaves no orphan header in the arena; the table
+ * headers themselves must already exist, and the check only reads them.
  *
- *   1. 校验 `indices` 的长度 `n`
- *   2. `n == 0`（AUTO 档）⇒ **直接** `lz2_ind`，形状规则一条不加
- *   3. `n != 0`（MANUAL 档）⇒ 逐个 `ctors` 表元做 §① 的形状检查
- *   4. **仍然**调 `lz2_ind` 建节点 —— 本函数**不重写**建节点的逻辑
- *      （表头、`mark`、`flags`、先于本节点……那些只在 `term.c` 一处）
- *
- * ## 为什么"先校验后建节点"
- *
- *   校验要遍历 `ctors` 表元，而那些表元**必须**先于 `Ind` 节点（K-2.6）。
- *   在 `lz2_ind` 分配节点**之前**做完 = 失败时 arena 里不留孤儿表头
- *   （`lz2_ind` 自己也是这个顺序，见 `term.c` 的"先检查后分配"）。
- *
- *   ⇒ 代价：本函数要**暂时**把表元交给校验器。校验器只读表元（它们是
- *     arena 里已有的项），不需要构造任何新项 ⇒ **不分配项**，
- *     只可能在"表区要遍历"时不分配（`lz2_table_get` 是纯读）。
- *
- * ## 错误码
- *
- *   `LZ_E_BAD_REF`  —— 形状不合法（MANUAL 档）或 `lz2_ind` 的任一失败
- *   `LZ_E_ARENA_FULL` —— 转调 `lz2_ind` 时表区/项区满
- *   `LZ_E_INTERNAL` —— NULL 出参 */
+ * Errors: those of the shape check, plus those of `lz2_ind` (arena or table area full),
+ * plus `LZ_E_INTERNAL` for a NULL output. */
 lz2_err lz2_ind_indexed(lz2_arena *a, lz2_table params, lz2_table indices,
                         lz2_table ctors, lz2_term *out);
 
 /* ------------------------------------------------------------------ */
-/* ② 索引实例化                                                       */
+/* Index instantiation                                                 */
 /* ------------------------------------------------------------------ */
-
-/* ## 前置（违反 ⇒ 见错误码，**不补参、不猜参**）
+/* Preconditions. A violation is a named error, never a guessed or inserted argument:
  *
- *   · `ind` 是 `Ind`（**不是** `Const`：查不到构造子表 ⇒ `LZ_E_BAD_REF`）
- *   · `idx < ctors` 的长度
- *   · `nargs` **恰好**等于该构造子签名的绑定数（B1-U0）
+ *   - `ind` is an `Ind` node, not a constant reference; a `Const` cannot be resolved to
+ *     a constructor table here, and the answer is `LZ_E_BAD_REF`;
+ *   - `idx` names a constructor; an index beyond the constructor count is
+ *     `LZ_E_INTERNAL`, because the constructor node stores that index without checking it
+ *     and the kernel expects an upstream check to have run;
+ *   - for an indexed family, `nargs` equals the signature's binder count; a mismatch is
+ *     `LZ_E_BAD_REF`. A family without indices is exempt, because its declaration has no
+ *     application spine from which an arity could be derived.
  *
- * ##  AUTO 档（`indices` 为空）也是合法调用（CIC-B3 修）
+ * A family without indices is a legal call: the answer is an empty table and `LZ_OK`.
+ * The empty table is a result, not an error; the caller reads its length to see what was
+ * computed. Refusing the call would push the caller to write a second implementation of
+ * "replace the arguments in the signature body", which is exactly the duplication this
+ * module exists to prevent.
  *
- *   `*out_indices` = **空表**，返回 `LZ_OK`。
+ * The three steps, all deterministic:
  *
- *   修前这里返回 `LZ_E_INTERNAL`（"没有索引可算 ⇒ 不该调"）。那是**错的**，
- *   而且错的方向是**逼出第二份实现**：
+ *   S1  take the signature; for an indexed family, validate its shape;
+ *   S2  substitute the arguments into the return type, left to right;
+ *   S3  read the last n positions of the resulting application spine as the indices.
+ *       For a family without indices, the answer is the empty table.
  *
- *       AUTO 档的索引集合就是**空表** —— 它是**平凡结果**，不是错误
- *       （`Nat` 有参数、没有索引）
- *       ⇒ 返回 INTERNAL ⇒ `infer(Construct)` 只能给 AUTO 档另写一条路径
- *       ⇒ 那条路径会**再实现一遍**"把签名体里的实参换掉"（本函数的 S2）
- *       ⇒ 那正是 P-47.1 要禁止的第二份实现
- *
- *   ⇒ 现在"复用本函数"对两档都成立：调用者读 `*out_indices` 的**长度**
- *     就知道拿到了什么（长度 0 = 没有索引 = 答案，不是沉默）。
- *
- * ## 三步（`CIC-B1-INDEXED-DESIGN.md` §1.2 的 S1-S3，全是确定的）
- *
- *   S1  取签名：`ctors[idx]` = `Pi(x1:T1). … Pi(xk:Tk). R`
- *       （indexed 档额外校验 B1-R2 的形状；AUTO 档**不收紧** —— 与
- *        `lz2_ind_indexed` 的"AUTO 不收紧"是**同一条**判据）
- *   S2  `R` 里把 `x1..xk` 代入 `args[0..k-1]`
- *   S3  代入结果是应用串 `App(… App(I, p1) …, pm, i1 … in)`
- *       ⇒ **取后 n 个**写进 `*out_indices`（前 m 个是参数，顺带校验）
- *       `n == 0` ⇒ **空表**，**不**要求体是应用串（形态 A 的 AUTO 归档也走通）
- *
- * ##  de Bruijn 的代入顺序（本仓历史 bug 最密集处）
- *
- * 签名是 `Pi x1. Pi x2. … Pi xk. R`（x1 **最外层**）。在 `R` 里：
- *
- *     x1 = Var(k-1)   x2 = Var(k-2)  …  xk = Var(0)      （最内层是 Var0）
- *
- * 而 `lz2_subst_var` 的契约是 `Var(i) ⇒ args[i]`（Lean 的 rev 顺序，
- * 见 `subst.h:23-48`）⇒ 要传的**不是** `args`，而是它的**倒序**：
- *
- *     sub[j] = args[k-1-j]     ⇒    Var(k-1) = x1 ⇒ sub[k-1] = args[0] ✓
- *                                   Var(0)   = xk ⇒ sub[0]   = args[k-1] ✓
- *
- *  **这与 β 归约的方向是反的**：
- *     β：`(λx1.λx2.b) a1 a2` 的实参在应用串里是 `[a1, a2]`（正序，与绑定同序），
- *        whnf 剥两层 λ 之后传给 `lz2_subst_var` 的是 `[a2, a1]`（rev）。
- *     这里：调用者给的 `args` 是**正序**（`args[0]` ↔ `x1`，与绑定**同序**），
- *        所以本函数必须先倒序再交给代入器。
- *     ⇒ 两个入口的"自然顺序"不同，**倒序这一步只在这里**（不要改 `subst.h`）：
- *       它已经与 Lean 对齐，动它会把 β 与 ζ 一起改坏。
- *
- * ## 输出
- *
- *   `*out_indices` 是一张**新表**，长度 = `indices` 的长度，元素是**项**
- *   （索引的值，已代入）。`n == 0` 的归纳（AUTO 档）⇒ **空表**（见上）。
- *
- * 错误码
- *   `LZ_E_BAD_REF`   ⇒ 实参个数 ≠ 签名绑定数（B1-U0）/ `idx` 越界 /
- *                      返回类型不是应用串 / 索引个数 ≠ `indices` 长度 /
- *                      参数个数 ≠ `params` 长度 / `ind` 不是 `Ind`
- *   `LZ_E_INTERNAL`  ⇒ `idx` 越界（**内核不变量坏**，不是调用者写错 ——
- *                      `term.c` 的 `lz2_construct` 明写"infer 才拒绝越界"）
- *   `LZ_E_ARENA_FULL` ⇒ 分配失败（表区或项区）/ 绑定数超 `LZ2_SIG_STACK_ARGS` */
+ * Errors: `LZ_E_BAD_REF` for any shape or argument-count violation, for an `ind` that is
+ * not an `Ind`, or for a return type that is not an application spine; `LZ_E_INTERNAL`
+ * for a NULL output or a constructor index beyond the table; `LZ_E_ARENA_FULL` for an
+ * allocation failure, for more positions than `LZ2_SIG_STACK_ARGS`, or for more binders
+ * than the same bound. */
 lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
                               const lz2_term *args, uint32_t nargs,
                               lz2_table *out_indices);
 
 #endif /* LZ2_SIG_H */
 
-/*  **受检的归纳声明** —— 良构 + 正性，返回具名错码。
- * `self` = 本归纳的**约定自由变量 id**（ctor 表里 `Var(self)` 即 `T`）；
- * `*out` 得到**回填后**的 Ind（ctor 里的 `Var(self)` 已换成 Ind 句柄）。
- * 传 `LZ2_POS_SELF_ANON` 表示无约定（将被拒绝）。
- * 任何**产品**归纳定义都必须走这里；`lz2_ind` 是低层构造器（不查）。
+/* The checked declaration path: well-formedness and strict positivity, reported as a
+ * named error.
  *
- *  **R452 实测的局限（必读）**：本入口当前**只能接受非递归归纳**。原因不在本函数，而在
- *   **表示层**：`term.c` 的 `table_pre_ok` 禁止表元引用表头（`v >= self ⇒ BAD_REF`），所以 `Ind`
- *   **无法在自己的构造子表里引用自己**；测试里的 `Var(SELF)` 是**约定**，不是表示层的事实。
- *   详见 `posjudge.c` 的"POS-STRICT"与"再进一步"两节（POS-STRICT 与「再进一步」两节）：那里已将"本内核拒绝自然数"
- *   登记为**已知缺口**，并指出**真正的阻塞是表示层**（允许自引用 / de Bruijn 层号 / registry 间接引用）。
- *   ⇒ 在表示层改好之前，本入口对递归归纳是**空转**的——它能拒绝坏形态，但**没有合法的递归形态可供它放行**。 */
+ * `self` is the conventional free variable that the constructor table uses to stand for
+ * the inductive type; `*out` receives the back-filled `Ind` in which that variable has
+ * been replaced by a handle. The value `LZ2_POS_SELF_ANON` means "no convention", and is
+ * refused.
+ *
+ * A product inductive declaration should go through a checked entry; `lz2_ind` is the
+ * low-level node builder and performs no positivity check. This entry handles the
+ * variable-based convention; `lz2_declare_inductive_c` below handles the
+ * `Const(cid)`-based convention and is the path by which a recursive declaration such as
+ * `Nat := [Sort 0, Const(cid)]` is accepted today.
+ *
+ * Known limitation. The variable-based convention cannot express a recursive constructor
+ * whose return type is the inductive being defined: at the moment the constructor table
+ * is built, the node that the table would have to reference does not exist yet, and the
+ * representation requires table elements to precede the header that owns them.
+ * Consequently this entry accepts non-recursive declarations and rejects the recursive
+ * shapes whose positivity depends on that self-reference. The rejection is a boundary of
+ * the representation, not of the positivity rule. Until the representation changes, a
+ * recursive declaration must use the `Const(cid)` entry. */
 lz2_err lz2_declare_inductive(lz2_arena *a, lz2_term ind, uint32_t self, lz2_term *out);
 
-/*  `Const(cid)` 自引用形式的受检声明（窄版：正性只接受 `Sort`/`Const(cid)`/本归纳句柄）。
- * 对象层的 `cid ↔ ind` 登记由 `lz2_obj_bind_const` 另行完成。 */
+/* The checked declaration path for the `Const(cid)` self-reference convention.
+ *
+ * Positivity accepts `Sort`, `Const(cid)` and a handle to this inductive, and the shape
+ * and well-formedness checks follow. The object layer remains responsible for the
+ * `cid`-to-`Ind` registration; this function does not perform it. */
 lz2_err lz2_declare_inductive_c(const lz2_arena *a, lz2_term ind, uint32_t cid, lz2_term *out);

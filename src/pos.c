@@ -1,53 +1,46 @@
-/* pos.c -- 极性代数（pos 模块
+/* pos.c -- the polarity algebra: the sign an occurrence of a type variable carries.
  *
- * ============================================================================
- * 对照物
- * ============================================================================
- *   Lean 规范：design/kernel/lean-spec/Positivity.lean
- *              §1 的 Pol / Pol.flip / Pol.plus / Pol.times
- *   条文：K-5.2（SP 的四条规则）、K-5.6（极性的合成）
+ * WHAT THIS MODULE DOES
  *
- * ============================================================================
- * 为什么用 switch 而不是 if-链（P-10 的对策，本轮实测有效）
- * ============================================================================
- * P-10：值域小的全函数，测试覆盖不了分支结构。
+ *   Provides the three polarities an occurrence can have -- absent, positive, negative --
+ *   and the three operations the strict-positivity judgement needs on them: `flip`, which
+ *   negates a sign; `plus`, which combines two signs that describe the same position; and
+ *   `times`, which combines two signs where one occurrence lies inside the other. It maps
+ *   polarities to polarities and never looks at a term.
  *
- *   实测：`plus` / `times` 有 9 条组合对拍，全绿。
- *         但「漏掉两处 return ABSENT」这个错法，9 条组合**一条都测不出**
- *         （兜底 `return ABSENT` 恰好给对值）。
+ * WHY THE OPERATIONS ARE EXHAUSTIVE switch TABLES
  *
- *   根因：值域只有 3 个值 ⇒ 非法输入不可表达 ⇒
- *         "漏一条分支"与"兜底返回"在很多输入上不可区分。
+ *   A total function on a three-valued domain can be written as an admission chain ending
+ *   in a fallback. That form has a failure mode no test reaches: a missing branch and a
+ *   fallback that happens to return the intended value are indistinguishable on every
+ *   input of the domain, so the missing branch produces a plausible answer instead of a
+ *   diagnostic. Written as a table with no `default`, the same mistake becomes a compiler
+ *   diagnostic under `-Wswitch`, and the project build raises that diagnostic to a
+ *   failure with `-Werror=switch`.
  *
- *   对策：**用编译器的 `-Wswitch` 替代测试覆盖。**
- *         `-Wswitch` 会在 switch 未覆盖所有枚举值时报警。
+ *   The price is that the tables are longer than the chain they replace, and that a
+ *   missing branch fails the build rather than a test. Both are accepted: a build failure
+ *   appears at the change that causes it.
  *
- * ⇒ **构建用 `-Wswitch -Werror=switch`**，
- *   于是"漏一个 case"从"测试测不出"变成"**编译不过**"。
+ * WHAT IS GIVEN UP
  *
- *   这是本项目第一次用「编译器检查」替代「测试覆盖」。
+ *   The three operations are total on the three representable values and undefined on
+ *   nothing else, because the enum type represents nothing else. A value produced by a
+ *   cast is outside the domain, and the algebra does not reject it: `plus` and `times`
+ *   answer ABSENT for such an operand, which is also a value they answer for well-formed
+ *   input. The two cases therefore cannot be told apart from the result alone, and
+ *   `lz2_pol_valid` exists so that a caller who may receive an out-of-range value can ask
+ *   the question separately.
  *
- * ============================================================================
- * 一个必须说清的代价（诚实项）
- * ============================================================================
- * Lean 侧 `Pol.plus` 是"从上到下第一个匹配"的 **if-链，有兜底**：
+ *   Returning the conservative polarity instead was rejected: it would let an out-of-range
+ *   operand look like an ordinary negative occurrence, and the strict-positivity check
+ *   would then reject a declaration for a reason that does not exist.
  *
- *     | .absent, b => b
- *     | a, .absent => a
- *     | .pos, .pos => .pos
- *     | .neg, .neg => .neg
- *     | _, _       => .neg          ← 兜底
+ * WHAT THIS FILE DOES NOT DO
  *
- * C 侧用 switch **没有兜底**（这正是 `-Wswitch` 要的），
- * 而是把 3×3 = 9 个组合**全部列出**。
- *
- * ⇒ 两边的**表达形式**不同（规则+兜底 vs 穷举表），
- *   但在枚举值域内**结果相同** ⇒ 对拍仍然有效。
- *   等价性由 9 条对拍（`pol_plus_*` / `pol_times_*`）逐条钉住。
- *
- * 若有越界值传入：
- *   Lean 侧不可能发生（类型系统保证）
- *   C 侧由 `lz2_pol_valid` 显式检查
+ *   It does not decide whether a declaration is strictly positive, and it does not walk a
+ *   term to find the positions a variable occupies. Both belong to the strict-positivity
+ *   judgement, which calls into here for the arithmetic of signs and supplies the walking.
  */
 #include "pos.h"
 
@@ -55,15 +48,13 @@
 /* 极性                                                               */
 /* ------------------------------------------------------------------ */
 
-/* Lean（Positivity.lean:42-45）：
+/* 符号翻转：absent 保持不变，pos 与 neg 互换。
  *
- *   def Pol.flip : Pol → Pol
- *     | .absent => .absent
- *     | .pos    => .neg
- *     | .neg    => .pos
+ * 三个 case 全部列出，没有 default。漏掉一个 case 时 `-Wswitch` 报诊断，项目构建以
+ * `-Werror=switch` 把它当作错误，因此"漏一个 case"不会以返回值的形态出现。
  *
- * **switch 无 default** ⇒ `-Wswitch` 保证三个 case 全在。
- */
+ * 函数末尾的 return 只用于满足"控制流到达函数末尾必须有返回值"，在三个 case 穷尽时
+ * 可以证明走不到。它不是兜底：若把它当作兜底，漏 case 就会静默通过。 */
 lz2_pol lz2_pol_flip(lz2_pol p)
 {
     switch (p) {
@@ -71,30 +62,27 @@ lz2_pol lz2_pol_flip(lz2_pol p)
     case LZ2_POL_POS:    return LZ2_POL_NEG;
     case LZ2_POL_NEG:    return LZ2_POL_POS;
     }
-    /* 不可达：-Wswitch 保证上面三个 case 穷尽 `lz2_pol`。
+    /* 不可达：三个 case 已穷尽 `lz2_pol`，漏一个就会在编译期被 `-Wswitch` 拦下。
      *
-     * 但 C 要求有返回值，所以这里必须有个出口。
-     * **不是兜底语义** —— 兜底会让"漏 case"静默通过，
-     * 而这里漏 case 会让 `-Wswitch` **编译失败**，走不到这一行。 */
+     * C 要求控制流到达函数末尾时一定有返回值，所以这里必须有出口。 */
     return LZ2_POL_ABSENT;
 }
 
-/* Lean（Positivity.lean:48-53）：
+/* 同位置合成：两个符号描述同一位置时的合成结果，冲突（pos 与 neg 相遇）取 neg。
  *
- *   def Pol.plus : Pol → Pol → Pol
- *     | .absent, b  => b
- *     | a, .absent  => a
- *     | .pos, .pos  => .pos
- *     | .neg, .neg  => .neg
- *     | _, _        => .neg      -- 冲突 ⇒ 取 neg
+ * 九个组合全部列出，与直接按规则写出的 if-链逐条对应：两个吸收情形
+ * （absent ⊕ b = b、a ⊕ absent = a）、两个同号情形，以及四个冲突情形。
  *
- * C 侧是 3×3 的**全枚举**（9 个 case）。
- */
+ * 冲突取 neg 是保守方向：neg 表示变量在该位置以负出现，严格正性检查据此拒绝声明，
+ * 因此冲突只会让检查多拒，不会让它接受本应拒绝的声明。
+ *
+ * 越界操作数先被判出：返回 absent 而不进入表，调用者经 `lz2_pol_valid` 可以知道
+ * 该结果不承载语义。 */
 lz2_pol lz2_pol_plus(lz2_pol a, lz2_pol b)
 {
     if (!lz2_pol_valid(a) || !lz2_pol_valid(b)) {
-        /* 越界：**显式**返回 ABSENT 并让调用者去查 `lz2_pol_valid`。
-         * 不静默当成 NEG —— 那会掩盖缺陷。 */
+        /* 越界：显式返回 absent，并让调用者去查 `lz2_pol_valid`。
+         * 不静默当成 neg —— 那会掩盖缺陷。 */
         return LZ2_POL_ABSENT;
     }
     switch (a) {
@@ -118,16 +106,13 @@ lz2_pol lz2_pol_plus(lz2_pol a, lz2_pol b)
     return LZ2_POL_ABSENT;
 }
 
-/* Lean（Positivity.lean:56-60）：
+/* 嵌套合成：一个符号描述的变量出现在另一个符号所描述的位置内部。
  *
- *   def Pol.times : Pol → Pol → Pol
- *     | .absent, _ => .absent
- *     | _, .absent => .absent
- *     | .pos, x    => x
- *     | .neg, x    => Pol.flip x
+ * 九个组合全部列出：absent 两侧都吸收（任一操作数为 absent，结果即 absent），pos 保持
+ * 右操作数，neg 把右操作数翻转，即
+ *     pos ⊗ x = x,   neg ⊗ x = flip x,   absent ⊗ x = x ⊗ absent = absent。
  *
- * 同样用 3×3 全枚举。
- */
+ * 越界操作数返回 absent，理由与 `lz2_pol_plus` 相同。 */
 lz2_pol lz2_pol_times(lz2_pol a, lz2_pol b)
 {
     if (!lz2_pol_valid(a) || !lz2_pol_valid(b)) {
@@ -158,14 +143,11 @@ lz2_pol lz2_pol_times(lz2_pol a, lz2_pol b)
 /* 诊断用（不参与判定）                                                */
 /* ------------------------------------------------------------------ */
 
-/* 三个值是否落在枚举范围内。
+/* 值是否落在枚举范围内（诊断用，不参与判定）。
  *
- * **为什么需要它**：switch 的"不可达出口"会掩盖越界。
- * 把检查显式化，调用者可以主动查。
- *
- * ⇒ 这与 GAP-2（getBody 三态）是同一个教训：
- *   "压成两态"会让错误的输入看起来像正常的输入。
- */
+ * 枚举只有三个值，而类型不阻止别的整数经强转进来。若 `plus` / `times` 对越界值静默
+ * 返回一个合法极性，越界输入会以"正常的负出现"的面貌继续流动，缺陷无从发现；把范围
+ * 检查做成可调用的函数之后，调用者可以区分"结果是 neg"与"输入无意义"。 */
 int lz2_pol_valid(lz2_pol p)
 {
     switch (p) {
@@ -173,7 +155,7 @@ int lz2_pol_valid(lz2_pol p)
     case LZ2_POL_POS:    return 1;
     case LZ2_POL_NEG:    return 1;
     }
-    return 0;   /* 越界 ⇒ 0，**不是** 1 */
+    return 0;   /* 越界 ⇒ 0，不是 1 */
 }
 
 const char *lz2_pol_name(lz2_pol p)
