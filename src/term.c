@@ -1,8 +1,51 @@
-/* term.c -- 项表示实现
+/* term.c -- terms, the arena that holds them, and structural equality.
  *
- * 对照 Lean 4：src/kernel/expr.h / expr.cpp
- * 禁递归、无 malloc、无引用计数。
+ * WHAT THIS MODULE DOES
+ *
+ *   Owns the representation. Everything else in the kernel builds on it, so the two
+ *   properties below are the ones that constrain the rest of the design.
+ *
+ * NO RECURSION, NO ALLOCATION, NO REFERENCE COUNTING
+ *
+ *   Every traversal in this file uses an explicit stack whose capacity is a compile-time
+ *   constant, and every allocation comes out of the caller's arena. A term therefore
+ *   cannot fail for a reason the caller cannot predict: either the arena has room or it
+ *   reports LZ_E_ARENA_FULL.
+ *
+ *   This is why the kernel can bound its own resources, and why it can be used inside a
+ *   larger program without a hidden failure mode in the middle of a proof.
+ *
+ * THE ARENA IS MONOTONE
+ *
+ *   Nodes are appended and never moved, so a handle stays valid for as long as the arena
+ *   exists, and two handles compare equal exactly when they denote the same node. A
+ *   rewind (lz2_arena_rewind) can only give back the tail; it never relocates anything.
+ *
+ * STRUCTURAL EQUALITY AND ITS TWO ANSWERS
+ *
+ *   lz2_struct_eq answers "are these the same tree". Its 0 has two meanings that must not
+ *   be confused: "compared and they differ", and "could not finish comparing". The
+ *   second happens when the pending-pair stack runs out, which for a deep term is not a
+ *   defect but a budget.
+ *
+ *   lz2_struct_eq_decided reports which of the two happened. Any caller that would act on
+ *   "different" must use it: treating an exhausted comparison as a difference makes the
+ *   kernel reject terms that are in fact well typed, and the mistake is silent.
+ *
+ *   A parallel implementation, lz2_struct_eq_slow, computes the same answer by a
+ *   different route. It exists to be compared against: two independent computations
+ *   agreeing is evidence, whereas one computation agreeing with itself is not. It is
+ *   deliberately not merged with the fast path.
+ *
+ * FREE-VARIABLE BOOKKEEPING
+ *
+ *   Each node records the smallest free de Bruijn index in its subtree. The encoding
+ *   distinguishes "no free variables" from "unknown", and the distinction is load
+ *   bearing: unknown means a caller must traverse, while "none" licenses skipping the
+ *   whole subtree. The value is recomputed on construction and never patched afterwards,
+ *   which is what keeps it consistent with the immutable-node rule.
  */
+
 #include "term.h"
 
 /* 前置声明（定义在文件尾）。 */
