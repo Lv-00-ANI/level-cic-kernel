@@ -1,6 +1,37 @@
-/* test_expect.c -- 测试期望的权威来源（实现
+/* test_expect.c -- the single source of expected values used by the criteria.
  *
- * 只在测试编译（LZ2_TEST_BUILD）。不进生产路径。
+ * WHAT THIS MODULE DOES
+ *
+ *   Holds the constants and verdicts that the criteria compare against. A criterion that
+ *   needs to know "this must be INC" or "this level must be 0" asks here rather than
+ *   spelling the value inline.
+ *
+ * WHY IT IS A MODULE AND NOT A MACRO
+ *
+ *   An expected value written inline in a criterion is a fact with no owner. Two criteria
+ *   that assert the same value will eventually assert slightly different values, and
+ *   neither copy will be the obviously correct one to change.
+ *
+ *   Keeping the expectations here means a change to a rule produces exactly one failing
+ *   criterion per site it affects, and that the failure names the expectation rather than
+ *   an anonymous literal.
+ *
+ * TEST-ONLY, AND ENFORCED BY THE BUILD
+ *
+ *   The whole file is inside `LZ2_TEST_BUILD`. In a production build it contributes no
+ *   symbols at all, so a production caller cannot reach it even by mistake. The guarantee
+ *   is a property of the build, not of a review comment saying "do not use this".
+ *
+ * WHAT THIS MODULE DOES NOT DO
+ *
+ *   It does not run comparisons, count failures, or print anything. Those belong to each
+ *   criterion, which decides for itself what a mismatch means -- a criterion may treat a
+ *   mismatch as a failure, or as the expected outcome of a mutation control.
+ *
+ *   It does not encode judgements about what is *correct*. It encodes what the kernel is
+ *   currently specified to answer. When a criterion and this file disagree, the dispute is
+ *   about the specification, not about arithmetic -- and that is a decision for a person,
+ *   not for either file.
  */
 #include "test_expect.h"
 
