@@ -31,5 +31,5 @@ make            # build and run every criterion
 src/      kernel sources (one module = one .c + one .h)
 tests/    the criteria; each one pins a specific property
 docs/     design notes (being reorganised)
-tools/    the few scripts needed to run the criteria
+tools/    one script: build and run every criterion
 ```
