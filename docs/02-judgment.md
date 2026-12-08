@@ -61,6 +61,30 @@ typedef struct lz2_fuel {
 
 预算在调用链上**严格不增**。一个调用不会因为把预算传下去而获得更多。
 
+### 2.1 一处与实现对不上，已按实现改正
+
+上文写"深度不足需要更大的栈"。**实现里并没有可调的深度预算**：
+
+    conv.c   depth >= LZ2_MAX_STRUCT_DEPTH  => CUT_DEPTH   \uff08\u7f16\u8bd1\u671f\u5e38\u91cf\uff09
+    infer.c  c->depth >= LZ2_MAX_STRUCT_DEPTH => CUT_DEPTH \uff08\u540c\u4e0a\uff09
+
+两处都只读那个常量，`fuel.depth` 在 `infer.c` 与 `conv.c` 中**一次都没有出现**
+（扫描该字段的预算值从 1 到 100000，结果没有任何差别）。
+
+⇒ 因此：
+
+```text
+CUT_DEPTH \u4e0d\u80fd\u901a\u8fc7"\u52a0\u5927\u9884\u7b97\u91cd\u8bd5"\u6d88\u9664\u3002
+\u8981\u6539\u53d8\u8fd9\u4e2a\u754c\uff0c\u53ea\u80fd\u6539 LZ2_MAX_STRUCT_DEPTH \u5e76\u91cd\u65b0\u7f16\u8bd1\u3002
+```
+
+这使 "INC 表示可以用更大预算重试" 这句话**对 `CUT_FUEL` 成立、对 `CUT_DEPTH` 不成立**。
+两者在接口上同类，在处置上不同 —— 调用方若只按"INC 就重试"处理，会在深度超限上
+无限重试而没有进展。
+
+`lz2_fuel.depth` 字段因此是一个**未被使用的字段**。它是有意保留（为将来可调）还是
+遗留，本文不作判断；这里只记录它当前不生效。
+
 ---
 
 ## 3 转换判定（conv）
