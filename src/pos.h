@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 极性代数（公开接口）
+/* pos.h -- 极性代数（公开接口
  *
  * 对照物：design/kernel/lean-spec/Positivity.lean §1
  * 条文：K-5.6（极性的合成）、K-5.7（代数律）

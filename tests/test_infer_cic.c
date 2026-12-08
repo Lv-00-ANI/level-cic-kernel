@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · `infer(Ind)` / `infer(Construct)` 测试（CIC-B3）
+/* test_infer_cic.c -- `infer(Ind)` / `infer(Construct)` 测试
  *
  * ============================================================================
  * 本文件钉住的东西（阶段 B 块 2 / 块 3）

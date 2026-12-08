@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · ι / ζ 归约测试（CIC-A4）
+/* test_reduce_iota_zeta.c -- ι / ζ 归约测试
  *
  * ## 这一轮把归约从 4 条变成 6 条
  *

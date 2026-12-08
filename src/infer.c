@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 类型推断实现
+/* infer.c -- 类型推断实现
  *
  * 对照 Lean 4：type_checker.cpp 的 infer_type_core
  */

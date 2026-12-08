@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · `env_adapter` 实现（见 env_adapter.h 的长注释） */
+/* env_adapter.c -- `env_adapter` 实现（见 env_adapter.h 的长注释） */
 #include "env_adapter.h"
 
 /* 四个回调的 `ctx` 都是 `lz2_obj_pool *`（由 `lz2_env_from_obj` 设置）。

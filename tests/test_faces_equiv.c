@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 可见面等价性测试（VIS-01 / REFERENCE-KOKA-ANDROMEDA §4.1 的 (a)）
+/* test_faces_equiv.c -- 可见面等价性测试（VIS-01 / REFERENCE-KOKA-ANDROMEDA §4.1 的 (a)
  *
  * ============================================================================
  * 这个文件**只回答一个问题**，并且允许答案是否定的

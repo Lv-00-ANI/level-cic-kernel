@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 宇宙层级实现
+/* level.c -- 宇宙层级实现
  *
  * 对照 Lean 4：level.cpp
  * 我们的层级是自然数，所以 normalize / equiv / geq 都退化成整数运算。

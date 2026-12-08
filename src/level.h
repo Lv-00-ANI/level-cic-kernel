@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 宇宙层级
+/* level.h -- 宇宙层级
  *
  * 对照 Lean 4：src/kernel/level.h（198 行）/ level.cpp（489 行）
  *

@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 构造子签名与**索引实例化**（CIC-B1 / B1-R2 + B1-2）
+/* sig.h -- 构造子签名与**索引实例化**（CIC-B1 / B1-R2 + B1-2
  *
  * 对照：Coq `Inductive`/`Construct` 的返回类型计算；Lean 4 的
  * `inductive_val.ctors` 与 `instantiate`（构造子类型 = `Pi 链`，返回类型在**体**里）。

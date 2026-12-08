@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 唯一遍历引擎实现
+/* rewrite.c -- 唯一遍历引擎实现
  *
  * 对照 Lean 4：replace_fn.h:100-162
  *

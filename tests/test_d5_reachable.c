@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · **D5（分支可达性）** 的验收测试
+/* test_d5_reachable.c -- **D5（分支可达性）** 的验收测试
  *
  *  F-2（）：**本文件曾被改名成 `probe_d5_reachable.c`，现已改回。**
  *

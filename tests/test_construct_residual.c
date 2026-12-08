@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · `inf_construct_residual`（AUDIT-C1 的 #5）
+/* test_construct_residual.c -- `inf_construct_residual`（AUDIT-C1 的 #5
  *
  * ============================================================================
  *  它钉住什么

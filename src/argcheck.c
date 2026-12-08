@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 构造子实参的**逐位**检查（CIC-B4）
+/* argcheck.c -- 构造子实参的**逐位**检查
  *
  * 对照：Coq `type_of_constructor` 前的实参检查 / Lean 4 `inductive.cpp` 的
  *       `check_ctor_type`（逐个显式参数做 `is_def_eq`）。

@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 项表示实现
+/* term.c -- 项表示实现
  *
  * 对照 Lean 4：src/kernel/expr.h / expr.cpp
  * 禁递归、无 malloc、无引用计数。

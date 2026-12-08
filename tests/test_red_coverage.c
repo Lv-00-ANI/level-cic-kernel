@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · red_check 抓出来的两个假红
+/* test_red_coverage.c -- red_check 抓出来的两个假红
  *
  * red_check.py 报告：
  *   whnf:no_lift        假红（打坏后仍全绿）⇒ 没有用例触发 lift

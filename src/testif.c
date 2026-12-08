@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 测试接口（**§7A.1 的 MX_TI**）
+/* testif.c -- 测试接口（**§7A.1 的 MX_TI**
  *
  * ## 整段只在 `LZ2_TEST_BUILD` 里
  *

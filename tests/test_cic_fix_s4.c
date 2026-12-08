@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · `Fix` 的 **S4** 判据（`R` 与 `wf` 必须成对）
+/* test_cic_fix_s4.c -- `Fix` 的 **S4** 判据（`R` 与 `wf` 必须成对
  *
  * 规范出处：
  *   · `design/kernel/CIC-A5-FIX-WF-DESIGN.md` §2.3（S4 的原文与理由）

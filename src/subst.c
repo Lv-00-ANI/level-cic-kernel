@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 批量代入实现
+/* subst.c -- 批量代入实现
  *
  * 对照 Lean 4：instantiate.cpp:15-38
  *

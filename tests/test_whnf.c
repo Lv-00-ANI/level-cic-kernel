@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · whnf 测试
+/* test_whnf.c -- whnf 测试
  *
  * 重点：若（src/kernel）在这里出过两个错
  *   S-01(a)  代入时 Var(k) 无条件降 1，每层 Lam/Pi 都当命中层

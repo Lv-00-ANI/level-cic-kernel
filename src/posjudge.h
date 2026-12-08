@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 严格正性判定（公开接口）
+/* posjudge.h -- 严格正性判定（公开接口
  *
  * 对照物：design/kernel/lean-spec/Positivity.lean §2（spSpine / sp）
  * 条文：K-5.2（SP-1..SP-5）、K-5.3（R-INV）、K-5.4（不读体）

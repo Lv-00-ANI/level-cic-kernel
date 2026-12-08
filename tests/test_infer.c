@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · infer（M5-lite）测试
+/* test_infer.c -- infer（M5-lite）测试
  *
  * 重点：
  *   1  Pi 的层级（K-2.8，若R2-01 的错法）

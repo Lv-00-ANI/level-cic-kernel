@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 构造子签名与索引实例化（实现）
+/* sig.c -- 构造子签名与索引实例化（实现
  *
  * 设计与判据：`design/kernel/CIC-B1-INDEXED-DESIGN.md` §1.2 / §3.2（B1-R2）/ §6.1 B1-2；
  * 头文件的契约见 `sig.h`。

@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 唯一遍历引擎
+/* rewrite.h -- 唯一遍历引擎
  *
  * 对照 Lean 4：src/kernel/replace_fn.h:100-162（replace_rec_fn）
  *

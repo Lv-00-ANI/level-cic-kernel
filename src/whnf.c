@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · whnf 实现
+/* whnf.c -- whnf 实现
  *
  * 对照 Lean 4：type_checker.cpp:455-540（whnf_core）
  *

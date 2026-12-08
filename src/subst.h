@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · 批量代入（公开接口）
+/* subst.h -- 批量代入（公开接口
  *
  * 对照 Lean 4：instantiate.cpp（249 行）
  *

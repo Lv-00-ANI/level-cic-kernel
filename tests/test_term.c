@@ -1,4 +1,4 @@
-/* LevelZero 内核 v2 · term + rewrite 的测试
+/* test_term.c -- term + rewrite 的测试
  *
  * 重点测 D-1（唯一遍历引擎）的语义：
  *   · offset 在绑定体里 +1
