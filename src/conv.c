@@ -1155,10 +1155,6 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
      *  u 侧根本没有分支、对称段写在 `switch` 之后（走不到）、以及混合分支与
      *  兜底出口对同一对项给不同答案。三次的原因都不是规则错，而是位置或
      *  覆盖面错。 */
-    if (nt->tag == (uint8_t)LZ2_T_CASE || nt->tag == (uint8_t)LZ2_T_FIX ||
-        nu->tag == (uint8_t)LZ2_T_CASE || nu->tag == (uint8_t)LZ2_T_FIX) {
-        return lz2_v_inc(LZ2_CUT_UNKNOWN, tw);
-    }
     return lz2_v_no();
 }
 
@@ -1342,8 +1338,6 @@ lz2_verdict lz2_conv(lz2_arena     *a,
      *  这不引入假 YES：`lz2_conv_core` 是**纯结构**判定（无反 R-PI），它说 YES
      *  就真的是结构相等 ⇒ 无论 R-PI 怎么答，YES 都成立。
      *  ⇒ 方向永远是**变窄**，多出来的 YES 只来自结构相等这个**可证**的理由。 */
-    return lz2_conv_core(a, env, delta, hooks, 0u, t, u);
-
     return lz2_conv_core(a, env, delta, hooks, 0u, t, u);
 }
 
