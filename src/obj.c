@@ -1026,23 +1026,18 @@ lz2_err lz2_obj_set_payload(lz2_obj_pool *p, lz2_handle h, lz2_term payload)
 {
     struct lz2_obj_ent *e = ent_get_mut(p, h);
     if (e == NULL) return LZ_E_BAD_REF;
-    /*  **OBJ-RO-BIND（）**：`cid != 0` 的槽是**常量绑定**，
-     * 它的 `payload` 是登记表的**被登记值** —— 只能由
-     * `lz2_obj_bind_const` 写。
+    /*  `cid != 0` 的槽是**常量绑定**，它的 `payload` 是登记表的被登记值，
+     *  只能由 `lz2_obj_bind_const` 写。
      *
-     * 实测 修前可以：
+     *  放行会造成什么：`bind_const` 自己拒绝 `LZ2_TERM_NONE`，但一个通用的 term
+     *  载荷写入函数可以把它写进去，于是 `resolve_const` 从此返回 0；
+     *  两项操作都返回成功，而绑定已经被静默抹掉。同理它可以静默改写信封映射。
      *
-     *     bind_const(p, 901, 0x5678, &hb);   // OK
-     *     set_payload(p, hb, LZ2_TERM_NONE); // OK —— 但 bind_const 自己拒绝 NONE
-     *     resolve_const(p, 901, &out);       // OK + out == 0  ← 静默抦开绑定！
-     *     set_payload(p, hb, 0x9999);        // OK
-     *     resolve_const(p, 901, &out);       // OK + out == 0x9999  ← 映射被静默重写！
+     *  ⇒ 通用的 term 载荷写入函数**绕过了登记表的不变量**（`ind != NONE`），
+     *    因此在常量绑定槽上必须拒绝，而不是尽力而为。
      *
-     * ⇒ 通用的 term 载荷 setter 绕过了登记表的不变量
-     *   （`ind != NONE`）。用现成的 `LZ_E_OBJ_READONLY`（65，之前无人用）。
-     *
-     *  若将来要"一个对象既是 Const 又有 term 载荷"，
-     *   正确方向是**拆成两个字段**，不是让 setter 任意覆盖登记值。 */
+     *  若将来需要"一个对象既是常量又有 term 载荷"，正确方向是拆成两个字段，
+     *  不是让写入函数任意覆盖登记值。 */
     if (e->cid != 0u) return LZ_E_OBJ_READONLY;
     e->payload = (uint32_t)payload;
     return LZ_OK;
