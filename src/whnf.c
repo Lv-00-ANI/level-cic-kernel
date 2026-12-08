@@ -1,13 +1,58 @@
-/* whnf.c -- whnf 实现
+/* whnf.c -- weak head normal form.
  *
- * 对照 Lean 4：type_checker.cpp:455-540（whnf_core）
+ * WHAT THIS MODULE DOES
  *
- * 结构照抄：
- *   头部循环 + 应用串 + 一次剥多层 lambda 再批量代入
+ *   Reduces a term until its head is in normal form, and stops there. Arguments and
+ *   abstraction bodies are left untouched, because that is exactly as much reduction as
+ *   the conversion checker needs.
  *
- * **代入走 rewrite 引擎**（M1），不手写替换 ——
- * 若的 lz_subst 手写了两版都错（S-01(a)）。
+ *   Four rules can fire on a head: beta, delta, zeta, iota. Everything else is already
+ *   a head normal form.
+ *
+ * SHAPE OF THE LOOP
+ *
+ *   A head loop, not a recursion. A term is decomposed into its application spine, the
+ *   head is reduced, and the spine is rebuilt. This shape is what makes "reduce to whnf"
+ *   cost time proportional to the spine rather than to the whole term.
+ *
+ *   Beta eliminates several lambdas at once and substitutes in a batch. Handling one
+ *   lambda per step is simpler to write and wrong in an observable way: a spine of the
+ *   form App(App(Lam, a), b) would come back only partly reduced. One call must consume
+ *   the whole spine.
+ *
+ * SUBSTITUTION GOES THROUGH THE REWRITE ENGINE
+ *
+ *   There is no hand-written substitution here. Substitution is the one operation that
+ *   must have a single implementation, because two implementations of it differ in
+ *   exactly the corner cases -- shadowing, lifting, capture -- that are hardest to test.
+ *   The rewrite engine is that single implementation; this file calls it.
+ *
+ * DELTA AND THE DELTA SET
+ *
+ *   Delta unfolding is not just a flag. Unfolding a constant records it in a set, so the
+ *   same constant is not unfolded twice. That set is passed in by the caller and is
+ *   shared across a judgment, which has two consequences worth stating:
+ *
+ *     - "more unfolding permitted" is not "more reduction". A larger set means fewer
+ *       constants remain unfoldable, so it is a different reduction, not a deeper one.
+ *     - a whnf result is only valid for the delta state it was computed under. This is
+ *       why the memo table keys on the set's length.
+ *
+ * MISSING CONSTANTS ARE AN ERROR, NOT AN OPAQUE TERM
+ *
+ *   When the environment cannot resolve a constant, this file reports LZ_E_BAD_REF
+ *   rather than treating the constant as opaque. The distinction matters: an opaque
+ *   constant is a declaration the environment chose not to unfold, while a missing one
+ *   is a reference to something that does not exist. Silently treating the second as the
+ *   first makes a broken environment look like a working one.
+ *
+ * NO NODE IS EVER MODIFIED
+ *
+ *   Reduction allocates new nodes. The input keeps its handle and its contents, so "the
+ *   result has the same handle" means no rule fired, and two callers may hold the same
+ *   term without coordinating.
  */
+
 #include "whnf.h"
 #include "whnf_cache.h"
 #include "rewrite.h"
