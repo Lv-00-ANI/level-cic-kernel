@@ -1051,9 +1051,11 @@ lz2_err lz2_obj_set_payload(lz2_obj_pool *p, lz2_handle h, lz2_term payload)
 lz2_err lz2_obj_payload(const lz2_obj_pool *p, lz2_handle h, lz2_term *out)
 {
     const struct lz2_obj_ent *e;
-    /*  **OBJ-BOUNDARY**：`out == NULL` 是**调用者的用法错** ⇒ `INTERNAL`，
-     * 与 `create` / `bind_const` / `resolve_const` 一致；
-     * 而"句柄坏了"才是 `BAD_REF`。修前两者合并成 `BAD_REF`。 */
+    /*  `out == NULL` 是**调用者的用法错** ⇒ `INTERNAL`，与 `create` / `bind_const` /
+     *  `resolve_const` 一致；而"句柄坏了"才是 `BAD_REF`。
+     *
+     *  两者必须给不同的码：把用法错报成 `BAD_REF` 会让调用者以为手里那个句柄是错的，
+     *  于是去查一个根本不存在的对象生命周期问题。 */
     if (out == NULL) return LZ_E_INTERNAL;
     e = ent_get(p, h);
     if (e == NULL) return LZ_E_BAD_REF;
