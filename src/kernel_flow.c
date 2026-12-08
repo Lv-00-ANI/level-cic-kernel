@@ -1,13 +1,42 @@
-/* kernel_flow.c -- 总流程实现（只编排，无业务 —— K-7A.12
+/* kernel_flow.c -- the top-level operations, and nothing else.
  *
- * 本文件**不含**任何判定规则。它的每个函数体都应该是
- * "参数检查 + 调下层 + 拼装返回值"三段式。
+ * WHAT THIS MODULE DOES
  *
- * 判据（K-7A.10）：圈复杂度 <= **5**（阈值在 2026-11 从 3 改成 5 ——
- * 3 是从 K-7A.5 那个"无防御判空"的顶层函数照搬来的；
- * 本文件有判空链 ⇒ 3 会让任何带 3 个判空的 C 函数都过不了。
- * 今天最大是 4（`kernel_args_ok`））。
+ *   Exposes the kernel's public operations: initialise, declare, check, add a rewrite
+ *   rule, and the small queries over them. Every function here is one of three shapes:
+ *   validate the arguments, call the layer that owns the rule, assemble the result.
+ *
+ * WHY IT CONTAINS NO RULES
+ *
+ *   A judgement rule stated in two places will eventually be stated two different ways.
+ *   This file exists so that the public surface has somewhere to live that is not inside
+ *   any of the layers that own rules -- which means a change to a rule has exactly one
+ *   place to be made, and this file is never that place.
+ *
+ *   The practical test is mechanical: if a function here needs to know what a term *means*
+ *   rather than what its arguments are, the logic belongs in the layer below.
+ *
+ * WHY THE BRANCHING LIMIT IS FIVE AND NOT THREE
+ *
+ *   The limit exists to keep "no business logic here" checkable by counting. The original
+ *   value of three came from a function that had no defensive checks at all; a function
+ *   that validates three arguments legitimately needs three branches before it calls
+ *   anything. A limit of three would therefore have rejected every correct function and
+ *   proved nothing.
+ *
+ *   Five admits the argument-validation shapes this file actually needs while still
+ *   rejecting the shapes that indicate a rule has leaked upward. The largest function
+ *   currently uses four.
+ *
+ * WHAT THIS MODULE ASSUMES
+ *
+ *   That the lower layers validate what they are given. Most of the null checks here exist
+ *   for the caller's benefit -- reporting a named error at the boundary -- not because the
+ *   layer below would misbehave without them. Where a lower layer already rejects an
+ *   argument, this file does not repeat the check: the second check would be the one that
+ *   eventually disagrees with the first.
  */
+
 #include <string.h>
 
 #include "kernel_flow.h"
