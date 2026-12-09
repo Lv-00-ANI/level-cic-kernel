@@ -2278,8 +2278,19 @@ int lz2_is_prop_wrong(const lz2_arena *a, lz2_term T)
  *
  * Lean: `def piLevelWrong (domTyLvl bodLvl : Level) : Level :=
  *          if toNat bodLvl = 0 then .zero else .max (domLvl domTyLvl) bodLvl`
- * ⇒ 与正确版的差别：正确版用 `predOf codTyLvl`，错版用 `bodLvl` 本身。
- */
+ *
+ * ⚠ **它并不"错"：它与正确的 `lz2_level_of_pi` 完全相同。**
+ *
+ * 这里的注释曾写"与正确版的差别：正确版用 `predOf codTyLvl`，错版用 `bodLvl`
+ * 本身"。实测否证了那句话：把两个函数在 96×96 = 9216 个 (dom, cod) 格上逐格比较，
+ * **差异为 0**。
+ *
+ * 结构上也说得通：两者都在 `bod == 0` 时早退，否则取 `max(dom_lvl(dom), bod)`。
+ * 没有任何一版用 `predOf`，所以那句"差别"描述的是一份不存在的实现。
+ *
+ * ⇒ 本函数**不能**充当"错误版与正确版不同"这条判据的反例 ——
+ *    它示范不了任何东西。它零调用，且即便被调用也只会给出与正确版相同的答案。
+ *    处置（删除 / 重新设计一个真正的错版）未定，见 `posjudge.h` 的说明。 */
 lz2_level lz2_pi_level_buggy(lz2_level dom_ty_lvl, lz2_level bod_lvl)
 {
     lz2_level d;
