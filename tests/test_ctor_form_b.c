@@ -26,6 +26,15 @@
  *
  *   ① 形态 B 的零元构造子 ⇒ **YES + out == ind**（修前是 INC/CUT_LEVEL）
  *   ② 形态 A 的平签名     ⇒ **仍是 INC/CUT_LEVEL**（证明修复没有"什么都给 YES"）
+ *
+ * ## 违规样例（文件内反向控制）
+ *
+ *   `bad_flat_is_level`  修前的那条守卫：平签名**一律** INC/CUT_LEVEL，
+ *                        于是形态 B 的零元构造子也被拒（判据 ① 要的是 YES）。
+ *   `bad_flat_returns_ind` 过宽的方向：平签名**一律** YES + out = ind，
+ *                        于是形态 A 的平签名也被接受（判据 ② 要的是 INC/CUT_LEVEL）。
+ *   ↯ 反向变异实测：`src/infer.c` 把守卫 `ctor != ind && n_binds == 0u && n_pos == 0u`
+ *     改回 `n_binds == 0u && n_pos == 0u` ⇒ 本判据红（判据 ① 报 INC）。
  */
 #include "infer.h"
 #include "posjudge.h"
@@ -74,6 +83,29 @@ static lz2_verdict inf(lz2_theta *th, lz2_delta *dl, lz2_term t, lz2_term *out)
     env.get_height = NULL;
     env.ctx = NULL;
     return lz2_infer(&g_a, &env, th, dl, lz2_fuel_default(), t, out, NULL);
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例（文件内反向控制）：平签名的两种错误处理                     */
+/* ------------------------------------------------------------------ */
+/* 修前的那条守卫 `if (n_binds == 0 && n_pos == 0) return INC(CUT_LEVEL)`
+ * 不区分"形态 A（ctors[0] = Sort1）"与"形态 B（ctors[0] = ind）"：
+ * 形态 B 的零元构造子也被拒成 INC/CUT_LEVEL（判据 ① 要的是 YES）。 */
+static lz2_verdict bad_flat_is_level(uint32_t n_binds, uint32_t n_pos, lz2_term ctor)
+{
+    if (n_binds == 0u && n_pos == 0u) return lz2_v_inc(LZ2_CUT_LEVEL, ctor);
+    return lz2_v_inc(LZ2_CUT_UNKNOWN, ctor);   /* 本对照只模型化"平签名"这一格 */
+}
+
+/* 过宽的方向：把"平签名"一律当成"返回类型就是 Ind 自己"
+ * ⇒ 形态 A 的平签名也得到 YES + out = ind（判据 ② 要的是 INC/CUT_LEVEL）。 */
+static lz2_verdict bad_flat_returns_ind(uint32_t n_binds, lz2_term ind, lz2_term *out)
+{
+    if (n_binds == 0u) {
+        *out = ind;
+        return lz2_v_yes();
+    }
+    return lz2_v_err(LZ_E_BAD_REF, ind);
 }
 
 int main(void)
@@ -236,6 +268,40 @@ int main(void)
         out = 0;
         ck(lz2_v_is_yes(inf(th, &dl, app, &out)) && out == nn,
            "\u2464 **infer(S O) \u21d2 YES && out == nat**\uff08\u9012\u5f52\u5f52\u7eb3\u5b8c\u6574\u53ef\u7528\uff09");
+    }
+
+    /* ---- 反向控制：平签名的两种错误处理都必须被判据抓到 ---- */
+    {
+        lz2_term c0b = 0, ca2 = 0, ty2 = 0;
+        lz2_verdict vB, vA, wB, wA;
+
+        ck(lz2_construct(&g_a, b, 0u, emp, &c0b) == LZ_OK,
+           "反向控制 setup: 形态 B 的零元 Construct");
+        ck(lz2_construct(&g_a, a, 0u, emp, &ca2) == LZ_OK,
+           "反向控制 setup: 形态 A 的零元 Construct");
+
+        ty2 = 0;
+        vB = inf(th, &dl, c0b, &ty2);
+        ck(lz2_v_is_yes(vB) && ty2 == b,
+           "反向控制对照：形态 B 正确实现 YES + out = ind");
+
+        wB = bad_flat_is_level(0u, 0u, b);
+        ck(lz2_v_is_inc(wB) && wB.cut == LZ2_CUT_LEVEL,
+           "**反向控制 A：修前的「平签名一律拒」把形态 B 也判 INC/CUT_LEVEL**");
+        ck(!lz2_v_is_yes(wB),
+           "**反向控制 A：该错误答案与判据 ① 要求的 YES 不同 ⇒ 判据 ① 能抓出它**");
+
+        ty2 = 0;
+        vA = inf(th, &dl, ca2, &ty2);
+        ck(lz2_v_is_inc(vA) && vA.cut == LZ2_CUT_LEVEL,
+           "反向控制对照：形态 A 正确实现 INC/CUT_LEVEL");
+
+        ty2 = 0;
+        wA = bad_flat_returns_ind(0u, a, &ty2);
+        ck(lz2_v_is_yes(wA) && ty2 == a,
+           "**反向控制 B：「平签名一律返回 ind」把形态 A 也判 YES + out = ind**");
+        ck(!lz2_v_is_inc(wA),
+           "**反向控制 B：该错误答案与判据 ② 要求的 INC 不同 ⇒ 判据 ② 能抓出它**");
     }
 
     printf("\n========================================================\n");

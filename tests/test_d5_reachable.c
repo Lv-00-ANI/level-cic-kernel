@@ -51,6 +51,17 @@
  *     => `return lz2_v_no()` 那行**永远不可达** => **D5 完全失效**
  *     => 修后改用 `lz2_conv` 直判
  *     => **D5-2 / D5-7 钉住它**（不等 => NO，不是 INC）
+ *
+ * ============================================================================
+ *  违规样例（变异对照）—— 见 `main` 末尾的 `M1` / `M2` 两段
+ * ============================================================================
+ *
+ *   本文件原来只证明"内核没被改坏时 7 条都过"。现在它**还**证明上面两个缺陷
+ *   被引入时它会红：`bad_case_matches()` 就是这两个缺陷的可执行版本，
+ *   `M1` / `M2` 断言它给出**已知的错误答案**（而不是只说"去掉就会错"）。
+ *
+ *   ↯ 反向变异实测：`src/infer.c` 的 `lz2_inf_case_matches` 删掉第 1 层的
+ *     `if (np->tag == LZ2_T_VAR) continue;` ⇒ 本判据**非 0 退出**（D5-3 / D5-4 红）。
  */
 
 
@@ -109,6 +120,69 @@ static void chk(const char *lbl, lz2_term ie, lz2_term ae, int expect)
     lz2_theta_clear(th);
 }
 
+/* ============================================================================
+ *  违规样例：D5 判定的两个**错误实现**（只供 `main` 末尾的 M1 / M2 使用）
+ * ============================================================================
+ *
+ *  它们不是内核的一份拷贝：本文件只需要钉住"该判据能不能区分对与错"，
+ *  所以把两个缺陷各写成一个**可执行的判定**，用与 `chk` 相同的 `got` 编码
+ *  （1 = YES / 0 = NO / -1 = INC）输出。
+ *
+ *   · `drop_layer1` 建模 **H-B10-2**：丢掉 `lz2_inf_case_matches` 的
+ *     **第 1 层**（`Idx_k[j]` 归约后是 Var ⇒ 模式变量 ⇒ **恒可达**）。
+ *     ⇒ `Idx=Var0, actual=Sort0` 落到第 2 层做结构比较 ⇒ 不等 ⇒ **NO**，
+ *        而判据 D5-3 要求 **YES**。
+ *        （本模型不带内核的 `inf_idx_has_var` 守卫，所以它答 NO；内核里删掉
+ *         同一层时该守卫把同一情形报成 INC。两者都**不是** YES，D5-3 都会红。*）
+ *
+ *   · `no_to_inc` 建模**错误分类**：`inf_ty_eq` 把"确定不等"经 `STUCK`
+ *     报成 kind=INC，而修前的调用方把 INC 原样传出
+ *     ⇒ "确定不等"被当成"判不了"。
+ *     ⇒ `Idx=Sort0, actual=Sort1` 给出 **INC**，而判据 D5-2 要求 **NO**。
+ */
+
+/*  本判据用到的三种项形（Sort / Var / App）的结构相等。
+ *  只比**节点形状**：内核的第 2 层还会 whnf、走 `lz2_conv` 的三态，
+ *  这里只需要足够复现上面两个缺陷，不再造第二份 conv（P-47.1 的精神）。 */
+static int bad_same_shape(const lz2_arena *a, lz2_term x, lz2_term y)
+{
+    const struct lz2_tnode *nx = lz2_get(a, x);
+    const struct lz2_tnode *ny = lz2_get(a, y);
+
+    if (nx == NULL || ny == NULL) return 0;
+    if (nx->tag != ny->tag) return 0;
+    if (nx->tag == (uint8_t)LZ2_T_SORT || nx->tag == (uint8_t)LZ2_T_VAR) {
+        return nx->a == ny->a;
+    }
+    if (nx->tag == (uint8_t)LZ2_T_APP) {
+        return bad_same_shape(a, (lz2_term)nx->a, (lz2_term)ny->a)
+            && bad_same_shape(a, (lz2_term)nx->b, (lz2_term)ny->b);
+    }
+    return 0;   /* 其余形状本判据不构造 ⇒ 一律判"不等" */
+}
+
+/*  错误实现本体。返回值与 `chk` 里的 `got` 同一编码。 */
+static int bad_case_matches(const lz2_arena *a, lz2_term idx, lz2_term act,
+                            int drop_layer1, int no_to_inc)
+{
+    const struct lz2_tnode *np = lz2_get(a, idx);
+
+    if (!drop_layer1 && np != NULL && np->tag == (uint8_t)LZ2_T_VAR) {
+        return 1;                       /* 第 1 层：模式变量 ⇒ 恒可达 */
+    }
+    if (bad_same_shape(a, idx, act)) return 1;
+    return no_to_inc != 0 ? -1 : 0;     /* 缺陷 B：确定不等被报成 INC */
+}
+
+/*  违规样例用的断言：与 `chk` 同一套计数（`g_pass` / `g_fail`），
+ *  但它比的是"错误实现给出的答案"，不是内核给出的答案。 */
+static void ck_bad(int cond, const char *what)
+{
+    printf("  %-58s => %s\n", what, (cond != 0) ? "OK" : "**WRONG**");
+    if (cond) g_pass += 1;
+    else g_fail += 1;
+}
+
 int main(void)
 {
     (void)lz2_arena_init(&g_a, g_buf, sizeof g_buf, TCAP);
@@ -120,6 +194,34 @@ int main(void)
     chk("D5-5 Idx=App(S0,Var0), actual=Var2", AP(S(0u), V(0u)), V(2u), -1);
     chk("D5-6 Idx=App(S0,S0), actual=App(S0,S0)", AP(S(0u),S(0u)), AP(S(0u),S(0u)), 1);
     chk("D5-7 Idx=App(S0,S0), actual=App(S0,S1)", AP(S(0u),S(0u)), AP(S(0u),S(1u)), 0);
+
+    /* ==== 违规样例（变异对照）：错误实现必须给出**已知的错误答案** ==== */
+    {
+        int good1, bad1, good2, bad2;
+
+        /* M1 = H-B10-2：同一份模型，只在 `drop_layer1` 上不同。
+         * 带第 1 层时它复现 D5-3 的期望（YES）；丢掉第 1 层就变成 NO。 */
+        good1 = bad_case_matches(&g_a, V(0u), S(0u), 0, 0);
+        bad1  = bad_case_matches(&g_a, V(0u), S(0u), 1, 0);
+        ck_bad(good1 == 1,
+               "**M1 对照：带第 1 层的模型在 Var0/Sort0 上答 YES（= D5-3 的期望）**");
+        ck_bad(bad1 == 0,
+               "**M1 违规样例：丢第 1 层 ⇒ 答 NO（正确是 YES，D5-3 会红）**");
+        ck_bad(bad1 != good1,
+               "**M1：该错误答案与判据要求的答案不同 ⇒ 判据 3 能抓出它**");
+        ck_bad(bad1 != 1,
+               "**M1：该错误答案也不是 D5-3 的期望值 1（实测内核删掉该层给 INC）**");
+
+        /* M2 = D5 的错误分类：同一份模型，只在 `no_to_inc` 上不同。 */
+        good2 = bad_case_matches(&g_a, S(0u), S(1u), 0, 0);
+        bad2  = bad_case_matches(&g_a, S(0u), S(1u), 0, 1);
+        ck_bad(good2 == 0,
+               "**M2 对照：不误分类的模型在 Sort0/Sort1 上答 NO（= D5-2 的期望）**");
+        ck_bad(bad2 == -1,
+               "**M2 违规样例：确定不等被报成 INC（正确是 NO，D5-2 会红）**");
+        ck_bad(bad2 != good2,
+               "**M2：该错误答案与判据要求的答案不同 ⇒ 判据 2 能抓出它**");
+    }
 
     printf("\n  fail = %d\n", g_fail);
     /*  F-2：**判据行**（`run_all_c.py` 的 `MANIFEST_PASS_RE` 只认这个格式）。

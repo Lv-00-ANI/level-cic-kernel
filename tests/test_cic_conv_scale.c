@@ -10,6 +10,12 @@
  *     the same with a differing leaf -> NO  (conv must still SEE the difference)
  *
  * Before stage A+B the same call took 2.9 ms, so the time bound fails on the old code (145x margin).
+ *
+ * ## 违规样例（本文件末尾的 `bad_args_slot_admits` / `bad_fold_inc_to_no` 对照）
+ *
+ *   ↯ 反向变异实测：`src/whnf.c` 的 `args[LZ2_MAX_STRUCT_DEPTH]` 与传给
+ *     `lz2_get_app_args` 的上限都放大到 4096 ⇒ 界外的 D+1 对子变 YES ⇒ 第 1 条红。
+ *   ↯ 另一个模型：把 INC 折成 NO（第 2 条"INC 不得折成 NO"抓它）。
  */
 #include "conv.h"
 #include "term.h"
@@ -64,6 +70,28 @@ static lz2_verdict conv_fuel(lz2_term t, lz2_term u, uint32_t red)
     f.depth = LZ2_MAX_STRUCT_DEPTH;
     h.fuel = &f;
     return lz2_conv(&g_a, NULL, &d, &h, t, u);
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：两条把 INC 变成别的答案的错误实现（只被末尾的对照用到）     */
+/* ------------------------------------------------------------------ */
+
+/*  错误 A：`whnf` 剥应用串的实参数组没有上限 ⇒ 129 个参数也放行
+ *  ⇒ 界外的 D+1 对子会给出 YES（正确实现是 INC + CUT_DEPTH）。 */
+static int good_args_slot_admits(uint32_t nargs)
+{
+    return nargs <= (uint32_t)LZ2_MAX_STRUCT_DEPTH;
+}
+static int bad_args_slot_admits(uint32_t nargs)
+{
+    (void)nargs;
+    return 1;   /* 不看个数 ⇒ 一律放行 */
+}
+
+/*  错误 B：把 INC 折成 NO —— 三态纪律明文禁止的方向（"没比完"≠"确定不等"）。 */
+static lz2_verdict bad_fold_inc_to_no(lz2_verdict v)
+{
+    return lz2_v_is_inc(v) ? lz2_v_no() : v;
 }
 
 int main(void)
@@ -273,6 +301,24 @@ int main(void)
             ck(conv_fuel(app_ctor, sort0, 32u).kind != LZ2_V_NO,
                "**a constructor-headed Case app is NOT NO** (iota may still fire)");
         }
+    }
+
+    /* ---- 违规样例：两条错误实现都必须给出**可区分的错答案** ---- */
+    {
+        lz2_verdict vi = conv_fuel(b1, b2, D + 5u);
+        lz2_verdict vj = conv_fuel(e1, e2, D + 5u);
+
+        ck(lz2_v_is_inc(vi) && vi.cut == LZ2_CUT_DEPTH &&
+           good_args_slot_admits(D + 1u) == 0 &&
+           bad_args_slot_admits(D + 1u) == 1,
+           "**变异对照 A（删实参槽上限）**：该错误实现会放行 129 个参数 ⇒ D+1 的相等对给 YES；"
+           "实测是 INC + CUT_DEPTH（第 1 条抓它）");
+        ck(good_args_slot_admits(D) == 1 && good_args_slot_admits(D + 1u) == 0,
+           "实参槽的界恰在 D / D+1 ⇒ 与实测的 YES / INC 分界一致");
+        ck(lz2_v_is_inc(vj) && vj.cut == LZ2_CUT_DEPTH &&
+           lz2_v_is_no(bad_fold_inc_to_no(vj)),
+           "**变异对照 B（INC 折成 NO）**：该错误实现给 NO；实测 D+1 的差叶对是 "
+           "INC + CUT_DEPTH（第 2 条\"INC 不得折成 NO\"抓它）");
     }
 
     printf("\n====================================================\n");

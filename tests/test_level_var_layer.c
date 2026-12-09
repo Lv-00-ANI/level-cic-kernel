@@ -72,6 +72,74 @@ static const char *EN(lz2_err e)
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* 违规样例：修前的**过强守卫**（`j >= cur` ⇒ STUCK）                  */
+/* ------------------------------------------------------------------ */
+/* 本节按 §3.2 把 `level.c` 修前的那一行守卫**加回去**，其余部分与
+ *
+ *   `lz2_level_of_pi_of_var_layer` 逐行同构（同一数据源：`lz2_theta_lookup_ex` /
+ *   `lz2_is_var` / `lz2_try_bvar_idx` / `lz2_try_sort_level`，同一 BFS + `seen`）。
+ * 于是"两边的差"就只剩那条守卫 —— 而不是两套不同算法的差。
+ *
+ *   `with_old_guard == 1` —— 错误实现：`j >= cur` 也拒（误拒所有向上的边）。
+ *   `with_old_guard == 0` —— 模型自检：只去掉那一行，同一夹具必须给 `OK lv=3`。
+ *
+ * ↯ 反向变异实测：`src/level.c` 的 `lz2_level_of_pi_of_var_layer` 在 `j >= sp`
+ *   之后加回 `if (j >= cur) return LZ_E_STUCK;` ⇒ B-1 那条断言红（见报告）。
+ */
+static lz2_err bad_var_layer(lz2_arena *a, const lz2_theta *th, uint32_t layer,
+                             uint32_t *scratch, uint32_t n_scratch, lz2_lvl *out,
+                             int with_old_guard)
+{
+    uint32_t sp;
+    lz2_lvl acc = 0u;
+    int got = 0;
+
+    if (a == NULL || th == NULL || out == NULL) return LZ_E_INTERNAL;
+    sp = lz2_theta_depth(th);
+    if (layer >= sp) return LZ_E_BAD_DEBRUIJN;
+    if (scratch == NULL || n_scratch < sp + sp) return LZ_E_ARENA_FULL;
+    {
+        uint32_t *queue = scratch;
+        uint32_t *seen = scratch + sp;
+        uint32_t head;
+        uint32_t tail = 1u;
+        uint32_t i;
+
+        for (i = 0u; i < sp; i += 1u) seen[i] = 0u;
+        queue[0] = layer;
+        seen[layer] = 1u;
+        for (head = 0u; head < tail; head += 1u) {
+            uint32_t cur = queue[head];
+            lz2_term ty = LZ2_TERM_NONE;
+            lz2_lvl lv = 0u;
+            lz2_err e;
+
+            e = lz2_theta_lookup_ex(a, th, cur, &ty);
+            if (e != LZ_OK) return e;
+            if (lz2_is_var(a, ty)) {
+                uint32_t j = 0u;
+                if (lz2_try_bvar_idx(a, ty, &j) != LZ_OK) return LZ_E_INTERNAL;
+                if (j >= sp) return LZ_E_STUCK;              /* 边界：仍保留 */
+                /* 错误就在这里：修前这一行是 `j >= cur`。 */
+                if (with_old_guard && j >= cur) return LZ_E_STUCK;
+                if (seen[j] != 0u) return LZ_E_BAD_DEBRUIJN;
+                if (tail >= sp) return LZ_E_STUCK;
+                seen[j] = 1u;
+                queue[tail] = j;
+                tail += 1u;
+                continue;
+            }
+            if (lz2_try_sort_level(a, ty, &lv) != LZ_OK) return LZ_E_STUCK;
+            if (got == 0 || lv > acc) acc = lv;
+            got = 1;
+        }
+    }
+    if (!got) return LZ_E_STUCK;
+    *out = acc;
+    return LZ_OK;
+}
+
 int main(void)
 {
     lz2_theta *th;
@@ -167,6 +235,52 @@ int main(void)
     printf("    E-1 scratch=1 (需 2*depth=2) => %s\n", EN(e));
     ck(e == LZ_E_ARENA_FULL, "E-1 scratch 不足 => ARENA_FULL");
     lz2_theta_clear(th);
+
+    /* --- 组 F：**违规样例** —— 把 `j >= cur` 加回去必须被 B-1 抓到 ---
+     *
+     * 夹具与 B-1 完全相同（Θ = [Sort 3（层1）, Var 0 ⇒ Var 1（层0）]，layer=0）。
+     * 判据 B-1 要求 `OK 且 lv == 3`；旧守卫在同一输入上给 `STUCK`。 */
+    printf("\n[组 F：违规样例（旧守卫 j >= cur）]\n");
+    {
+        lz2_lvl lv_bad = 0u;
+        lz2_lvl lv_good = 0u;
+        lz2_err e_bad;
+        lz2_err e_good;
+
+        th = lz2_theta_placement_new(g_thbuf);
+        (void)lz2_theta_init(th, g_tt, g_nn, 64u);
+        (void)lz2_theta_push_ex(&g_a, th, S(3u), 1u, &d);
+        (void)lz2_theta_push_ex(&g_a, th, V(0u), 2u, &d);
+
+        e_bad = bad_var_layer(&g_a, th, 0u, g_scr, 256u, &lv_bad, 1);
+        printf("    F-1 旧守卫 `j >= cur` 在 B-1 夹具上 => %s\n", EN(e_bad));
+        ck(e_bad == LZ_E_STUCK,
+           "F-1 违规样例：旧守卫的实现在**向上**的边上给 STUCK");
+        ck(e_bad != LZ_OK,
+           "F-2 ⇒ 该错误答案 ≠ 判据 B-1 要求的 OK ⇒ B-1 能抓出误拒");
+
+        /* 模型自检：同一段代码只去掉那一行守卫 ⇒ 必须复现判据要求的答案。
+         * 否则上面那条 STUCK 可能来自模型的其它差异，而不是那条守卫。 */
+        e_good = bad_var_layer(&g_a, th, 0u, g_scr, 256u, &lv_good, 0);
+        printf("    F-3 同一模型去掉守卫 => %s lv=%u（判据要求 OK lv=3）\n",
+               EN(e_good), (unsigned)lv_good);
+        ck(e_good == LZ_OK && lv_good == 3u,
+           "F-3 模型自检：只差那一行守卫时给 OK 且 lv == 3");
+
+        /* 定向性：旧守卫**不改变**越界 Var 的结论（C-1 仍 STUCK）⇒
+         * 它只多拒了"向上"的边，没有把边界检查一起删掉。 */
+        lz2_theta_clear(th);
+        th = lz2_theta_placement_new(g_thbuf);
+        (void)lz2_theta_init(th, g_tt, g_nn, 64u);
+        (void)lz2_theta_push_ex(&g_a, th, S(0u), 1u, &d);
+        (void)lz2_theta_push_ex(&g_a, th, S(2u), 2u, &d);
+        (void)lz2_theta_push_ex(&g_a, th, V(2u), 3u, &d);
+        e_bad = bad_var_layer(&g_a, th, 0u, g_scr, 256u, &lv_bad, 1);
+        printf("    F-4 越界 Var 上旧守卫 => %s（与 C-1 同结论）\n", EN(e_bad));
+        ck(e_bad == LZ_E_STUCK,
+           "F-4 定向性：旧守卫在越界 Var 上仍给 STUCK（与判据 C-1 一致）");
+        lz2_theta_clear(th);
+    }
 
     printf("\n失败 %d 条\n", g_fail);
     /*  F-2：**判据行**（与其它测试同一格式 `PASS g_pass/g_pass+g_fail`）。 */

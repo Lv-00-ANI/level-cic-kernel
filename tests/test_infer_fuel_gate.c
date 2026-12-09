@@ -37,6 +37,15 @@
  *
  *   把 `inf()` 开头那句 `if (c->fuel.red == 0u) return lz2_v_inc(...)` 删掉
  *   ⇒ 断言 A 失败（**断言失败，不是崩溃**）。
+ *
+ * ## 违规样例（反向对照）
+ *
+ *   末尾的 `bad_infer_no_gate` 是"删掉闸门"的错误实现：它在 `fuel.red == 0`
+ *   时照常回答 YES，且 `fuel_out.red` 仍是 0（一步都没记账）。用同一组输入
+ *   断言它给出 YES（而不是正确的非 YES）⇒ 断言 A / B 确实能区分两种实现。
+ *   ↯ 反向变异实测：`src/infer.c` 的 `inf()` 删掉
+ *     `if (c->fuel.red == 0u) return lz2_v_inc(LZ2_CUT_FUEL, t);`
+ *     ⇒ 本判据以非 0 退出（断言 A 红）。
  */
 
 #include <stdio.h>
@@ -50,6 +59,7 @@
 #include "conv.h"
 #include "infer.h"
 
+static int g_pass = 0;
 static int g_fail = 0;
 
 /* 最小 env：所有常量都"没有" —— 对 `infer(Sort 0)` 足够
@@ -63,7 +73,9 @@ static uint32_t t_height(void *c, uint32_t o) { (void)c; (void)o; return 0u; }
 
 static void ok(int cond, const char *what)
 {
-    if (!cond) {
+    if (cond) {
+        g_pass += 1;
+    } else {
         printf("  FAIL  %s\n", what);
         g_fail += 1;
     }
@@ -76,6 +88,24 @@ static lz2_fuel fuel_of(uint32_t red)
     f.red = red;
     f.depth = 0u;
     return f;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：**没有燃料闸**的 `inf()`（2026-11 之前的实现）             */
+/* ------------------------------------------------------------------ */
+/* 错误实现 = 删掉 `inf()` 分派之前那句
+ *
+ *     if (c->fuel.red == 0u) return lz2_v_inc(LZ2_CUT_FUEL, t);
+ *
+ * 之后的行为：`Sort` 分支不做任何归约，于是预算为 0 也照常回答 YES，
+ * 并且 `fuel_out.red` 还是 0（没有任何一步被记账）。这正是 ARCH-EV-02
+ * 记录的那条缺陷。`*out` 不参与本对照：断言只看裁决与 `fuel_out`。 */
+static lz2_verdict bad_infer_no_gate(lz2_fuel f, lz2_term *out, lz2_fuel *fout)
+{
+    *out = LZ2_TERM_NONE;
+    fout->red = f.red;          /* 闸门不存在 ⇒ 预算一点都没被扣 */
+    fout->depth = f.depth;
+    return lz2_v_yes();         /* ← 错误答案：预算 0 却给 YES */
 }
 
 int main(void)
@@ -156,6 +186,36 @@ int main(void)
        "D: 对照 —— 默认燃料下 lz2_infer(Sort0) 必须 YES（防「一律 INC」的假实现）");
     printf("  D: infer(Sort0, default) kind=%u\n", (unsigned)v.kind);
 
+    /* ================================================================
+     * 违规样例（反向控制）：删掉闸门的错误实现必须给出 A / B 禁止的答案
+     * ================================================================ */
+    {
+        lz2_term bad_ty = LZ2_TERM_NONE;
+        lz2_fuel bad_fuel = fuel_of(0u);
+        lz2_verdict bad_v;
+        lz2_term good_ty = LZ2_TERM_NONE;
+        lz2_fuel good_fuel = fuel_of(0u);
+        lz2_verdict good_v;
+
+        bad_v = bad_infer_no_gate(f0, &bad_ty, &bad_fuel);
+
+        /* 错误实现给出的就是断言 A 禁止的那个答案。 */
+        ok(lz2_v_is_yes(bad_v),
+           "E-1 反向控制：没有燃料闸的错误实现对 infer(Sort0, fuel=0) 给 YES"
+           "（正确实现给 INC/CUT_FUEL）");
+
+        /* 并且 B 的完整前提（red==0 且 YES）在错误实现上同时成立。 */
+        ok(bad_fuel.red == 0u && lz2_v_is_yes(bad_v),
+           "E-2 反向控制：错误实现的 fuel_out.red == 0 与 YES 同时成立"
+           " ⇒ 断言 B（A14-01 原句）会红");
+
+        /* 同一输入上，正确实现的裁决与错误实现不同 —— 判据因此有区分力。 */
+        good_v = lz2_infer(&a, &env, th, NULL, f0, s0, &good_ty, &good_fuel);
+        ok(!lz2_v_is_yes(good_v) && lz2_v_is_yes(bad_v) != lz2_v_is_yes(good_v),
+           "E-3 ★ 错误答案 YES 与正确实现的非 YES 不同 ⇒ 断言 A 能抓出该缺陷");
+    }
+
     printf("=== %s：%d 处失败 ===\n", g_fail == 0 ? "PASS" : "FAIL", g_fail);
+    printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     return g_fail == 0 ? 0 : 1;
 }

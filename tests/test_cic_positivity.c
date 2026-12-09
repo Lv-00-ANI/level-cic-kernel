@@ -22,6 +22,23 @@
  *   The four-way result the check can return is preserved throughout: a declaration
  *   that the check cannot decide is reported as undecided, never as satisfied and
  *   never as rejected.
+ *
+ * VIOLATION SAMPLES (group I)
+ *
+ *   A criterion that only shows "the correct implementation gives the correct answer"
+ *   does not show that it can fail (docs/04-criteria.md §3.2). Group I therefore writes
+ *   two deliberately WRONG implementations and asserts both the wrong answer they give
+ *   and that this answer differs from the one the criterion requires:
+ *
+ *     bad_check_no_indices : the declaration-level judge with the index scan deleted
+ *                            (it still runs the constructor scan in both shapes).
+ *     bad_pos_to_err       : the conversion point that lets UNKNOWN through as LZ_OK
+ *                            ("undecided" treated as "accepted").
+ *
+ *   ↯ Reverse mutations actually executed (2026-12-09, scratch copy of src under
+ *     $env:TEMP): (a) neutering the index loop in posjudge.c => this criterion exits 1
+ *     at C-5 / H-2 / H-6; (b) letting UNKNOWN through in lz2_pos_to_err => exits 1 at
+ *     D-4 / D-5.
  */
 
 #include <stdio.h>
@@ -955,6 +972,228 @@ static void group_f(void) {
     ok("F-5 判定不需要 Env（签名上没有它）", 1);
 }
 
+/* ================================================================== */
+/* 组 I 的**错误实现**（只被组 I 调用；见文件头 VIOLATION SAMPLES）     */
+/* ================================================================== */
+
+/* 错误实现 ①：转换点把 UNKNOWN 放行（P-59 的反面）。
+ *
+ *   正确：`lz2_pos_to_err` —— **只有** OK 映 LZ_OK，其余三态一律 BAD_REF。
+ *   错误：UNKNOWN 也映 LZ_OK ⇒ 「判不了」被当成「通过」⇒ 允许 `Type : Type`。
+ *   这一处错会让 C-1/C-2/C-3 造出的 UNKNOWN 样本在消费方**静默通过**。 */
+static lz2_err bad_pos_to_err(lz2_pos_result r) {
+    return (r == LZ2_POS_OK || r == LZ2_POS_UNKNOWN) ? LZ_OK : LZ_E_BAD_REF;
+}
+
+/* 错误实现 ② 的第一步：一个**参数类型**的极性 ⇒ 声明层面的结果。
+ * 与 `posjudge.c` 的 `pos_param_ty` / `pos_of_pol` 同形：
+ *   POS    ⇒ NOT_POSITIVE（参数的类型里出现 T ⇒ 非严格正）
+ *   NEG    ⇒ NEGATIVE    （箭头左侧出现 T）
+ *   ABSENT ⇒ OK          （不出现）
+ * 极性本身用 `lz2_sp`（三态，与 `lz2_occ_pol` 在非 indexed 面上逐构造子对应）。 */
+static lz2_pos_result bad_param_verdict(lz2_term t) {
+    lz2_term argbuf[8];
+    lz2_pol p = lz2_sp(SELF, &g_a, t, argbuf, 8u);
+
+    if (p == LZ2_POL_POS) return LZ2_POS_NOT_POSITIVE;
+    if (p == LZ2_POL_NEG) return LZ2_POS_NEGATIVE;
+    return LZ2_POS_OK;
+}
+
+/* 错误实现 ② 的第二步：**返回类型**的极性 ⇒ 结果（`pos_of_pol` 的对应物：
+ * 它没有"参数类型"那层降级，POS 直接算 OK）。 */
+static lz2_pos_result bad_pos_verdict(lz2_term t) {
+    lz2_term argbuf[8];
+    lz2_pol p = lz2_sp(SELF, &g_a, t, argbuf, 8u);
+
+    if (p == LZ2_POL_NEG) return LZ2_POS_NEGATIVE;
+    return LZ2_POS_OK;
+}
+
+/* 合并取最保守（UNKNOWN > NEGATIVE > NOT_POSITIVE > OK），与 `pos_join` 同形，
+ * 且**不提前返回**（与生产实现一样：判据函数不短路）。 */
+static lz2_pos_result bad_join(lz2_pos_result x, lz2_pos_result y) {
+    if (x == LZ2_POS_UNKNOWN || y == LZ2_POS_UNKNOWN) return LZ2_POS_UNKNOWN;
+    if (x == LZ2_POS_NEGATIVE || y == LZ2_POS_NEGATIVE) return LZ2_POS_NEGATIVE;
+    if (x == LZ2_POS_NOT_POSITIVE || y == LZ2_POS_NOT_POSITIVE) {
+        return LZ2_POS_NOT_POSITIVE;
+    }
+    return LZ2_POS_OK;
+}
+
+/* 错误实现 ②：**不遍历索引表**的声明级判定。
+ *
+ *   `lz2_check_positivity` 先扫 indices（`posjudge.c` 的 ②' 段）再扫构造子；
+ *   本实现少了前一段 ⇒ 索引里出现的 T **完全看不见**。H-2 / C-5 / H-6 打的
+ *   正是这个坏点。
+ *
+ *   其余部分与生产实现**同形**（构造子表逐个表元；两种形态都判：形态 B 逐个
+ *   域按参数规则、链尾的返回类型按 `pos_of_pol`；保守合并不短路），所以它
+ *   **不是**「恒 OK 的桩」—— I-3 / I-3b 用它在构造子含 T 的输入上照样得到
+ *   NOT_POSITIVE。 */
+static lz2_pos_result bad_check_no_indices(lz2_term ind) {
+    lz2_table ct;
+    uint32_t nc = 0u;
+    uint32_t i;
+    lz2_pos_result total = LZ2_POS_OK;
+
+    if (lz2_try_ind_ctors(&g_a, ind, &ct) != LZ_OK) return LZ2_POS_UNKNOWN;
+    if (lz2_table_len_ex(&g_a, ct, &nc) != LZ_OK || nc == 0u) {
+        return LZ2_POS_UNKNOWN;
+    }
+
+    for (i = 0u; i < nc; i += 1u) {
+        uint32_t raw = 0u;
+        lz2_term cterm;
+
+        if (lz2_table_get(&g_a, ct, i, &raw) != LZ_OK) return LZ2_POS_UNKNOWN;
+        cterm = (lz2_term)raw;
+
+        if (lz2_is_binding(&g_a, cterm)) {
+            /* 形态 B：binder 链上的域 + 链尾的返回类型 */
+            lz2_term doms[8];
+            uint32_t nd = 0u;
+            uint32_t k;
+            lz2_term cur = cterm;
+
+            while (lz2_is_binding(&g_a, cur)) {
+                lz2_term dom = LZ2_TERM_NONE;
+
+                if (nd >= 8u) return LZ2_POS_UNKNOWN;
+                if (lz2_try_binding_dom(&g_a, cur, &dom) != LZ_OK) {
+                    return LZ2_POS_UNKNOWN;
+                }
+                doms[nd] = dom;
+                nd += 1u;
+                if (lz2_try_binding_bod(&g_a, cur, &cur) != LZ_OK) {
+                    return LZ2_POS_UNKNOWN;
+                }
+            }
+            for (k = 0u; k < nd; k += 1u) {
+                total = bad_join(total,
+                                 (doms[k] == ind) ? LZ2_POS_OK
+                                                  : bad_param_verdict(doms[k]));
+            }
+            total = bad_join(total, bad_pos_verdict(cur));
+        } else {
+            /* 形态 A：表元本身就是参数类型（零元构造子表元 == ind） */
+            total = bad_join(total,
+                             (cterm == ind) ? LZ2_POS_OK
+                                            : bad_param_verdict(cterm));
+        }
+    }
+
+    /* **缺陷就在这里**：这里本该先有一段 indices 扫描（`posjudge.c` 的 ②' 段）。 */
+    return total;
+}
+
+/* ================================================================== */
+/* 组 I  违规样例：两个错误实现，以及它们给出的**错误答案**            */
+/* ================================================================== */
+/*
+ *  组 A/B/H 钉住「OK ⇒ 声明里没有负位置」，组 D 钉住「判不了 ⇒ 拒绝」。
+ *  两者都只在被测代码**没被改坏**时通过 —— 而 `04-criteria.md` §3.2 要求
+ *  还证明「改坏之后它会红」。⇒ 本组真的把两处实现改坏，并断言：
+ *
+ *    ① `bad_check_no_indices`（不遍历索引表）
+ *       ⇒ 索引含 T 的那三格（C-5 / H-2 / H-6）会从 NOT_POSITIVE 变成 OK；
+ *    ② `bad_pos_to_err`（UNKNOWN 放行）
+ *       ⇒ D-4 / D-5 那两格会从 BAD_REF 变成 LZ_OK。
+ *
+ *  每一条都断言三件事：正确实现给出什么、错误实现给出什么、两者**不同**。
+ *
+ *  ↯ 反向变异实测（2026-12-09，临时副本 `$env:TEMP\_mutA_g3_src`）：
+ *    ① `src/posjudge.c` 的索引循环 `for (k = 0u; k < n_idx; k += 1u)` 改成
+ *       `k < 0u`（索引表不被遍历）⇒ 本判据 **exit 1**，红在 C-5 / H-2 / H-6；
+ *    ② `lz2_pos_to_err` 改成 `(r == OK || r == UNKNOWN) ? LZ_OK : BAD_REF`
+ *       ⇒ 本判据 **exit 1**，红在 D-4 / D-5。
+ */
+static void group_i(void) {
+    lz2_err e;
+    lz2_term ind;
+    lz2_pos_result r_real;
+    lz2_pos_result r_bad;
+
+    printf("\n组 I：违规样例（错误实现必须给出**另一个**答案）\n");
+
+    /* ---- I-1：索引里出现 T（H-2 / C-5 的输入）---- */
+    reset();
+    {
+        lz2_term idx[1];
+        lz2_term c[1];
+
+        idx[0] = mk_var(SELF);
+        c[0] = mk_sort1();
+        ind = mk_ind(NULL, 0u, idx, 1u, c, 1u, &e);
+        ok("I-1 夹具自检（索引含 T 的 Ind 建成）",
+           e == LZ_OK && ind != LZ2_TERM_NONE);
+        r_real = lz2_check_positivity(&g_a, ind, SELF);
+        r_bad = bad_check_no_indices(ind);
+        ok("I-1 ★ 正确实现：索引里出现 T ⇒ NOT_POSITIVE（H-2 的期望）",
+           r_real == LZ2_POS_NOT_POSITIVE);
+        ok("I-1 ★ 错误实现（不扫索引表）：同一输入 ⇒ OK", r_bad == LZ2_POS_OK);
+        ok("I-1 ★ 故两者**不同** ⇒ 索引扫描被删掉时 H-2 / C-5 必红",
+           r_bad != r_real);
+    }
+
+    /* ---- I-2：索引干净的输入上两个实现一致（缺陷只在坏输入上分叉）---- */
+    reset();
+    {
+        lz2_term idx[1];
+        lz2_term c[1];
+
+        idx[0] = mk_sort1();
+        c[0] = mk_sort1();
+        ind = mk_ind(NULL, 0u, idx, 1u, c, 1u, &e);
+        r_real = lz2_check_positivity(&g_a, ind, SELF);
+        r_bad = bad_check_no_indices(ind);
+        ok("I-2 对照：索引不含 T 时两个实现都 OK（H-1）⇒ 差别只在坏输入上",
+           r_real == LZ2_POS_OK && r_bad == LZ2_POS_OK);
+    }
+
+    /* ---- I-3：错误实现**不是**恒 OK 的桩 —— 构造子侧的规则它照样执行 ---- */
+    reset();
+    {
+        lz2_term idx[1];
+        lz2_term c[1];
+
+        idx[0] = mk_sort1();
+        c[0] = mk_app(mk_const(201u), mk_var(SELF));   /* List T：形态 A */
+        ind = mk_ind(NULL, 0u, idx, 1u, c, 1u, &e);
+        r_real = lz2_check_positivity(&g_a, ind, SELF);
+        r_bad = bad_check_no_indices(ind);
+        ok("I-3 ★ 对照：构造子里出现 T（H-4 的输入）时错误实现也拒 ⇒ "
+           "它不是恒 OK 的桩",
+           r_real == LZ2_POS_NOT_POSITIVE && r_bad == LZ2_POS_NOT_POSITIVE);
+    }
+    reset();
+    {
+        lz2_term idx[1];
+        lz2_term c[1];
+
+        idx[0] = mk_sort1();
+        c[0] = mk_pi(mk_var(SELF), mk_sort1());       /* T -> X：形态 B */
+        ind = mk_ind(NULL, 0u, idx, 1u, c, 1u, &e);
+        r_real = lz2_check_positivity(&g_a, ind, SELF);
+        r_bad = bad_check_no_indices(ind);
+        ok("I-3b ★ 对照：形态 B（binder 链，B-1 的输入）上错误实现也拒 ⇒ "
+           "两种形态都真的被判了",
+           r_real == LZ2_POS_NOT_POSITIVE && r_bad == LZ2_POS_NOT_POSITIVE);
+    }
+
+    /* ---- I-4：转换点把 UNKNOWN 放行（D-4 / D-5 打的就是它）---- */
+    ok("I-4 ★ 错误转换点：UNKNOWN ⇒ LZ_OK（把「判不了」当成「通过」）",
+       bad_pos_to_err(LZ2_POS_UNKNOWN) == LZ_OK);
+    ok("I-4 ★ 正确转换点同一格给 BAD_REF ⇒ 两者不同（D-4 的载荷）",
+       lz2_pos_to_err(LZ2_POS_UNKNOWN) == LZ_E_BAD_REF &&
+       lz2_pos_to_err(LZ2_POS_UNKNOWN) != bad_pos_to_err(LZ2_POS_UNKNOWN));
+    ok("I-4b 其余三态两个转换点一致 ⇒ 缺陷**只**在 UNKNOWN 那一格",
+       bad_pos_to_err(LZ2_POS_OK) == lz2_pos_to_err(LZ2_POS_OK) &&
+       bad_pos_to_err(LZ2_POS_NEGATIVE) == lz2_pos_to_err(LZ2_POS_NEGATIVE) &&
+       bad_pos_to_err(LZ2_POS_NOT_POSITIVE) ==
+           lz2_pos_to_err(LZ2_POS_NOT_POSITIVE));
+}
+
 int main(void) {
     printf("============================================================\n");
     printf("CIC-A2：声明级严格正性（lz2_check_positivity）\n");
@@ -968,6 +1207,7 @@ int main(void) {
     group_e();
     group_f();
     group_h();
+    group_i();
 
     printf("\n------------------------------------------------------------\n");
     printf("结果：通过 %d / 失败 %d\n", g_pass, g_fail);

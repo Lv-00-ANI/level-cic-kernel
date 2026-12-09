@@ -18,6 +18,14 @@
  *      【防"填完还能改" ⇒ 那会让已发布的类型在脚下变形】
  *   F  `begin` 之后、`set_tables` 之前 ⇒ wellformed **BAD_REF**
  *      【防"半成品被别的代码看见并当真"】
+ *
+ * ## 违规样例（变异对照）—— 见 `main` 末尾的 M1 段
+ *
+ *   本文件原来只证明"闸装好时四条都过"。现在它**还**证明"把 F 那道闸拆掉
+ *   它会红"：`bad_ind_wellformed()` 是错误实现 —— 它只问"这是不是一个 `Ind`
+ *   节点"，不问"三张表填没填" ⇒ `begin` 之后的半成品被判 **LZ_OK**。
+ *   ↯ 反向变异实测：删掉 `src/term.c` 的 `lz2_ind_wellformed` 里的
+ *     `if (n->c == 0u) return LZ_E_BAD_REF;` ⇒ 本判据非 0 退出。
  */
 #include "term.h"
 
@@ -57,6 +65,16 @@ static lz2_table tbl(const lz2_term *vals, uint32_t n)
         (void)lz2_fill(&g_a, &t, (uint32_t)vals[i]);
     }
     return t;
+}
+
+/*  违规样例（判据 F 的缺陷形态）：合法性只看"这是不是一个 `Ind` 节点"。
+ *
+ *  正确判定（`lz2_ind_wellformed`）还要求 `ctors` 非空 —— 那一条正是
+ *  "半成品不得被看见"的载体。把它删掉之后，`lz2_ind_begin` 刚分配出来的
+ *  空壳会被当成已发布的类型。 */
+static lz2_err bad_ind_wellformed(const lz2_arena *a, lz2_term t)
+{
+    return lz2_is_ind(a, t) ? LZ_OK : LZ_E_BAD_REF;   /* ← 缺 "ctors 非空" */
 }
 
 int main(void)
@@ -267,6 +285,24 @@ int main(void)
             ck(lz2_ind_abort(&g_a, y) == LZ_E_BAD_REF,
                "D5: **已填的 Ind 不能 abort**（不可撤回已发布的类型）");
         }
+    }
+
+    /* ==== 违规样例（变异对照）：错误实现必须给出**已知的错误答案** ==== */
+    {
+        lz2_term half = 0;
+        lz2_err e_good, e_bad;
+
+        ck(lz2_ind_begin(&g_a, &half) == LZ_OK, "M1 setup: begin 一个半成品");
+        e_good = lz2_ind_wellformed(&g_a, half);
+        e_bad  = bad_ind_wellformed(&g_a, half);
+        ck(e_good == LZ_E_BAD_REF,
+           "M1 对照：产品判定对半成品给 BAD_REF（= 判据 F 的现有断言）");
+        ck(e_bad == LZ_OK,
+           "**M1 违规样例：只问「是不是 Ind」的判定把半成品当合法（LZ_OK）**");
+        ck(e_bad != e_good,
+           "**M1：该错误答案与判据要求的答案不同 ⇒ 判据 F 会抓出它**");
+        ck(lz2_ind_abort(&g_a, half) == LZ_OK,
+           "M1 setup: 撤掉半成品（arena 不变量不留垃圾）");
     }
 
     printf("\n==========================================================\n");

@@ -39,6 +39,22 @@
  *     (i) `lz2_conv` 在 fuel = 0 时**已经**是 INC（B-1）
  *     (ii) **消费它的规则**必须透传 —— 这条由 **C 源码级判据**承担：
  *          `tools/check_inc_passthrough.py`（与 `test_cic_conv_ctors` 同批）
+ *
+ * ============================================================================
+ * 违规样例（反向控制）
+ * ============================================================================
+ *
+ *   `main` 末尾为上面两条零覆盖各写一个**错误实现**：
+ *
+ *     · `bad_conv_case_no_table`：CASE 分支在比完 motive/scrut 之后直接答 YES，
+ *       分支表一步都不比 —— 与审核变异 ① 同形。它对 A-1/A-2 的两对都答 YES，
+ *       而正确实现对这两对答 NO ⇒ 判据 A-1/A-2 能抓出它。
+ *     · `bad_conv_fuel_gate`：把 fuel=0 的 INC 折成 NO（审核变异 ③ 的上游）。
+ *       它让"预算耗尽"与"确定不等"合成同一答案 ⇒ 判据 B-1 会变红。
+ *
+ *   ↯ 反向变异实测：在 `src/conv.c` 的 `conv_fields_conv` 里、CASE 的
+ *     `conv_table_pair(...)` 之后插入 `return lz2_v_yes();` ⇒ A-1/A-2 变红
+ *     （实测非 0 退出）。
  */
 #include <stdio.h>
 #include <string.h>
@@ -85,6 +101,41 @@ static lz2_verdict cv_at(lz2_term t, lz2_term u, uint32_t fuel) {
 }
 
 static lz2_verdict cv(lz2_term t, lz2_term u) { return cv_at(t, u, 64u); }
+
+/* ================================================================== */
+/* 违规样例：组 A / 组 B 的**错误实现**（只用来证明断言能抓出缺陷）     */
+/* ================================================================== */
+
+/* 错误 1：CASE 分支不比分支表。
+ *
+ * 模型化审核变异 ①：`conv_fields_conv` 在 CASE 的 `return conv_table_pair(...)`
+ * 之后插入 `return lz2_v_yes();`。这里保留 motive / scrut 的句柄比较，只把
+ * **分支表**那一步删掉 —— 差异因此只可能来自分支表。 */
+static lz2_verdict bad_conv_case_no_table(lz2_term t, lz2_term u) {
+    lz2_term mt = LZ2_TERM_NONE, mu = LZ2_TERM_NONE;
+    lz2_term st = LZ2_TERM_NONE, su = LZ2_TERM_NONE;
+    lz2_table bt, bu;
+
+    if (lz2_try_case_motive(&g_a, t, &mt) != LZ_OK ||
+        lz2_try_case_motive(&g_a, u, &mu) != LZ_OK ||
+        lz2_try_case_scrut(&g_a, t, &st) != LZ_OK ||
+        lz2_try_case_scrut(&g_a, u, &su) != LZ_OK ||
+        lz2_try_case_branches(&g_a, t, &bt) != LZ_OK ||
+        lz2_try_case_branches(&g_a, u, &bu) != LZ_OK) {
+        return lz2_v_err(LZ_E_INTERNAL, t);
+    }
+    if (mt != mu || st != su) return lz2_v_no();   /* 前两个字段仍比 */
+    return lz2_v_yes();                           /* 错误就在这里：分支表没比 */
+}
+
+/* 错误 2：`conv` 的燃料闸门把"预算耗尽"折成 NO。
+ *
+ * 模型化把 `src/conv.c` 的 `if (fuel.red == 0u) return lz2_v_inc(LZ2_CUT_FUEL, t);`
+ * 改成 `return lz2_v_no();`。于是"判不了"与"确定不等"不再可区分。 */
+static lz2_verdict bad_conv_fuel_gate(lz2_verdict from_real_conv) {
+    if (lz2_v_is_inc(from_real_conv)) return lz2_v_no();   /* 错误就在这里 */
+    return from_real_conv;
+}
 
 /* ================================================================== */
 /* 组 A：`conv` 的 CASE 分支必须真的比较分支表                          */
@@ -299,6 +350,60 @@ int main(void) {
     group_a();
     group_a2();
     group_b();
+
+    /* ---- 违规样例：两条零覆盖各有一个已知的错误答案 ---- */
+    {
+        lz2_term s0 = LZ2_TERM_NONE;
+        lz2_term s1 = LZ2_TERM_NONE;
+        lz2_term c9 = LZ2_TERM_NONE;
+        lz2_term mo = LZ2_TERM_NONE;
+        lz2_term sc = LZ2_TERM_NONE;
+        lz2_table tb1, tb2, tb3;
+        lz2_term k1 = LZ2_TERM_NONE;   /* 分支表 [Sort0, Sort1] */
+        lz2_term k2 = LZ2_TERM_NONE;   /* 分支表 [Const9, Sort1]（等长、首元不同） */
+        lz2_term k3 = LZ2_TERM_NONE;   /* 分支表 [Sort0]（更短） */
+
+        (void)lz2_sort(&g_a, 0u, &s0);
+        (void)lz2_sort(&g_a, 1u, &s1);
+        (void)lz2_const(&g_a, 9u, &c9);
+        (void)lz2_var(&g_a, 3u, &mo);
+        (void)lz2_var(&g_a, 4u, &sc);
+
+        (void)lz2_table_new(&g_a, &tb1);
+        (void)lz2_fill(&g_a, &tb1, (uint32_t)s0);
+        (void)lz2_fill(&g_a, &tb1, (uint32_t)s1);
+        (void)lz2_case(&g_a, mo, sc, tb1, &k1);
+
+        (void)lz2_table_new(&g_a, &tb2);
+        (void)lz2_fill(&g_a, &tb2, (uint32_t)c9);
+        (void)lz2_fill(&g_a, &tb2, (uint32_t)s1);
+        (void)lz2_case(&g_a, mo, sc, tb2, &k2);
+
+        (void)lz2_table_new(&g_a, &tb3);
+        (void)lz2_fill(&g_a, &tb3, (uint32_t)s0);
+        (void)lz2_case(&g_a, mo, sc, tb3, &k3);
+
+        ok("**A-2 反向控制：不比分支表的错误实现对同一对 Case 给出 YES**（正确是 NO）",
+           bad_conv_case_no_table(k1, k2).kind == (uint8_t)LZ2_V_YES);
+        ok("**A-2 即该错误实现确实是错的**（与正确实现答案不同 ⇒ 判据 A-2 能抓出它）",
+           bad_conv_case_no_table(k1, k2).kind != cv(k1, k2).kind);
+        ok("**A-1 反向控制：同一个错误实现在长度不同的那对上也是 YES**（正确是 NO）",
+           bad_conv_case_no_table(k1, k3).kind == (uint8_t)LZ2_V_YES &&
+           cv(k1, k3).kind == (uint8_t)LZ2_V_NO);
+
+        {
+            lz2_verdict ex = cv_at(s0, s0, 0u);         /* 真实实现：INC */
+            lz2_verdict bg = bad_conv_fuel_gate(ex);    /* 变异之后：NO */
+            lz2_verdict dn = cv_at(s0, c9, 64u);        /* 真实实现：确定不等 = NO */
+
+            ok("**B-1 反向控制：把燃料闸门改成 NO 的错误实现给出 NO**（正确是 INC）",
+               bg.kind == (uint8_t)LZ2_V_NO);
+            ok("**B-1 即该错误实现确实是错的**（与真实实现的 INC 不同 ⇒ 判据 B-1 会变红）",
+               bg.kind != ex.kind);
+            ok("B-2 附记：改坏之后'预算耗尽'与'确定不等'同为 NO ⇒ 两者不再可区分",
+               bg.kind == dn.kind && ex.kind != dn.kind);
+        }
+    }
 
     printf("\n------------------------------------------------------\n");
     printf("结果：通过 %d / 失败 %d\n", g_pass, g_fail);

@@ -5,6 +5,19 @@
  *   2  Θ 必须真的被用（若引用 0 次）
  *   3  lz2_is_prop 判 infer(T) 而非 T（S-04）
  *   4  check 不恒 Yes（F-3）
+ *   5  **反向控制 A（Pi 层级）**：把「B 自身的层级」当成 K-2.8 的 w（少一层）
+ *      的错误实现判 Π(Prop,Prop) = Sort 0（正确 Sort 1）、Π(Type1,Type5) = Sort 6
+ *      （正确 Sort 7）⇒ Π 层级的断言能抓出它
+ *   6  **反向控制 B（P0-5）**：`check` 用 whnf + struct_eq 的错误实现对
+ *      `check(id : P1)` 给 NO（正确 YES）⇒ P0-5 ⑩ 能抓出它
+ *
+ *   ↯ 反向变异实测（各在临时副本上做，仓库 `src/` 不动；两次都实测到退出码 1）：
+ *     · `src/level.c` 的 `lz2_level_of_pi_of_types` 把 cod 的类型层级减 1
+ *       ⇒ `infer(Π(Prop,Prop)) = expect_pi(0,0)`、`Π(Prop,Type0)`、
+ *       `Π(Type1,Type5)` 与 `is_prop(Π(Prop,Prop))` 等断言红
+ *       （`Π(Type0,Type0)` 那一格因两侧都落在 `max` 的同一支而**不**区分 —— 如实记下）。
+ *     · `src/infer.c` 的 `lz2_check_fuel` 把 `lz2_conv(...)` 换成
+ *       `whnf + struct_eq` ⇒ `P0-5 ⑩ ★ check(id : P1) 必须 YES` 红。
  */
 #include "infer.h"
 #include "test_expect.h"
@@ -38,6 +51,67 @@ static lz2_verdict infer_t(lz2_arena *a, lz2_theta *th, lz2_term t, lz2_term *ou
     uint32_t db[16];
     lz2_delta_init(&d, db, 16u);
     return lz2_infer(a, NULL, th, &d, lz2_fuel_default(), t, out, NULL);
+}
+
+/* ------------------------------------------------------------------ */
+/*  反向控制 A（Pi 的层级）：把「B 自身的层级」当成 K-2.8 的 w         */
+/* ------------------------------------------------------------------ */
+/*  K-2.8 的两个参数都是"某个东西的**类型**的层级"：
+ *      dom 侧：A 的类型层级 = sort_of_A + 1
+ *      cod 侧：B 的类型层级 = sort_of_B + 1
+ *  这个错误实现把 cod 侧写成 `sort_of_B`（B **自身**的层级，少一层）。
+ *
+ *  正确的期望值由 `lz2t_expect_pi` **独立**给出（`test_expect.c` 按 K-2.8
+ *  的规范重写，不调用 `lz2_level_of_pi`）⇒ 两者在同一夹具上给出不同的数，
+ *  就是"这个缺陷会被判据抓住"的载荷。
+ *
+ *  实测它**不是**每格都能区分：`Π(Type0,Type0)` 两侧都落在 `max` 的另一支，
+ *  所以本对照只用 Π(Prop,Prop) 与 Π(Type1,Type5) 两格。 */
+static lz2_lvl bad_pi_level_cod_not_ty(lz2_lvl sort_of_A, lz2_lvl sort_of_B) {
+    lz2_lvl dom = sort_of_A + 1u;   /* A 的类型层级 */
+    lz2_lvl cod = sort_of_B;        /* **错误就在这里**：少了 +1，用的是 B 自身 */
+
+    if (cod == 0u) return 0u;       /* 误把 B = Prop 当成"体的类型是 Prop"（Π-1） */
+    return (dom > cod) ? dom : cod;
+}
+
+/* ------------------------------------------------------------------ */
+/*  反向控制 B（P0-5）：`check` 用 whnf + struct_eq 的错误实现          */
+/* ------------------------------------------------------------------ */
+/*  修前的 `lz2_check_fuel` 只把两侧推到 whnf 再整项 `struct_eq`。
+ *  `whnf` 只推到**头部** ⇒ "Π 的体里有 β" 那一类定义等价会被判**不等**
+ *  （`check(id : P1)` 给 NO，而 `P1` 与 `id` 的类型是同一个类型）。
+ *
+ *  这里用公开 API 把那个错误实现原样写出来：infer(t) → whnf 两侧 → struct_eq。
+ *  `*out_eq` 是它对"是否相等"的答案（1 = 相等）。 */
+static lz2_verdict bad_check_whnf_struct_eq(lz2_arena *a, lz2_theta *th,
+                                            lz2_term t, lz2_term T, int *out_eq) {
+    lz2_delta d;
+    uint32_t db[32];
+    lz2_term ty = 0, wa = 0, wb = 0;
+    lz2_fuel f;
+    lz2_verdict v;
+
+    if (out_eq == NULL) return lz2_v_err(LZ_E_INTERNAL, t);
+    *out_eq = 0;
+
+    lz2_delta_init(&d, db, 32u);
+    f = lz2_fuel_default();
+    v = lz2_infer(a, NULL, th, &d, f, t, &ty, &f);
+    if (!lz2_v_is_yes(v)) return v;
+
+    lz2_delta_init(&d, db, 32u);
+    f = lz2_fuel_default();
+    v = lz2_whnf_conv(a, NULL, &d, f, ty, &wa, &f);
+    if (!lz2_v_is_yes(v)) return v;
+
+    lz2_delta_init(&d, db, 32u);
+    f = lz2_fuel_default();
+    v = lz2_whnf_conv(a, NULL, &d, f, T, &wb, &f);
+    if (!lz2_v_is_yes(v)) return v;
+
+    *out_eq = lz2_struct_eq(a, wa, wb);
+    return lz2_v_yes();
 }
 
 int main(void) {
@@ -742,6 +816,64 @@ int main(void) {
                "infer(Sort 4294967294) 仍然 YES（守卫只挡回绕那一格）");
             lz2_theta_clear(th);
         }
+    }
+
+    /* ---- 反向控制 A：Pi 层级（K-2.8）的错误实现 ---- */
+    printf("\n[反向控制 A —— Pi 的层级：少一层的实现会给错层级]\n");
+    {
+        lz2_lvl bad00 = bad_pi_level_cod_not_ty(0u, 0u);
+        lz2_lvl expect00 = lz2t_expect_pi(0u, 0u);
+        lz2_lvl bad26 = bad_pi_level_cod_not_ty(2u, 6u);
+        lz2_lvl expect26 = lz2t_expect_pi(2u, 6u);
+
+        ck(bad00 == 0u && expect00 == 1u,
+           "**反向控制 A：少一层的错误实现判 Π(Prop,Prop) = Sort 0**"
+           "（正确 = expect_pi(0,0) = Sort 1 ⇒ 两个答案不同）");
+        ck(bad26 == 6u && expect26 == 7u,
+           "**反向控制 A：同一错法判 Π(Type1,Type5) = Sort 6**"
+           "（正确 = expect_pi(2,6) = Sort 7 —— 手算期望最常错的正是这一格）");
+        ck(bad00 != expect00 && bad26 != expect26,
+           "**反向控制 A：错误答案 ≠ 正确答案 ⇒ 本文件的 Π 层级断言能抓出这个实现**");
+    }
+
+    /* ---- 反向控制 B：check 的定义等价（P0-5）的错误实现 ---- */
+    printf("\n[反向控制 B —— P0-5：whnf + struct_eq 的 check 给假否定]\n");
+    {
+        lz2_term s0c = 0, v0c = 0, idc = 0, lamc = 0, betac = 0;
+        lz2_term P1c = 0, P2c = 0, idtyc = 0;
+        lz2_delta dc;
+        uint32_t dbc[32];
+        lz2_verdict v;
+        int eq1 = 7, eq2 = 7;
+
+        lz2_theta_clear(th);
+        ck(lz2_sort(a, 0u, &s0c) == LZ_OK && lz2_var(a, 0u, &v0c) == LZ_OK,
+           "反向控制 B ⓪a 夹具：Prop 与 Var 0");
+        ck(lz2_lam(a, s0c, v0c, 0u, &idc) == LZ_OK,
+           "反向控制 B ⓪b 夹具：id = λ(x:Prop).x");
+        ck(lz2_v_is_yes(infer_t(a, th, idc, &idtyc)) && lz2_is_pi(a, idtyc),
+           "反向控制 B ⓪c 夹具：infer(id) = Π（带类型的项）");
+        ck(lz2_lam(a, s0c, v0c, 8u, &lamc) == LZ_OK &&
+           lz2_app(a, lamc, s0c, &betac) == LZ_OK &&
+           lz2_pi(a, s0c, betac, 9u, &P1c) == LZ_OK,
+           "反向控制 B ⓪d 夹具：P1 = Π(x:Prop).((λ y:Prop.y) Prop)（体内有 β）");
+        ck(lz2_pi(a, s0c, s0c, 10u, &P2c) == LZ_OK,
+           "反向控制 B ⓪e 夹具：P2 = Π(x:Prop).Prop（与 id 的类型字面相同）");
+
+        /* 错误实现：`check(id : P1)` 给 NO（0），`check(id : P2)` 给 YES（1） */
+        ck(lz2_v_is_yes(bad_check_whnf_struct_eq(a, th, idc, P1c, &eq1)) && eq1 == 0,
+           "**反向控制 B：whnf + struct_eq 的错误实现对 `check(id : P1)` 给 0（= NO）**");
+        ck(lz2_v_is_yes(bad_check_whnf_struct_eq(a, th, idc, P2c, &eq2)) && eq2 == 1,
+           "反向控制 B 的对照：同一错误实现给 `check(id : P2)` = 1"
+           "（字面相等的那一格它答得对 ⇒ 不是「一律 NO」）");
+
+        /* 正确实现：两者都 YES ⇒ 错误实现在 P1 上确实是错的 */
+        lz2_delta_init(&dc, dbc, 32u);
+        v = lz2_check(a, NULL, th, &dc, lz2_fuel_default(), idc, P1c);
+        ck(lz2_v_is_yes(v) && eq1 == 0,
+           "**反向控制 B：正确实现给 YES、错误实现给 NO"
+           " ⇒ 判据 P0-5 ⑩ 能抓出这个实现**");
+        lz2_theta_clear(th);
     }
 
     printf("\n=========================================\n");

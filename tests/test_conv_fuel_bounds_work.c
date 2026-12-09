@@ -15,6 +15,12 @@
  *      \uff08\u8fd9\u662f**\u6709\u610f\u7684\u4e0d\u5bf9\u79f0**\uff1a\u5c0f\u9879\u7684\u5de5\u4f5c\u91cf\u5df2\u7531 `LZ2_CONV_EQ_NODES` \u7684\u53ef\u4fe1\u533a\u9650\u4f4f\uff0c
  *      \u4e0d\u518d\u53e6\u6263\u71c3\u6599\uff1b\u5b83\u4e5f\u662f R720 \u90a3\u4e2a\u5047 NO \u4fee\u6b63\u7684\u524d\u63d0\uff09
  */
+/* 违规样例（文件内反向控制）：`bad_table_pair_free` 就是 R721 之前的
+ * `conv_table_pair` —— 逐元比较把同一个 `sub` 按值传下去，扣减不回流，
+ * 于是整条表比较路径**一分燃料都不扣**：预算 10 照样比完 2000 元并答 YES。
+ *   ↯ 反向变异实测：`src/conv.c` 的 `conv_table_pair` 删掉
+ *     `hooks->fuel->red -= 1u;`（保留零预算闸）⇒ 本判据红（判据 2 报 YES、use == 0）。
+ */
 #include "conv.h"
 #include "term.h"
 
@@ -72,6 +78,29 @@ static lz2_verdict run(lz2_term ind, lz2_term s0, uint32_t n, uint32_t budget, u
     }
 }
 
+/* 违规样例：R721 之前的表比较 —— 逐元走"同一个 `sub`"，共享预算一分不扣。
+ *
+ * 返回 1 表示"整张表逐元相同"（即 conv 的 YES）。`fuel` 形参收下却**不用**：
+ * 这正是缺陷 —— 预算对表比较不构成约束。 */
+static int bad_table_pair_free(lz2_arena *a, lz2_table tx, lz2_table ty,
+                              lz2_fuel *fuel)
+{
+    uint32_t lx = 0u, ly = 0u, k;
+
+    (void)fuel;         /* ← 错误就在这里：预算收下，一分不扣 */
+    if (lz2_table_len_ex(a, tx, &lx) != LZ_OK) return 0;
+    if (lz2_table_len_ex(a, ty, &ly) != LZ_OK) return 0;
+    if (lx != ly) return 0;
+    for (k = 0u; k < lx; k += 1u) {
+        uint32_t vx = 0u, vy = 0u;
+
+        if (lz2_table_get(a, tx, k, &vx) != LZ_OK) return 0;
+        if (lz2_table_get(a, ty, k, &vy) != LZ_OK) return 0;
+        if (vx != vy) return 0;
+    }
+    return 1;
+}
+
 int main(void)
 {
     lz2_term ind, s0 = 0;
@@ -125,6 +154,35 @@ int main(void)
                lz2_v_is_yes(v) ? "YES" : (lz2_v_is_no(v) ? "NO" : "INC"), (unsigned)use);
         ck(lz2_v_is_yes(v), "3: a 10-arg pair is still YES even with a tiny budget (trusted-region shortcut)");
         ck(use == 0u, "3: and it charges nothing -- bounded by LZ2_CONV_EQ_NODES instead");
+    }
+
+    /* 4: 反向控制 —— 不扣燃料的表比较必须给出「YES 且零扣费」 */
+    {
+        lz2_term x = 0, y = 0;
+        lz2_table ta, tb;
+        lz2_fuel fb;
+        uint32_t use = 0u;
+        lz2_verdict good;
+
+        ck(lz2_construct(&g_a, ind, 0u, wide(&g_a, 2000u, s0), &x) == LZ_OK,
+           "setup: 反向控制用的 2000 元 Construct (t)");
+        ck(lz2_construct(&g_a, ind, 0u, wide(&g_a, 2000u, s0), &y) == LZ_OK,
+           "setup: 反向控制用的 2000 元 Construct (u)");
+        ck(lz2_try_construct_args(&g_a, x, &ta) == LZ_OK &&
+           lz2_try_construct_args(&g_a, y, &tb) == LZ_OK,
+           "setup: 取两侧 args 表");
+
+        fb = lz2_fuel_default();
+        fb.red = 10u;
+        fb.depth = 1000000u;
+        ck(bad_table_pair_free(&g_a, ta, tb, &fb) == 1,
+           "**4 反向控制：不扣燃料的实现照样答 YES**（预算 10 买不到 2000 元比较）");
+        ck(fb.red == 10u,
+           "**4 反向控制：它一分燃料都没扣 ⇒ R721 之前的实测 use == 0**");
+
+        good = run(ind, s0, 2000u, 10u, &use);   /* 同一形状、同一预算 */
+        ck(lz2_v_is_inc(good) && use == 10u && fb.red == 10u,
+           "**4 反向控制：正确实现耗尽预算给 INC，与该错误实现的 YES 不同 ⇒ 判据 2 能抓出它**");
     }
 
     printf("\n======================================================================\n");

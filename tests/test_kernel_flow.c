@@ -361,6 +361,120 @@ int main(void)
     ck_err(lz2_kernel_set_fuel(NULL, lz2_fuel_default()), LZ_E_INTERNAL,
            "set_fuel(NULL) ⇒ INTERNAL");
 
+    /* ================================================================== */
+    /* 违规样例（§3.2 的反向控制）                                        */
+    /* ================================================================== */
+    /* 本节把 D1 / D5 两处缺陷**在判据内部**做成两个错误实现，并断言它们给出
+     * 判据**不允许**的观测量。两个错误实现都调用**真实**的下层入口
+     * （`lz2_infer` / `lz2_conv`），只有"写回"与"清空"这两步与内核不同。
+     *
+     * ↯ 反向变异实测：
+     *   · `src/kernel_flow.c` 的 `lz2_kernel_infer` 把 `k->last_fuel = fo` 改成
+     *     `k->fuel = fo`（写回初值）⇒ D1 那条"连续 6 次全 YES"红；
+     *   · `src/kernel_flow.c` 的 `call_end` 不再 `lz2_delta_clear` ⇒ D5 那条
+     *     "δ 展开之后 Δ 深度仍为 0"红（见报告）。 */
+
+    /* ---- D1：预算是**每次调用的初值**（修前把剩余量写回） ---- */
+    printf("\n[违规样例：D1 预算写回]\n");
+    {
+        _Alignas(8) unsigned char thb2[LZ2_THETA_MAX_BYTES];
+        lz2_term tt2[64];
+        uint32_t nn2[64];
+        static uint32_t dbuf2[64];
+        lz2_theta *th2;
+        lz2_delta d2;
+        lz2_fuel init;
+        lz2_fuel pending;
+        lz2_fuel rem;
+        lz2_term ty = 0;
+        uint32_t i;
+        int bad_all_yes = 1;
+        int good_all_yes = 1;
+
+        th2 = lz2_theta_placement_new(thb2);
+        ck(th2 != NULL, "违规样例：Θ placement_new");
+        if (th2 == NULL) {
+            printf("  （跳过 D1 违规样例）\n");
+        } else {
+            ck_err(lz2_theta_init(th2, tt2, nn2, 64u), LZ_OK, "违规样例：Θ init");
+            lz2_delta_init(&d2, dbuf2, 64u);
+
+            init = lz2_fuel_default();
+            init.red = 4u;
+
+            /* 错误实现：把下层交回的剩余量当作**下一次**的初值（修前 D1）。 */
+            pending = init;
+            for (i = 0u; i < 6u; i += 1u) {
+                lz2_fuel in = pending;
+                lz2_verdict vb;
+
+                ty = 0;
+                vb = lz2_infer(&a, NULL, th2, &d2, in, s0, &ty, &pending);
+                if (!lz2_v_is_yes(vb)) bad_all_yes = 0;
+            }
+
+            /* 正确实现：初值只由 `set_fuel` 改 —— 每次都用同一个 `init`。 */
+            for (i = 0u; i < 6u; i += 1u) {
+                lz2_fuel in = init;
+                lz2_verdict vg;
+
+                ty = 0;
+                vg = lz2_infer(&a, NULL, th2, &d2, in, s0, &ty, &rem);
+                if (!lz2_v_is_yes(vg)) good_all_yes = 0;
+            }
+
+            ck(good_all_yes == 1,
+               "对照：不写回时 red=4 下连续 6 次 infer 全部 YES（判据 D1 要求）");
+            ck(bad_all_yes == 0,
+               "**违规样例：写回剩余量的实现在第 5 次已经 INC**（预算被累积消耗）");
+            ck(bad_all_yes != good_all_yes,
+               "⇒ 错误实现的结论 ≠ 判据要求的结论 ⇒ D1 那条断言能抓出写回");
+        }
+    }
+
+    /* ---- D5：Δ 在调用结束时被丢弃（修前只清入口） ----
+     *
+     * 诚实边界（实测）：`lz2_conv` 在"两侧对称展开"处会**回退** Δ 的长度
+     * （`conv.c` 的 `delta->n = snap_n`），所以刚从 conv 出来时 Δ 是空的
+     * ⇒ **只去掉 `call_end` 的 clear 在本仓不可观测**（实测：本判据仍全绿）。
+     * 真正留下条目的是**归约原语** `lz2_whnf_conv` —— 三个入口内部都调它。
+     * ⇒ 本节用它产生残留；`delta_depth` 读到 1 的条件是"回退"与"出口清空"两者都缺
+     * （这也正是下面对照所模型化的形态：Δ 跨调用残留）。 */
+    printf("\n[违规样例：D5 Δ 残留]\n");
+    {
+        static uint32_t dbuf3[64];
+        lz2_delta d3;
+        lz2_fuel f3;
+        lz2_env env3;
+        lz2_term c4 = LZ2_TERM_NONE;
+        lz2_term reduced = LZ2_TERM_NONE;
+        lz2_verdict r3;
+        uint32_t residue;
+
+        env3.get_type = d5_get_type;
+        env3.get_body = d5_get_body;
+        env3.is_transparent = d5_is_transparent;
+        env3.get_height = d5_get_height;
+        env3.ctx = NULL;
+
+        lz2_delta_init(&d3, dbuf3, 64u);
+        f3 = lz2_fuel_default();
+
+        ck_err(lz2_const(&a, D5_CID, &c4), LZ_OK, "违规样例：Const 4");
+        r3 = lz2_whnf_conv(&a, &env3, &d3, f3, c4, &reduced, &f3);
+        ck(lz2_v_is_yes(r3) && reduced != 0,
+           "违规样例：whnf(Const4) 走 δ 展开 = YES");
+
+        /* 错误实现：调用结束后**不** `lz2_delta_clear`。 */
+        residue = d3.n;
+        printf("    D5 违规样例：whnf 之后 Δ 里有 %u 条（清空后会变成 0）\n",
+               (unsigned)residue);
+        ck(residue == 1u,
+           "**违规样例：不 clear 的归约原语会留下 1 条 Δ**（入口由此可观测到 1）");
+        ck(residue != 0u,
+           "⇒ 该残留值 ≠ 判据要求的 0 ⇒ D5 那条断言（深度仍为 0）能抓出漏清");
+    }
+
     printf("\n====================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     return g_fail == 0 ? 0 : 1;

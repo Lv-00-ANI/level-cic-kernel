@@ -42,6 +42,18 @@
  *
  *  `inf_ty_eq(R, R)` 对 opaque `R` 返回 **INC（非 YES）** —— 这是语义正确的
  *   （`conv` 对两个 opaque 常量无法判定相等）。所以 A 格**不能**断言 YES。
+ *
+ * ============================================================================
+ *  违规样例（变异对照）—— 见 `main` 末尾的 M1 段
+ * ============================================================================
+ *
+ *  本文件原来只证明"检查装好了时 A'/A'' 通过"。现在它**还**证明"把 ③ 改成恒真
+ *  后它会红"：`bad_align_always_yes()` 就是那个变异 —— 它**仍然**执行一次
+ *  比较（所以 `calls` 骗得过 A'），但**丢掉结果**，恒返 YES
+ *  ⇒ A'' 记录到的 kind 从 2 变成 1（YES）⇒ 判据 A''/B'' 变红。
+ *
+ *  ↯ 反向变异实测：把 `src/infer.c` 的 `v = lz2_inf_ty_eq(c, wf_arg, fr);`
+ *    换成 `v = lz2_v_yes();` ⇒ 本判据非 0 退出（A'' 红）。
  */
 
 #include <stdio.h>
@@ -72,6 +84,25 @@ static void ck(int cond, const char *lbl)
 {
     if (cond) { g_pass += 1; printf("  OK    %s\n", lbl); }
     else { g_fail += 1; printf("  FAIL  %s\n", lbl); }
+}
+
+/* ------------------------------------------------------------------ */
+/*  违规样例：变异「③ 恒真」                                            */
+/* ------------------------------------------------------------------ */
+/*  `inf_fix` ③-4 的正确行为：`inf_ty_eq(wf_arg, fr)` 的返回值**决定**要不要
+ *  继续（不是 YES ⇒ STUCK），而且那个返回值就是 A'' 记录到的 `kind`。
+ *
+ *  这个错误实现**仍然**执行一次比较（所以 `calls` 仍是 1，A' 抓不到它），
+ *  但把结果丢掉、恒返 YES ⇒ A'' 记录的 kind 从 2 变成 1。
+ *  ⇒ 判据 A''/B'' 必红。 */
+static lz2_verdict bad_align_always_yes(lz2_arena *a, lz2_theta *th,
+                                        lz2_delta *dl,
+                                        lz2_term wf_arg, lz2_term fr)
+{
+    lz2_verdict v = lz2_test_fix_wf_align(a, NULL, th, dl, wf_arg, fr);
+
+    (void)v;                 /* ← 错误：检查的结果被丢掉 */
+    return lz2_v_yes();      /* ③ 恒真 */
 }
 
 int main(void)
@@ -176,7 +207,32 @@ int main(void)
     v = lz2_test_fix_wf_align(&g_a, NULL, th, &dl, r1, r2);
     ck(!lz2_v_is_yes(v), "B7 反向（r1, r2）⇒ 不是 YES");
 
+    /* ==== 违规样例（变异对照）：错误实现必须给出**已知的错误答案** ==== */
+    {
+        lz2_verdict vgood, vbad;
+        unsigned kind_good, kind_bad;
+
+        /* 与 B4 同一格：(wf_arg, fr) = (Sort 2, Sort 1)，**不对齐**。 */
+        vgood = lz2_test_fix_wf_align(&g_a, NULL, th, &dl, r2, r1);
+        vbad  = bad_align_always_yes(&g_a, th, &dl, r2, r1);
+        kind_good = (unsigned)vgood.kind;
+        kind_bad  = (unsigned)vbad.kind;
+
+        ck(!lz2_v_is_yes(vgood),
+           "M1 对照：采信检查的实现对 (Sort 2, Sort 1) 不是 YES（= 判据 B4）");
+        ck(kind_good == 2u,
+           "M1 对照：A''/B'' 记录到的 kind 是 2（非 YES）");
+        ck(lz2_v_is_yes(vbad),
+           "**M1 违规样例：丢掉检查结果 ⇒ ③ 恒真 ⇒ 答 YES**");
+        ck(kind_bad == 1u,
+           "**M1：恒真的 ③ 会让 A'' 记录到 kind = 1（判据要求 2 ⇒ 红）**");
+        ck(kind_bad != kind_good,
+           "**M1：错误答案与正确记录的 kind 不同 ⇒ 判据 A''/B'' 会抓出它**");
+    }
+
     printf("\n  通过 %d / 失败 %d\n", g_pass, g_fail);
+    /*  判据行（`tools/run_all_c.py` 只按退出码判，此行供人工核对断言数）。 */
+    printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     lz2_theta_clear(th);
     return g_fail == 0 ? 0 : 1;
 }

@@ -61,6 +61,17 @@
  *
  * 实物证据（`tests/rand/snapshot/`）：那 6 条从 `INC/BAD_DEBRUIJN` 变 `YES`，
  * 差分 C 类（Lean 更宽）**6 条 → 0 条**。
+ *
+ * ============================================================================
+ *  违规样例（变异对照）—— 见 `main` 末尾那一段
+ * ============================================================================
+ *
+ *  本文件原来只证明"缺陷修好后它变绿"（自我预言）。现在它**还**证明"把缺陷装回去
+ *  它会变红"：`bad_lam_domain_infer()` 就是修前 `inf_lam` 的那一步
+ *  （`v = inf(c, dom, &dom_ty); if (!lz2_v_is_yes(v)) return v;`）的可执行版本，
+ *  断言它对同一个域项给出 **INC / BAD_DEBRUIJN**，而判据要求 λ = **YES**。
+ *
+ *  ↯ 反向变异实测：`src/infer.c` 的 `inf_lam` 里把域推断加回去 ⇒ 本判据非 0 退出。
  */
 
 #include <stdio.h>
@@ -168,6 +179,52 @@ static lam_obs infer_lam_domain_var(void)
     return o;
 }
 
+/* ============================================================================
+ *  违规样例（变异对照）：把 `inf_lam` 的"先推域"装回去
+ * ============================================================================
+ *
+ *  修前 `infer.c` 的 `inf_lam`：
+ *
+ *      v = inf(c, dom, &dom_ty);
+ *      if (!lz2_v_is_yes(v)) return v;      ← 域推不出来 ⇒ 整个 λ 失败
+ *
+ *  `bad_lam_domain_infer()` 是这一步的**可执行版本**：它对**同一个**域项
+ *  `Var 0` 调 `lz2_infer`，并把那个 verdict 原样当作 λ 的答案。
+ *  ⇒ 空 Θ 下它给 INC / BAD_DEBRUIJN，而本判据要求 λ = YES。
+ */
+static lz2_verdict bad_lam_domain_infer(lz2_theta *th)
+{
+    lz2_term v0 = LZ2_TERM_NONE;
+    lz2_term ty = LZ2_TERM_NONE;
+    lz2_delta d;
+    uint32_t dbuf[32];
+    lz2_verdict v;
+
+    if (th == NULL) return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
+    if (lz2_var(&g_a, 0u, &v0) != LZ_OK) return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
+
+    lz2_delta_init(&d, dbuf, 32u);
+    v = lz2_infer(&g_a, NULL, th, &d, lz2_fuel_default(), v0, &ty, NULL);
+    lz2_delta_clear(&d);
+    return v;      /* ← 错误实现：域的 verdict 就是 λ 的 verdict */
+}
+
+/*  违规样例用的断言：与 `main` 的 `fail` 分开计数，
+ *  两者都进退出码，也都进判据行。 */
+static int g_ctl_pass = 0;
+static int g_ctl_fail = 0;
+
+static void ck_ctl(int cond, const char *what)
+{
+    if (cond) {
+        g_ctl_pass += 1;
+        printf("  OK    %s\n", what);
+    } else {
+        printf("  FAIL  %s\n", what);
+        g_ctl_fail += 1;
+    }
+}
+
 int main(void)
 {
     lam_obs o = infer_lam_domain_var();
@@ -207,7 +264,40 @@ int main(void)
     }
 #endif
 
+    /* ==== 违规样例（变异对照）：错误实现必须给出**已知的错误答案** ==== */
+    {
+        _Alignas(sizeof(max_align_t)) unsigned char th_buf[LZ2_THETA_MAX_BYTES];
+        static lz2_term th_t[16];
+        static uint32_t th_n[16];
+        lz2_theta *th;
+        lz2_verdict vb;
+        int bad_is_yes;
+
+        th = lz2_theta_placement_new(th_buf);
+        if (th == NULL || lz2_theta_init(th, th_t, th_n, 16u) != LZ_OK ||
+            lz2_theta_depth(th) != 0u) {
+            printf("FAIL  setup: 违规样例的空 Θ 没造出来\n");
+            fail += 1;
+        } else {
+            vb = bad_lam_domain_infer(th);
+            bad_is_yes = lz2_v_is_yes(vb) ? 1 : 0;
+
+            ck_ctl(!lz2_v_is_yes(vb) && lz2_v_is_inc(vb) &&
+                       vb.err == LZ_E_BAD_DEBRUIJN,
+                   "**M1 违规样例：先推域 ⇒ 域 `Var 0` 给 INC + BAD_DEBRUIJN，"
+                   "整个 λ 跟着非 YES（正确实现：λ = YES）**");
+            ck_ctl(bad_is_yes != 1,
+                   "**M1：该错误答案（非 YES）与判据要求的 YES 不同 ⇒ 把域推断加回 "
+                   "`inf_lam` 会让本判据变红**");
+        }
+    }
+
     printf("----------------------------------------\n");
     printf("  通过 %d / 失败 %d\n", fail == 0 ? 1 : 0, fail);
-    return fail == 0 ? 0 : 1;
+    /*  判据行（`tools/run_all_c.py` 只按退出码判，此行供人工核对断言数）。
+     *  分子/分母里的第一条是**原有的**那一条（第 22 处差异的 kind），其余是
+     *  上面违规样例新增的条数。 */
+    printf("PASS %d/%d\n", (fail == 0 ? 1 : 0) + g_ctl_pass,
+           1 + g_ctl_pass + g_ctl_fail);
+    return (fail == 0 && g_ctl_fail == 0) ? 0 : 1;
 }

@@ -92,6 +92,27 @@ static lz2_table tbl(const lz2_term *v, uint32_t n)
     return t;
 }
 
+/* ============================================================================
+ *  违规样例（变异对照）：把 `struct_eq` 的 0 一律当成"不同"
+ * ============================================================================
+ *
+ *  R199 的夹具是"两个**结构相同但超宽**的 `Ind`"：`Fix` 的 A 是 #1，实参构造子
+ *  的归纳是 #2。`lz2_struct_eq` 对它们返回 **0**，而这个 0 有**两种**含义
+ *  （`term.h:806`）："确实不同" 或 "没比完"。只有当两侧都可证足够小
+ *  （`lz2_struct_size_bounded` 都在 `LZ2_WHNF_EQ_NODES` 之内）时 0 才可信。
+ *
+ *  正确规则：0 且**无法**证明两侧很小 ⇒ **INC**（R199 的现有断言：不得 YES）。
+ *  错误实现：0 一律当"不同" ⇒ 不展开 ⇒ 卡在 `App` ⇒ `whnf` 返回 **YES**。
+ *
+ *  ↯ 反向变异实测：把 `src/whnf.c` 里 `if (undecided != 0) { … }` 那段
+ *    INC 出口改成 `undecided = 0;` ⇒ 本判据非 0 退出（R199 变红）。
+ */
+static int bad_guard_by_struct_eq(const lz2_arena *a, lz2_term cind, lz2_term fix_a)
+{
+    if (cind == fix_a) return 1;            /* 同一句柄：相同（这一半是对的） */
+    return lz2_struct_eq(a, cind, fix_a);   /* ← 错误：0 不再追问"是不是没比完" */
+}
+
 int main(void)
 {
     lz2_term none[1], ct[2], refs[5];
@@ -282,6 +303,33 @@ int main(void)
         }
         ck(lz2_v_is_yes(vq) == 0,
            "R199: **an undecidable inductive comparison gives INC, not YES**");
+
+        /* ==== 违规样例（变异对照）：错误实现必须给出**已知的错误答案** ==== */
+        {
+            lz2_term cind = LZ2_TERM_NONE;
+            uint32_t sz_a = 0u;
+            uint32_t sz_b = 0u;
+            int bounded_a, bounded_b, bad;
+
+            ck(lz2_try_construct_ind(&g_a, qcn, &cind) == LZ_OK,
+               "R199 对照 setup: 取出该构造子的归纳句柄");
+            ck(lz2_struct_eq(&g_a, cind, i1) == 0,
+               "R199 对照: 两个 Ind 的 struct_eq 给 0（**不**证明相同）");
+            bounded_a = lz2_struct_size_bounded(&g_a, cind, LZ2_WHNF_EQ_NODES,
+                                                &sz_a);
+            bounded_b = lz2_struct_size_bounded(&g_a, i1, LZ2_WHNF_EQ_NODES,
+                                                &sz_b);
+            ck(bounded_a == 0 || bounded_b == 0,
+               "R199 对照: 至少一侧**不可证**足够小 ⇒ 那个 0 不可信 ⇒ 正确结论是 INC");
+
+            bad = bad_guard_by_struct_eq(&g_a, cind, i1);
+            ck(bad == 0,
+               "**M1 违规样例：把 0 一律当成「不同」 ⇒ 守卫答「不展开」"
+               "（正确：判不了 ⇒ INC，不得当作一种结论）**");
+            ck(bad != 1,
+               "**M1：该错误答案与「展开」不同；它让 whnf 卡住并报 YES，"
+               "而 R199 要求非 YES ⇒ 判据 R199 会红**");
+        }
     }
 
     printf("\n=========================================\n");

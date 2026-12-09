@@ -19,6 +19,13 @@
  *   3  \u524d\u63d0\u53ef\u89c1\uff1a`size_bounded(\u2026, LZ2_CONV_EQ_NODES)` \u5728 256+ \u4e0a\u5fc5\u987b\u8fd4 0\uff08\u8bf4\u660e\u95e8\u69db\u786e\u5b9e\u751f\u6548\uff09
  *   4  \u5e76\u975e\u5168\u76d8\u53d8\u6210 INC\uff1a\u4e24\u4e2a**\u4e0d\u540c**\u7684\u5c0f\u9879\u4ecd\u5fc5\u987b\u662f **NO**\uff08\u5426\u5219\u6539\u6cd5\u628a\u80fd\u5224\u7684\u4e5f\u5f04\u6210\u4e86\u5224\u4e0d\u4e86\uff09
  */
+/* 违规样例（文件内反向控制）：`bad_trust_struct_zero` 就是 R720 之前的判定 ——
+ * 把 `struct_eq` 的 0 **当成"确定不等"**，于是"结构相同但预算比不完"的一对
+ * 大 `Ind` 得到 **NO**，而正确实现在 `decided == 0` 时必须给 **INC(RESOURCE)**。
+ *   ↯ 反向变异实测：`src/conv.c` 的 IND 分支把
+ *     `struct_eq_decided ⇒ YES / decided ⇒ NO / 其余 INC` 改成
+ *     `struct_eq ⇒ YES / 否则 NO` ⇒ 本判据红（判据 2 报 NO）。
+ */
 #include "conv.h"
 #include "term.h"
 
@@ -78,6 +85,16 @@ static lz2_verdict conv_of(lz2_term x, lz2_term y)
     return lz2_conv(&g_a, NULL, &g_dl, &hk, x, y);
 }
 
+/* 违规样例：R720 之前的判定 —— 把 `struct_eq` 的 0 当成"确定不等"。
+ *
+ * `lz2_struct_eq` 返回 0 有两个含义："确实不等" 与 "没比完（槽栈/步数耗尽）"。
+ * 这个实现只问前者、不问后者 ⇒ 对"结构相同但比不完"的一对答 **NO**（假 NO），
+ * 而正确实现必须答 **INC**（判不了）。 */
+static lz2_verdict bad_trust_struct_zero(lz2_term x, lz2_term y)
+{
+    return (lz2_struct_eq(&g_a, x, y) == 1) ? lz2_v_yes() : lz2_v_no();
+}
+
 int main(void)
 {
     lz2_term s0, s1;
@@ -134,6 +151,26 @@ int main(void)
         ck(x != 0 && y != 0, "setup: two 10-param Inds with different ctor bodies");
         ck(lz2_v_is_no(conv_of(x, y)),
            "**4: two genuinely different small ones are still NO** (the fix did not turn everything into INC)");
+    }
+
+    /* 5: 反向控制 —— 把 `struct_eq` 的 0 当成"不等"的实现必须给出 NO */
+    {
+        lz2_term x = mk_ind(&g_a, 1000u, s0);
+        lz2_term y = mk_ind(&g_a, 1000u, s0);
+        int decided = 1;
+        lz2_verdict good, bad;
+
+        ck(x != 0 && y != 0, "setup: two 1000-param Inds for the control");
+        ck(lz2_struct_eq(&g_a, x, y) == 0 &&
+           lz2_struct_eq_decided(&g_a, x, y, &decided) == 0 && decided == 0,
+           "**5 前置：这一对的 0 来自「没比完」（decided == 0），不是「不等」**");
+        good = conv_of(x, y);
+        bad = bad_trust_struct_zero(x, y);
+        ck(lz2_v_is_inc(good), "5 对照：正确实现给 INC（判不了）");
+        ck(lz2_v_is_no(bad),
+           "**5 反向控制：把 0 当「不等」的错误实现给 NO（假 NO）**");
+        ck(!lz2_v_is_no(good) && lz2_v_is_no(bad),
+           "**5 反向控制：该错误答案与判据 2 要求的 INC 不同 ⇒ 判据 2 能抓出它**");
     }
 
     printf("\n======================================================================\n");

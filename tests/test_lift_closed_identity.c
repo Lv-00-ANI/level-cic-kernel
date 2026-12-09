@@ -59,6 +59,64 @@ static lz2_term mk_closed_pi(lz2_arena *a, uint32_t d)
     return t;
 }
 
+/* ------------------------------------------------------------------ */
+/* 违规样例：**没有闭项短路**的 lift（修前的行为）                     */
+/* ------------------------------------------------------------------ */
+/* 修前的 `lz2_lift` 对闭项也走 `lz2_rewrite`，于是闭项被**整棵复制**：
+ * 结构相同、句柄不同、每个节点都新分配。这与本文件三条判据（1 / 2 / 5）都冲突。
+ *
+ * 本节按 §3.2 把那个行为写成 `bad_lift_copy`：语义完全正确（自由 `Var` 仍然
+ * `+d`），**唯一**的区别是不认得"闭 ⇒ 恒等"。因此它能证明判据 1 / 2 / 5
+ * 抓的是"恒等 + 不分配"，而不是"结果碰巧结构相同"。
+ *
+ * ↯ 反向变异实测：`src/subst.c` 的 `lz2_lift` 删掉闭项短路（`lz2_term_is_closed`
+ *   那段）⇒ 判据 1 与 5 红（见报告）。 */
+static lz2_err bad_lift_copy(lz2_arena *a, lz2_term t, uint32_t d, lz2_term *out)
+{
+    const struct lz2_tnode *n;
+
+    if (a == NULL || out == NULL) return LZ_E_INTERNAL;
+    /* `d == 0` 的入口短路：错误实现也有（它不是本对照的靶子）。 */
+    if (d == 0u) { *out = t; return LZ_OK; }
+
+    n = lz2_get(a, t);
+    if (n == NULL) return LZ_E_BAD_REF;
+
+    switch ((lz2_tag)n->tag) {
+    case LZ2_T_SORT:
+    case LZ2_T_CONST:
+        *out = t;                       /* 叶子：与正确实现一样不分配 */
+        return LZ_OK;
+    case LZ2_T_VAR:
+        return lz2_var(a, n->a + d, out);
+    case LZ2_T_PI:
+    case LZ2_T_LAM: {
+        lz2_term dom = 0, cod = 0;
+        lz2_err e = bad_lift_copy(a, (lz2_term)n->a, d, &dom);
+
+        if (e != LZ_OK) return e;
+        e = bad_lift_copy(a, (lz2_term)n->b, d, &cod);
+        if (e != LZ_OK) return e;
+        /* **错误就在这里**：没有"整棵子树闭 ⇒ 直接返回原句柄"的短路，
+         * 每个 binder 都新建一个节点。 */
+        if (n->tag == (uint8_t)LZ2_T_PI) return lz2_pi(a, dom, cod, n->c, out);
+        return lz2_lam(a, dom, cod, n->c, out);
+    }
+    case LZ2_T_APP: {
+        lz2_term fn = 0, arg = 0;
+        lz2_err e = bad_lift_copy(a, (lz2_term)n->a, d, &fn);
+
+        if (e != LZ_OK) return e;
+        e = bad_lift_copy(a, (lz2_term)n->b, d, &arg);
+        if (e != LZ_OK) return e;
+        return lz2_app(a, fn, arg, out);
+    }
+    default:
+        *out = t;                       /* 带表形状不在本对照的靶子上 */
+        return LZ_OK;
+    }
+}
+
 int main(void)
 {
     lz2_arena a;
@@ -113,6 +171,44 @@ int main(void)
     out = 0;
     e = lz2_lift(&a, closed, 0u, &out);
     ck(e == LZ_OK && out == closed, "**4: lift(0) 恒等**（`d == 0` 的入口短路仍然有效）");
+
+    /* ---- 违规样例：无闭项短路的 lift 必须给出**不同**的答案 ---- */
+    printf("\n[违规样例：无闭项短路的 lift]\n");
+    {
+        lz2_term bad_out = 0;
+        lz2_term before;
+        lz2_err eb;
+        uint32_t i;
+        int grew = 0;
+
+        /* 判据 1 要求 `out == closed`；错误实现给一个新句柄。 */
+        before = a.nterms;
+        eb = bad_lift_copy(&a, closed, 1u, &bad_out);
+        ck(eb == LZ_OK, "违规样例：整棵复制的 lift 在闭项上也能成功");
+        ck(bad_out != closed,
+           "**违规样例：无短路的实现返回【新句柄】**（判据 1 要求同一句柄）");
+        ck(lz2_struct_eq(&a, bad_out, closed) == 1,
+           "⇒ 结构相同、只有句柄不同 ⇒ 判据 1 钉的是「恒等」而不是「同构」");
+        ck(a.nterms > before,
+           "**违规样例：整棵复制会分配节点**（判据 5 要求 nterms 不变）");
+
+        /* 判据 5 要求 1000 次不分配；错误实现每调用一次就长一截。 */
+        before = a.nterms;
+        for (i = 0u; i < 10u; i += 1u) (void)bad_lift_copy(&a, closed, 1u, &bad_out);
+        if (a.nterms > before) grew = 1;
+        ck(grew == 1,
+           "**违规样例：重复调用持续分配** ⇒ 判据 5 的「nterms 不变」会因此失败");
+
+        /* 判据 2 的深层闭项：错误实现同样给新句柄（512 节点的整棵复制）。 */
+        {
+            lz2_term deep2 = mk_closed_pi(&a, 256u);
+
+            ck(deep2 != 0, "setup: 违规样例用的深度 256 闭 Π 链");
+            eb = bad_lift_copy(&a, deep2, 1u, &bad_out);
+            ck(eb == LZ_OK && bad_out != deep2,
+               "**违规样例：深层闭项也被整棵复制**（判据 2 的同一句柄断言抓得住）");
+        }
+    }
 
     printf("\n======================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

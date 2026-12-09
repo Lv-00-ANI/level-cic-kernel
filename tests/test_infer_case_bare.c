@@ -1,3 +1,18 @@
+/* test_infer_case_bare.c -- 零参数归纳的 Case（D3 的判据）
+ *
+ * ## 判据
+ *
+ *   1  `lz2_infer_r` + 解析器 ⇒ YES（AUTO 分支**必须**问解析器）
+ *   2  结果 = `App(motive, scrut)`（1 个应用参数，n_indices = 0）
+ *   3  无解析器 ⇒ **不得** YES（回退到旧行为）
+ *   4  **反向控制**：解析器收下却不用的错误实现给出非 YES
+ *      ⇒ 判据 1 能抓出它（判据因此可被证伪）
+ *
+ * ## 反向变异实测
+ *
+ *   ↯ `src/infer.c` 的 `lz2_infer_r` 把 `res` 写成 `NULL`（解析器不再被用）
+ *     ⇒ 判据 1 红，判据退出码 1。
+ */
 #include "infer.h"
 #include "sig.h"
 #include "term.h"
@@ -37,6 +52,25 @@ static lz2_verdict rfn(void *c, uint32_t id, lz2_term *out)
 
 static int g_pass = 0;
 static int g_fail = 0;
+
+/* ------------------------------------------------------------------ */
+/*  反向控制：AUTO 分支**不问解析器**的错误实现                        */
+/* ------------------------------------------------------------------ */
+/*  `infer.c` 的 `inf_case` step ② 的 AUTO 分支（被消去项的类型是**裸**
+ *  `Const(id)`，不是应用串）修前**直接** `STUCK`，解析器从不被询问 ——
+ *  零参数归纳（`Bool := true | false` 形态）的 `Case` 因此永远推不出来。
+ *
+ *  这个错误实现把那个缺陷**原样**写出来：收下解析器，却调用不带解析器的
+ *  旧入口 `lz2_infer`。⇒ 它的产物与"没有解析器"逐位相同。
+ *  正确实现必须能看出区别（同一输入下给出 YES）。 */
+static lz2_verdict bad_infer_ignore_resolver(lz2_arena *a, const lz2_env *env,
+                                             lz2_theta *th, lz2_delta *d,
+                                             lz2_fuel f, lz2_term t, lz2_term *out,
+                                             const lz2_resolver *r)
+{
+    (void)r;   /* **错误就在这里**：解析器收下了，却不用 */
+    return lz2_infer(a, env, th, d, f, t, out, NULL);
+}
 
 static void ck(int cond, const char *what)
 {
@@ -124,6 +158,34 @@ int main(void)
         lz2_verdict v2 = lz2_infer(&g_a, &env, th, &dl, f2, cs, &o2, NULL);
         ck(!lz2_v_is_yes(v2),
            "\u65e0\u89e3\u6790\u5668 \u21d2 \u4e0d\u5f97 YES\uff08AUTO \u5206\u652f\u56de\u9000\u5230 STUCK\uff09");
+    }
+
+    /* ---- 反向控制：忽略解析器的错误实现必须给出**非 YES** 的答案 ---- */
+    {
+        lz2_term ob = 0, og = 0;
+        lz2_delta dl2;
+        uint32_t db2[64];
+        lz2_fuel fb, fg;
+        lz2_verdict vb, vg;
+
+        lz2_delta_init(&dl2, db2, 64u);
+        fb = lz2_fuel_default();
+        vb = bad_infer_ignore_resolver(&g_a, &env, th, &dl2, fb, cs, &ob, &r);
+        printf("    [反向控制] 忽略解析器 ⇒ kind=%u err=%s cut=%d\n",
+               (unsigned)vb.kind, lz2_v_has_err(vb) ? lz2_err_name(vb.err) : "-",
+               (int)vb.cut);
+        ck(!lz2_v_is_yes(vb),
+           "**反向控制：忽略解析器的错误实现不给 YES**"
+           "（= 修前 AUTO 分支不问解析器时零参数 Case 的实测结果）");
+
+        lz2_delta_init(&dl2, db2, 64u);
+        fg = lz2_fuel_default();
+        vg = lz2_infer_r(&g_a, &env, th, &dl2, fg, cs, &og, NULL, &r);
+        ck(lz2_v_is_yes(vg),
+           "**反向控制的对照：同一输入经 lz2_infer_r 给出 YES**"
+           "（⇒ 两边的答案不同，该错误实现确实是错的）");
+        ck(lz2_v_is_yes(vg) && lz2_get_app_num_args(&g_a, og) == 1u,
+           "反向控制的对照：正确入口的结果仍是 `App(motive, scrut)`（1 个应用参数）");
     }
 
     printf("\n==============================================\n");

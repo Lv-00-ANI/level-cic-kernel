@@ -8,6 +8,18 @@
  * ctor payload of NONE is refused through the same entry). The recursive negative-occurrence case
  * (`Bad := mk (Bad -> Sort0)`) needs the self-reference machinery that `test_cic_positivity.c`'s
  * `mk_ind` builds, and is the next step -- it is not faked here.
+ *
+ * ============================================================================
+ *  Violation samples (mutation controls) -- the `M1` / `M2` blocks at the end of `main`
+ * ============================================================================
+ *  Before this, the file only showed "the checks are wired and bad payloads are refused".
+ *  It now ALSO shows it goes red when the wiring is broken: `bad_declare_no_positivity()`
+ *  and `bad_pos_to_err()` are the two WRONG implementations, and `M1` / `M2` assert they
+ *  return the KNOWN wrong answer (LZ_OK) where this criterion demands a refusal.
+ *
+ *  ↯ reverse mutation measured: drop `pr = lz2_check_positivity(a, ind, self);` +
+ *    `e = lz2_pos_to_err(pr); if (e != LZ_OK) return e;` from `src/sig.c`'s
+ *    `declare_inductive_body`  => this criterion exits non-zero (case 4 red).
  */
 #include "posjudge.h"
 #include "sig.h"
@@ -40,6 +52,42 @@ static lz2_term srt(lz2_level l)
     lz2_term t = 0;
     (void)lz2_sort(&g_a, l, &t);
     return t;
+}
+
+/* ============================================================================
+ *  违规样例（变异对照）：两个**错误实现**
+ * ============================================================================
+ *
+ *  V1 = the R444 defect itself: a declaration path with the SHAPE gate but **no
+ *  positivity gate**. That is the state the header describes -- `lz2_check_positivity`
+ *  had 71 call sites in the test tree and 0 in the kernel, so `Bad := mk (Bad -> Sort0)`
+ *  could be declared. Here `bad_declare_no_positivity()` is exactly that path:
+ *  `lz2_check_inductive_sig` only, then "success".
+ *
+ *  V2 = the P-59 defect: the only permitted consumer shape is `if (r != LZ2_POS_OK)
+ *  reject;` (see `posjudge.h`). `bad_pos_to_err()` writes the forbidden shape
+ *  `if (r == LZ2_POS_NEGATIVE) reject;` instead, so "cannot decide" / "not strictly
+ *  positive" become acceptance.
+ */
+
+/*  V1：只查形状、**不查正性**的声明路径。
+ *  `self` 收下但不用 —— 缺陷正是"约定不再参与任何判定"。 */
+static lz2_err bad_declare_no_positivity(const lz2_arena *a, lz2_term ind,
+                                         uint32_t self, lz2_term *out)
+{
+    (void)self;                     /* <== 缺的正是用它做的正性检查 */
+    if (a == NULL || out == NULL) return LZ_E_INTERNAL;
+    *out = LZ2_TERM_NONE;
+    if (!lz2_is_ind(a, ind)) return LZ_E_BAD_REF;
+    if (lz2_check_inductive_sig(a, ind) != LZ_OK) return LZ_E_BAD_REF;
+    *out = ind;
+    return LZ_OK;
+}
+
+/*  V2：错误的结果映射 —— 只拒"负位置"，其余一律当通过。 */
+static lz2_err bad_pos_to_err(lz2_pos_result r)
+{
+    return (r == LZ2_POS_NEGATIVE) ? LZ_E_BAD_REF : LZ_OK;
 }
 
 int main(void)
@@ -281,6 +329,61 @@ int main(void)
         /* 10b (已删，R488)：`T T` 不在这里断言。它是**类型错误**（`Vec Vec` 不合法是
          * 因为类型检查，不是因为非正性）；要求"正性判据拒绝它"是**断言过严**。
          * 同一个错误我在 R480 已经犯过（把 `App(const, Sort0)` 当必拒）。 */
+    }
+
+    /* ---- 11: 违规样例（变异对照）------------------------------------------------------
+     *
+     * 上面每一条都只在"闸确实装上"时通过。下面断言**拆掉闸之后答案会变**：
+     * `bad_declare_no_positivity` / `bad_pos_to_err` 给出已知的错误答案，而产品出口
+     * 给出判据要求的答案 ⇒ 若把产品出口改成这两个错误实现之一，本判据会红。
+     */
+    {
+        lz2_table tpv, tiv, tcv;
+        lz2_term vself = 0, vpi = 0, vind = LZ2_TERM_NONE, vout = LZ2_TERM_NONE;
+        lz2_err e_prod, e_bad;
+
+        /* 与判据 4 同一夹具：`Bad := Ind(ctors=[ T -> Sort0 ])`（负出现）。 */
+        ck(lz2_table_new(&g_a, &tpv) == LZ_OK, "11: params table");
+        ck(lz2_table_new(&g_a, &tiv) == LZ_OK, "11: indices table");
+        ck(lz2_table_new(&g_a, &tcv) == LZ_OK, "11: ctors table");
+        ck(lz2_var(&g_a, SELF, &vself) == LZ_OK, "11: Var(SELF)");
+        ck(lz2_pi(&g_a, vself, srt(0u), 0u, &vpi) == LZ_OK, "11: T -> Sort0");
+        ck(lz2_fill(&g_a, &tcv, (uint32_t)vpi) == LZ_OK, "11: one ctor");
+        ck(lz2_ind(&g_a, tpv, tiv, tcv, &vind) == LZ_OK, "11: lz2_ind builds it");
+
+        /* 先跑产品出口（它的失败会 rewind arena），再跑不分配的那一份。 */
+        e_prod = lz2_declare_inductive(&g_a, vind, SELF, &vout);
+        e_bad = bad_declare_no_positivity(&g_a, vind, SELF, &vout);
+        ck(e_prod != LZ_OK, "11 对照：产品出口拒绝负出现（= 判据 4 的现有断言）");
+        ck(e_bad == LZ_OK,
+           "**M1 违规样例：没有正性闸 ⇒ 负出现 (T -> Sort0) 被 ACCEPT（LZ_OK）**");
+        ck(e_bad != e_prod,
+           "**M1：错误实现给 LZ_OK、产品出口给拒绝 ⇒ 判据 4 能抓出它**");
+    }
+    {
+        const uint32_t CID = 7u;
+        lz2_term cid_t = LZ2_TERM_NONE, vind = LZ2_TERM_NONE, vout = LZ2_TERM_NONE;
+        lz2_table tpv, tiv, tcv;
+        lz2_pos_result r;
+
+        /* 与判据 7 同一夹具：`T` 出现在**参数类型**里 ⇒ 正性判据不 OK。 */
+        ck(lz2_const(&g_a, CID, &cid_t) == LZ_OK, "11: Const(CID)");
+        ck(lz2_table_new(&g_a, &tpv) == LZ_OK, "11: params table");
+        ck(lz2_table_new(&g_a, &tiv) == LZ_OK, "11: indices table");
+        ck(lz2_table_new(&g_a, &tcv) == LZ_OK, "11: ctors table");
+        ck(lz2_fill(&g_a, &tpv, (uint32_t)cid_t) == LZ_OK, "11: params = [Const(CID)]");
+        ck(lz2_fill(&g_a, &tcv, (uint32_t)srt(0u)) == LZ_OK, "11: ctors = [Sort0]");
+        ck(lz2_ind(&g_a, tpv, tiv, tcv, &vind) == LZ_OK, "11: lz2_ind builds it");
+
+        r = lz2_check_positivity_c(&g_a, vind, CID);
+        ck(r != LZ2_POS_OK, "11 前置：`T` 在参数类型里 ⇒ 正性判据不 OK");
+        ck(lz2_pos_to_err(r) != LZ_OK,
+           "11 对照：正确的映射把非 OK 一律转成拒绝（= 判据 7 的现有断言）");
+        ck(bad_pos_to_err(r) == LZ_OK,
+           "**M2 违规样例：只拒 NEGATIVE 的错误映射把它放行（LZ_OK）**");
+        ck(bad_pos_to_err(r) != lz2_pos_to_err(r),
+           "**M2：错误答案与正确映射的答案不同 ⇒ 判据 7 / 9b / 10a 会红**");
+        (void)vout;
     }
 
     printf("\n==========================================================\n");

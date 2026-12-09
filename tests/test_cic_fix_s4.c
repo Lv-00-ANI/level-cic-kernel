@@ -35,6 +35,14 @@
  *   `test_cic_terms.c` 的组 D 测的是**5 个字段的存取**（正形状），
  *   本文件测的是**形状的拒绝**（负形状）。两者的"为什么"完全不同
  *   —— 合在一起会让"哪天 D 红了"变成"不知道是存取坏了还是判据坏了"。
+ *
+ * ## 违规样例（本文件末尾的 `bad_s4_*` 对照）
+ *
+ *   ↯ 反向变异实测：`src/term.c` 的 `if (r_none != w_none) return LZ_E_BAD_REF;`
+ *     改成 `if (w_none) ...`（只查 `wf` 一侧）⇒ 判据 ③ 与对照 A 红。
+ *   ↯ 另两个模型：只查 `R` 一侧（判据 ④ 红）、把 XOR 读反（判据 ① 红）。
+ *   ↯ 还有一条"测量灵敏度"：`nterms` 对真的构造必须 +1，否则
+ *     "nterms 未变 ⇒ 坏形状不进 arena"是恒真。
  */
 
 #include "term.h"
@@ -74,6 +82,34 @@ static int field_is(lz2_arena *a, lz2_term fix, uint32_t k, lz2_term want) {
     if (lz2_try_fix_refs(a, fix, &refs) != LZ_OK) return 0;
     if (lz2_table_get(a, refs, k, &got) != LZ_OK) return 0;
     return got == (uint32_t)want;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：三种把 S4 写成别的形状的错误实现（只被末尾的对照用到）      */
+/* 返回值 1 = 允许构造。                                                */
+/* ------------------------------------------------------------------ */
+
+/*  错误 A：只查 `wf` 一侧（`if (wf == NONE) return BAD_REF`）
+ *  ⇒ (R = NONE, wf = 真实项) 被**接受**，那正是 S4 要堵的洞。 */
+static int bad_s4_only_wf(uint32_t r, uint32_t wf) {
+    (void)r;
+    return wf != (uint32_t)LZ2_TERM_NONE;
+}
+
+/*  错误 B：只查 `R` 一侧 ⇒ (R = 真实项, wf = NONE) 被接受。 */
+static int bad_s4_only_r(uint32_t r, uint32_t wf) {
+    (void)wf;
+    return r != (uint32_t)LZ2_TERM_NONE;
+}
+
+/*  错误 C：把 XOR 的对称条件读反（`!=` 写成 `==`）⇒ 双哨兵的 AUTO 档被拒。 */
+static int bad_s4_inverted(uint32_t r, uint32_t wf) {
+    return (r == (uint32_t)LZ2_TERM_NONE) != (wf == (uint32_t)LZ2_TERM_NONE);
+}
+
+/*  正确形态：两侧同为哨兵或同为真实项 ⇒ 允许。 */
+static int good_s4(uint32_t r, uint32_t wf) {
+    return (r == (uint32_t)LZ2_TERM_NONE) == (wf == (uint32_t)LZ2_TERM_NONE);
 }
 
 int main(void) {
@@ -275,6 +311,58 @@ int main(void) {
     /* ================================================================ */
     ck(lz2_arena_invariant(&a) == LZ_OK,
        "arena 的不变量仍绿（S4 的拒绝**没**留下孤儿节点 / 半张表）");
+
+    /* ================================================================ */
+    printf("\n[违规样例：三种错误实现都必须给出**可区分的错答案**]\n");
+    /* ================================================================ */
+    {
+        lz2_table t;
+        lz2_term fix;
+        uint32_t n0;
+        lz2_term probe = LZ2_TERM_NONE;
+
+        /*  ① 单边哨兵 (R = NONE, wf = Sort 1)：实测 BAD_REF。
+         *  "只查 wf"的错误实现会放行 ⇒ 与实测相反。 */
+        fix = 123u;
+        ck(mk_refs(&a, &t, s0, LZ2_TERM_NONE, s1, v0, s0) == LZ_OK &&
+           lz2_fix(&a, t, &fix) == LZ_E_BAD_REF &&
+           bad_s4_only_wf((uint32_t)LZ2_TERM_NONE, (uint32_t)s1) == 1 &&
+           bad_s4_only_wf((uint32_t)LZ2_TERM_NONE, (uint32_t)s1) !=
+           good_s4((uint32_t)LZ2_TERM_NONE, (uint32_t)s1),
+           "**变异对照 A（只查 wf）**：该错误实现**接受** (R=NONE, wf=真实项)；"
+           "实测是 BAD_REF（判据 ③ 抓它）");
+
+        /*  ② 反向单边 (R = Sort 0, wf = NONE)：实测 BAD_REF。
+         *  "只查 R"的错误实现会放行 ⇒ 与实测相反。 */
+        fix = 123u;
+        ck(mk_refs(&a, &t, s0, s0, LZ2_TERM_NONE, v0, s0) == LZ_OK &&
+           lz2_fix(&a, t, &fix) == LZ_E_BAD_REF &&
+           bad_s4_only_r((uint32_t)s0, (uint32_t)LZ2_TERM_NONE) == 1 &&
+           bad_s4_only_r((uint32_t)s0, (uint32_t)LZ2_TERM_NONE) !=
+           good_s4((uint32_t)s0, (uint32_t)LZ2_TERM_NONE),
+           "**变异对照 B（只查 R）**：该错误实现**接受** (R=真实项, wf=NONE)；"
+           "实测是 BAD_REF（判据 ④ 抓它）");
+
+        /*  ③ 双哨兵的 AUTO 档：实测 OK。把 XOR 读反的错误实现会拒。 */
+        {
+            lz2_table t2;
+            lz2_term fix2 = 123u;
+
+            ck(mk_refs(&a, &t2, s0, LZ2_TERM_NONE, LZ2_TERM_NONE, v0, s0) == LZ_OK &&
+               lz2_fix(&a, t2, &fix2) == LZ_OK &&
+               good_s4((uint32_t)LZ2_TERM_NONE, (uint32_t)LZ2_TERM_NONE) == 1 &&
+               bad_s4_inverted((uint32_t)LZ2_TERM_NONE,
+                               (uint32_t)LZ2_TERM_NONE) == 0,
+               "**变异对照 C（XOR 写反）**：该错误实现**拒绝**双哨兵（AUTO 档）；"
+               "实测是 LZ_OK（判据 ① 抓它）");
+        }
+
+        /*  ④ 测量灵敏度：`nterms` 对**真的构造**必须 +1。
+         *  否则 C/D 组断言的"nterms 未变"是恒真式（什么都没构造也会"未变"）。 */
+        n0 = a.nterms;
+        ck(lz2_sort(&a, 42u, &probe) == LZ_OK && a.nterms == n0 + 1u,
+           "对照前提：`nterms` 对一次真的构造敏感（+1）⇒「坏形状不进 arena」不是恒真");
+    }
 
     printf("\n=====================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

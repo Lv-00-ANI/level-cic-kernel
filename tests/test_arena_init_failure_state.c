@@ -26,6 +26,19 @@
  *   3  已初始化 arena 的一次**失败** re-init ⇒ `gen` **+1**（应不变）
  *   4  且内容未动：`nterms` 与回退前相同、旧句柄仍可读（这条**是**好性质，与 3 的"伪失效"无关）
  *   5  **后果**：失败的 re-init 之后，对象层已登记声明的 `decl_type` 变成 `BAD_REF`（应为仍然 OK）
+ *
+ * ## 违规样例（反向控制）
+ *
+ *   末尾用一个小结构 `bad_arena` **等价地模型化 D-1 的错误次序**：先发布
+ *   `magic`/`gen`，再做容量校验。于是同一份"过小缓冲区"输入下：
+ *
+ *   · 首次失败 init 之后 `alive == 1, gen == 1`（判据 1/2 要 0 / 0）
+ *   · 已初始化 arena 的一次失败 re-init 使 `gen` 加一（判据 3 要它不变）
+ *
+ *   ⇒ 两条判据断言的是"契约值"，而错误次序给出的是另一组值，两者可区分。
+ *
+ *   ↯ 反向变异实测：把 `src/term.c` 的 `lz2_arena_init` 里那段发布移动到容量
+ *     校验之前 ⇒ 判据 2/3/5 变红（实测非 0 退出；判据 1 仍绿，因为拒绝本身没变）。
  */
 #include "obj.h"
 #include "term.h"
@@ -49,6 +62,53 @@ static void ck(int cond, const char *what)
         printf("  FAIL  %s\n", what);
         g_fail += 1;
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：D-1 的错误次序 —— 先发布 magic/gen，后校验容量            */
+/* ------------------------------------------------------------------ */
+
+/* 用一个小结构等价地模型化 `src/term.c` 的 `lz2_arena_init`：字段与可观察量
+ * 一一对应（`magic` ⇒ `lz2_arena_alive`、`gen` ⇒ `lz2_arena_gen`、`nterms` ⇒
+ * 内容）。下面这个**错误实现**把发布放在容量校验之前。 */
+typedef struct bad_arena {
+    uint32_t magic;
+    uint32_t gen;
+    uint32_t nterms;
+} bad_arena;
+
+#define BAD_ARENA_MAGIC 0x4C5A4152u
+
+static int bad_alive(const bad_arena *a)
+{
+    return (a != NULL && a->magic == BAD_ARENA_MAGIC) ? 1 : 0;
+}
+
+static uint32_t bad_gen(const bad_arena *a)
+{
+    if (a == NULL || a->magic != BAD_ARENA_MAGIC) return 0u;
+    return a->gen;
+}
+
+/* 错误次序：发布 → 校验。拒绝条件与真实现同类（缓冲区不够 / 容量为 0）。 */
+static lz2_err bad_arena_init_publish_first(bad_arena *a, size_t cap,
+                                            lz2_term term_cap)
+{
+    uint32_t g;
+
+    if (a == NULL) return LZ_E_INTERNAL;
+
+    /*  ---- 错误就在这里：`magic` / `gen` 在容量校验**之前**发布 ----
+     *  真实现把这一段放在所有校验之后，所以失败路径不碰这两个字段。 */
+    g = (a->magic == BAD_ARENA_MAGIC) ? (a->gen + 1u) : 1u;
+    if (g == 0u) g = 1u;
+    a->magic = BAD_ARENA_MAGIC;
+    a->gen = g;
+
+    if (term_cap == 0u) return LZ_E_ARENA_FULL;
+    if (cap <= 8u) return LZ_E_ARENA_FULL;   /* 过小的缓冲区 */
+    a->nterms = 0u;
+    return LZ_OK;
 }
 
 int main(void)
@@ -130,6 +190,30 @@ int main(void)
         ck(before_err == LZ_OK, "5: before the failed re-init the info handle reads fine");
         ck(after_err == LZ_OK,
            "5: **a FAILED re-init no longer falsely invalidates the info handle** (the in-tree victim is gone)");
+    }
+
+    /* ---- 违规样例：错误次序必须真的给出另一组可观察状态 ---- */
+    {
+        bad_arena bf, bg;
+        uint32_t g0;
+
+        memset(&bf, 0, sizeof bf);          /* 全新：从未初始化 */
+        ck(bad_arena_init_publish_first(&bf, sizeof g_small, 4096u) == LZ_E_ARENA_FULL,
+           "1 反向控制：错误次序的 init 仍然真的拒绝了这份缓冲（拒绝不是假的）");
+        ck(bad_alive(&bf) == 1 && bad_gen(&bf) == 1u,
+           "2 反向控制：但它留下 alive=1 / gen=1 —— 判据 1 要 alive=0，判据 2 要 gen=0");
+        ck(bad_alive(&bf) != lz2_arena_alive(&f) || bad_gen(&bf) != lz2_arena_gen(&f),
+           "2 即错误次序与正确实现在同一份输入上给出**不同**的可观察状态");
+
+        memset(&bg, 0, sizeof bg);
+        ck(bad_arena_init_publish_first(&bg, ABUF_BYTES, 4000u) == LZ_OK,
+           "3 前置：错误次序的首次成功 init");
+        g0 = bad_gen(&bg);
+        (void)bad_arena_init_publish_first(&bg, sizeof g_small, 4096u);   /* 失败 */
+        ck(g0 == 1u && bad_gen(&bg) == g0 + 1u,
+           "3 反向控制：一次失败的 re-init 把 gen 从 1 推到 2 —— 判据 3 要它不变");
+        ck(bad_gen(&bg) != g0,
+           "3 即错误次序确实让世代前进（判据 3 的 gen 断言能抓出它）");
     }
 
     printf("\n======================================================================\n");

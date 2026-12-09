@@ -1,6 +1,20 @@
 /* test_obj.c -- 对象系统测试（K-7.1 … K-7.7
  *
  * 判据风格与其它测试一致：每条断言都计入 `g_fail`，判据行给"通过/失败"。
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   本文件钉住的四条性质各配一个**错误实现**，并断言它给出错误答案：
+ *     A `bad_layer_ok`      分层检查被删掉（一律放行）⇒ `create(5)` 会成功；
+ *     B `bad_create_refuses` 保留值检查被删掉（永不拒绝）⇒ `create(KIND)` 会成功；
+ *     C `bad_create/bad_unref` 释放**不推进世代** ⇒ 槽立刻复用、旧句柄撞上新对象（ABA）；
+ *     D `bad_invariant`     忘了先验魔数 ⇒ 对踩坏的池报 `LZ_OK`。
+ *
+ *   ↯ 反向变异实测：`src/obj.c:ent_release` 的
+ *       `e->gen = (uint16_t)(e->gen + 1u);` 删掉 ⇒ 本判据退出码非 0（S-24 段红）。
+ *   ↯ 反向变异实测：`src/obj.c:create_impl` 的保留值检查
+ *       `if (!allow_reserved && (type_id == DECL || BIND || KIND)) return LZ_E_BAD_REF;`
+ *     删掉 ⇒ 本判据退出码非 0（create 的拒绝面红）。
  */
 #include "obj.h"
 #include "term.h"
@@ -35,6 +49,108 @@ static _Alignas(8) unsigned char g_buf[1u << 16];
 static lz2_arena g_oa;
 static _Alignas(8) unsigned char g_oabuf[1u << 16];
 static _Alignas(8) unsigned char g_poolbuf[512];
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 `[违规样例]` 一节里使用）          */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：`lz2_obj_layer_ok` 的层检查被删掉 —— 一律放行。
+ *
+ * 后果不是"多放行了一个奇怪的号码"，而是整条 K-7.5 失去闸门：`create(p, 5)` 造出
+ * 一个与 CIC 构造子同号的"对象"，此后 `type_id` 在两个语义空间之间无法区分。 */
+static int bad_layer_ok(uint32_t type_id)
+{
+    (void)type_id;
+    return 1;                                    /* 缺陷：全部落在可对象化区间 */
+}
+
+/* 错误 B：`create_impl` 的保留值检查被删掉 —— 永不拒绝。
+ *
+ * 这正是 audit #708 D4 的形态：`create(p, KIND, 0, &h)` 成功，造出一个没有 kind 号
+ * 的 kind（`kind_at` 返 NONE，却能 `bind_instance`）。 */
+static int bad_create_refuses(uint32_t type_id)
+{
+    (void)type_id;
+    return 0;                                    /* 缺陷：一个保留值也不拒 */
+}
+
+/* 错误 C：释放**不推进世代**，槽立刻回到空闲链。
+ *
+ * 句柄里是有世代的（编码本身没错），错的是释放路径没把它 +1 ⇒ 刚刚用来释放的那个
+ * 句柄在复用之后又"对上了"新对象。这就是 S-24 的 ABA：
+ *
+ *     create(20)->b1   unref(b1)   create(77)->b2   ⇒ b2 == b1
+ *     unref(b1)                                    ⇒ 新对象被旧句柄杀掉
+ *
+ * 正确实现（本文件的 S-24 段）给的是：句柄单调、旧句柄读到 type 0、旧句柄 unref 报
+ * BAD_REF。 */
+typedef struct bad_pool {
+    uint32_t type_id[4];
+    uint32_t refcount[4];
+    uint32_t gen[4];
+    int      used;
+    int      free_head;                          /* -1 = 空闲链空 */
+} bad_pool;
+
+/* 与 obj_limits.h 同一布局：世代在高位、槽号+1 在低位。 */
+static uint32_t bad_handle(const bad_pool *b, int i)
+{
+    return (b->gen[i] << 24) | (uint32_t)(i + 1);
+}
+
+static int bad_h_gen(uint32_t h) { return (int)(h >> 24); }
+static int bad_h_idx(uint32_t h) { return (int)(h & 0xFFFFFFu) - 1; }
+
+static uint32_t bad_create(bad_pool *b, uint32_t ty)
+{
+    int i;
+
+    if (b->free_head >= 0) {
+        i = b->free_head;
+        b->free_head = -1;                       /* 缺陷：复用而不换世代 */
+    } else {
+        i = b->used;
+        b->used += 1;
+        b->gen[i] = 0u;
+    }
+    b->type_id[i] = ty;
+    b->refcount[i] = 1u;
+    return bad_handle(b, i);
+}
+
+/* 1 = 成功，0 = 拒绝（与 `lz2_obj_unref` 的 LZ_OK / LZ_E_BAD_REF 一一对应）。 */
+static int bad_unref(bad_pool *b, uint32_t h)
+{
+    int i = bad_h_idx(h);
+
+    if (i < 0 || i >= b->used) return 0;
+    if (bad_h_gen(h) != (int)b->gen[i]) return 0;
+    if (b->refcount[i] == 0u) return 0;
+    b->type_id[i] = 0u;
+    b->refcount[i] = 0u;
+    b->free_head = i;                            /* 缺陷：世代没有 +1 */
+    return 1;
+}
+
+static uint32_t bad_type(const bad_pool *b, uint32_t h)
+{
+    int i = bad_h_idx(h);
+
+    if (i < 0 || i >= b->used) return 0u;
+    if (bad_h_gen(h) != (int)b->gen[i]) return 0u;
+    if (b->refcount[i] == 0u) return 0u;
+    return b->type_id[i];
+}
+
+/* 错误 D：`lz2_obj_invariant` 忘了**先验魔数**。
+ *
+ * 一块被踩坏的控制块（magic 不是本池的）会被当成正常池去读 `cap` / `ents` ——
+ * 那不再是自检，而是第二次故障：自检本身越界读。 */
+static lz2_err bad_invariant(uint32_t magic)
+{
+    (void)magic;
+    return LZ_OK;                                /* 缺陷：踩坏的池也报一致 */
+}
 
 int main(void)
 {
@@ -103,6 +219,19 @@ int main(void)
     ck_err(lz2_obj_create(p, 5u, 0u, &h), LZ_E_OBJ_WRONG_LAYER,
            "create(type_id=5) ⇒ OBJ_WRONG_LAYER（CIC 构造子不是对象，K-7.5）");
     ck(h == LZ2_HANDLE_NONE, "拒绝时 *out 保持 HANDLE_NONE");
+    /*  保留值（`DECL` / `BIND` / `KIND`）是**内部分配**才用的号码：kind 号只能由
+     *  `kind_register` 分配（它走 `allow_reserved`），公开的 `create` 拿不到号，
+     *  就不该造出"没有 kind 号的 kind"（audit #708 D4：`kind_at` 返 NONE，却能
+     *  `bind_instance`）。拒绝必须发生在分配之前 ⇒ 用局部句柄，不污染下面的夹具。 */
+    {
+        lz2_handle hk = LZ2_HANDLE_NONE;
+        uint32_t live_before = lz2_obj_count(p);
+
+        ck_err(lz2_obj_create(p, (uint32_t)LZ2_OBJ_TYPE_KIND, 0u, &hk), LZ_E_BAD_REF,
+               "create(KIND) ⇒ BAD_REF（保留值不得被公开的 create 造出）");
+        ck(hk == LZ2_HANDLE_NONE && lz2_obj_count(p) == live_before,
+           "create(KIND) 被拒：*out 仍是 HANDLE_NONE，且没占槽");
+    }
     ck_err(lz2_obj_create(p, 20u, 0xFFu, &h), LZ_OK, "create(20, 全掩码) 成功");
     ck(h != LZ2_HANDLE_NONE, "成功时拿到有效句柄");
     ck_err(lz2_obj_create(p, 20u, 0xFFu, &h2), LZ_OK, "再建一个");
@@ -364,6 +493,60 @@ int main(void)
     printf("\n[不变量]\n");
     ck_err(lz2_obj_invariant(NULL), LZ_E_INTERNAL, "invariant(NULL) ⇒ INTERNAL");
     ck_err(lz2_obj_invariant(p), LZ_OK, "正常池 ⇒ LZ_OK");
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A：分层检查被删掉。判据段要求 `layer_ok(5) == 0` 且 `create(5)` ⇒
+         * OBJ_WRONG_LAYER；错误实现两条都做不到。 */
+        ck(bad_layer_ok(5u) == 1,
+           "**违规样例 A：删掉层检查的实现在 type_id=5 上返回 1**（create(5) 会成功）");
+        ck(bad_layer_ok(5u) != lz2_obj_layer_ok(5u),
+           "违规样例 A：即它与判据段的答案**不同**（正确实现给 0 ⇒ OBJ_WRONG_LAYER）");
+        ck(bad_layer_ok((uint32_t)LZ2_TAG_COUNT) == 1 && lz2_obj_layer_ok(10u) == 0,
+           "违规样例 A：LetIn 的 tag 也被放行 ⇒ `layer_ok(10) = 0` 那条判据能抓出它");
+
+        /* B：保留值检查被删掉。判据段要求 create(KIND) ⇒ BAD_REF。 */
+        ck(bad_create_refuses((uint32_t)LZ2_OBJ_TYPE_KIND) == 0,
+           "**违规样例 B：删掉保留值检查的实现放行 KIND ⇒ create(KIND) 会成功**"
+           "（判据段要求 BAD_REF，且分配之前就拒绝）");
+        ck(bad_create_refuses((uint32_t)LZ2_OBJ_TYPE_DECL) == 0 &&
+           bad_create_refuses((uint32_t)LZ2_OBJ_TYPE_BIND) == 0,
+           "违规样例 B：DECL / BIND 同样被放行 ⇒ 判据段的拒绝面能抓出它");
+
+        /* C：释放不推进世代 ⇒ S-24 的 ABA 真的发生。 */
+        {
+            static bad_pool bp;
+            uint32_t b1, b2;
+
+            bp.free_head = -1;
+            b1 = bad_create(&bp, 20u);
+            ck(b1 != LZ2_HANDLE_NONE, "违规样例 C 夹具：错误实现建出 b1");
+            ck(bad_unref(&bp, b1) == 1, "违规样例 C 夹具：错误实现释放 b1");
+            b2 = bad_create(&bp, 77u);
+            ck(b2 == b1,
+               "**违规样例 C：释放不推进世代 ⇒ 新对象拿到**同一个句柄**（ABA）**"
+               "（判据段要求 a1 != a2）");
+            ck(bad_type(&bp, b1) == 77u,
+               "**违规样例 C：旧句柄读到新对象的类型 77**（判据段要求 type = 0）");
+            ck(bad_type(&bp, b1) != 0u,
+               "违规样例 C：即与判据段要求的 0 **不同** ⇒ 那条判据能抓出它");
+            ck(bad_unref(&bp, b1) == 1,
+               "**违规样例 C：旧句柄的 unref 静默成功 ⇒ 新对象被旧句柄杀掉**"
+               "（判据段要求 BAD_REF）");
+            ck(bad_type(&bp, b2) == 0u,
+               "违规样例 C：新对象确实死了（type 归 0）—— 这正是 S-24 记录的后果");
+        }
+
+        /* D：忘了先验魔数 ⇒ 踩坏的控制块也被报一致。 */
+        ck(bad_invariant(0xDEADBEEFu) == LZ_OK,
+           "**违规样例 D：不验魔数的 invariant 对踩坏的池报 OK**"
+           "（判据段要求 INTERNAL）");
+        ck(bad_invariant(0xDEADBEEFu) != LZ_E_INTERNAL,
+           "违规样例 D：即与判据段要求的 INTERNAL **不同** ⇒ 那条判据能抓出它");
+    }
 
     printf("\n================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

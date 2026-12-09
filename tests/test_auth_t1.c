@@ -55,6 +55,16 @@
  *     判据 ①（`(void)x;` 要有理由）     => 这里做不到（注释不是可判定对象），
  *                                          所以用**存在性对照**代替：
  *                                          同一回调的"正确版"必须能通过 aud_distinguishes。
+ *
+ * ============================================================================
+ * 违规样例（文件末尾的 [5] 段）
+ * ============================================================================
+ *
+ *   ↯ 反向变异实测：`src/whnf.c` 的 δ 一步 `ops->get_body(env_ctx, hn->a, &bod)`
+ *     改成 `ops->get_type(...)`（两个访问器混用）⇒ 常量不再展开、拿不到体 lamB
+ *     ⇒ 段 (2a) 与 [5] 的对照红。
+ *   ↯ 另一个模型：`lz2_delta_clear` 顺手把 `ids` / `cap` 也清了 ⇒
+ *     段 (0d'') / (4c) 与 [5] 的对照红。
  */
 #include "conv.h"
 #include "whnf.h"
@@ -170,6 +180,26 @@ static int b_trans_true(void *c, uint32_t o) { (void)c; (void)o; return 1; }
 static lz2_lookup b_noout(void *c, uint32_t o, lz2_term *out) {
     (void)c; (void)o; (void)out;
     return LZ2_LOOKUP_NO_BODY;
+}
+
+/* ================================================================== */
+/* 违规样例用的两个**错误实现**（只被 [5] 段用到）                      */
+/* ================================================================== */
+
+/*  错误 A：`whnf` 的 δ 一步用 `get_type` 而不是 `get_body`（两个访问器混用）。
+ *  本表里 `get_type` 一律 NO_BODY ⇒ 常量根本不会展开 ⇒ 拿不到它自己的体。
+ *  这是"忽略参数 / 用错通道"这一族里最直接的一个：段 (2a) 的期望值 lamB 消失。 */
+static lz2_lookup bad_body_via_type(void *c, uint32_t o, lz2_term *out) {
+    return a_type(c, o, out);
+}
+
+/*  错误 B：`lz2_delta_clear` "更彻底"地连 `ids` / `cap` 一起清掉。
+ *  ⇒ 段 (0d'') 与 (4c) 断言的"clear 只写 n"不再成立（Δ 清一次就不可用了）。 */
+static void bad_delta_clear(lz2_delta *d) {
+    if (d == NULL) return;
+    d->n = 0u;
+    d->ids = NULL;
+    d->cap = 0u;
 }
 
 static void mk_env_from(lz2_env *env,
@@ -685,6 +715,49 @@ int main(void) {
     (void)cB;
     (void)v0;
     (void)g_skip;
+
+    /* ================================================================ */
+    /* [5] 违规样例：两处错误实现必须给出**可区分的错答案**              */
+    /* ================================================================ */
+    printf("\n[5] 违规样例：δ 用错访问器 / clear 顺手清 ids\n");
+    {
+        /*  错误 A：δ 一步用错访问器（get_type）。本表里它一律 NO_BODY
+         *  ⇒ 常量停在自身 ⇒ 与段 (2a) 的期望值 lamB **不同**。 */
+        lz2_env bad2;
+        lz2_term o_bad = LZ2_TERM_NONE;
+        lz2_verdict vb;
+
+        mk_env_from(&bad2, a_type, bad_body_via_type, a_trans, g_tab);
+        lz2_delta_clear(&delta);
+        vb = lz2_whnf_conv(a, &bad2, &delta, fuel, cB, &o_bad, NULL);
+        ck(lz2_v_is_yes(vb) && lz2_struct_eq(a, o_bad, cB) &&
+           !lz2_struct_eq(a, o_bad, lamB),
+           "**变异对照 A（δ 用 get_type）**：常量停在自身、拿不到它的体 lamB；"
+           "实测正确实现给出 lamB（段 (2a) 抓它）");
+
+        /*  错误 B：`clear` 顺手把 ids/cap 也清了 ⇒ 清一次 Δ 就不可用。
+         *  ⇒ 段 (0d'') 与 (4c) 的期望值（ids/cap 原样）被换掉。 */
+        {
+            uint32_t ids[DBUF];
+            lz2_delta tmp;
+
+            ids[0] = 7u;
+            tmp.ids = ids;
+            tmp.cap = DBUF;
+            tmp.n = 1u;
+            bad_delta_clear(&tmp);
+            ck(tmp.n == 0u && tmp.ids == NULL && tmp.cap == 0u &&
+               !aud_delta_ready(&tmp),
+               "**变异对照 B（clear 清 ids/cap）**：该错误实现让 Δ 清一次就不可用；"
+               "实测 `lz2_delta_clear` 只写 n（段 (0d'')/(4c) 抓它）");
+
+            lz2_delta_init(&tmp, dbuf, DBUF);
+            lz2_delta_clear(&tmp);
+            ck(tmp.n == 0u && tmp.ids == dbuf && tmp.cap == DBUF &&
+               aud_delta_ready(&tmp),
+               "实测：init 过的 Δ 在 clear 之后**仍然可用**（ids/cap 原样、n == 0）");
+        }
+    }
 
     printf("\n====================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

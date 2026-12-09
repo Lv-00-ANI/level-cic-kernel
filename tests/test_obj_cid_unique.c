@@ -16,6 +16,23 @@
  *   4  \u6d41\u91cc\u7684 flags=0x06\uff08mod=3\uff09\u21d2 load BAD_REF\uff08\u4fee\u524d OK\uff09
  *   5  \u540c\u4e00 arena \u91cd\u65b0 init \u540e\uff0c\u9648\u65e7 ctx \u7684 `lz2_env_obj_kind` \u21d2 OBJ_NOT_FOUND\uff08\u4fee\u524d OK\uff09
  *   6  \u5b64\u513f\u72b6\u6001\uff08ref=0 \u2227 handle>0\uff09\u7ecf API \u53ef\u8fbe\uff0c\u4e14 `invariant` **\u62a5** INTERNAL\uff08\u4fee\u524d OK\uff09
+ *
+ * ## 违规样例（末尾 `bad_*`）
+ *
+ *   四个错误实现，各自对应一条判据的"修前"形态：
+ *     · `bad_dup_from_index`   写路径只查索引 ⇒ 建了 cid 却未入索引的记录"不存在"
+ *                              （判据 1/2/3 要求第二次注册/声明被拒）；
+ *     · `bad_load_accepts`     `load` 只否掉 flags 的 bit7 ⇒ `mod=3` 被装进来
+ *                              （判据 4 要求 BAD_REF）；
+ *     · `bad_epoch_ok`         世代守卫不问 arena **当前**的 gen ⇒ 陈旧 ctx 仍作答
+ *                              （判据 5 要求 OBJ_NOT_FOUND）；
+ *     · `bad_type_release_old` 类型降到 0 引用时不清 handle_count ⇒ 孤儿状态
+ *                              （判据 6 要求它被**阻止**）。
+ *
+ *   ↯ 反向变异实测：`src/obj.c:lz2_obj_bind_const` 去掉 `idx_insert_cid(...)`，
+ *     且 `find_cid` 把"探到空槽"无条件当作权威不存在 ⇒ 判据 2 红，退出码 1。
+ *   ↯ 反向变异实测：`src/obj.c:load_body` 删掉 mod / kind 的两条域检查
+ *     （`(((uint32_t)fl & 0x06u) >> 1) > 2u` 与 `0x78u` 那条）⇒ 判据 4 红。
  */
 #include "env_adapter.h"
 #include "infer.h"
@@ -90,6 +107,76 @@ static int t_of(void *ctx, uint32_t id, lz2_term *out)
     if (id == 0u || id > g_nterms) return -1;
     *out = g_terms[id - 1u];
     return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* D1 的形态：一条活的 cid 记录 + 一张**可能漏记**的索引。 */
+typedef struct bad_rec {
+    uint32_t cid;
+    int      live;
+} bad_rec;
+
+typedef struct bad_idx {
+    uint32_t key[4];
+    int      n;
+} bad_idx;
+
+/* 条目数组权威 —— 判据 1/2/3 要求的那条规则。 */
+static int bad_dup_from_entries(const bad_rec *r, int n, uint32_t cid)
+{
+    int i;
+
+    for (i = 0; i < n; i += 1) {
+        if (r[i].live != 0 && r[i].cid == cid) return 1;
+    }
+    return 0;
+}
+
+/* 错误：写路径**只查索引**。建了 cid 却不入索引的写者（`bind_const` /
+ * `kind_register`）因此对写路径"不存在" ⇒ 同一个 cid 两条活记录。 */
+static int bad_dup_from_index(const bad_idx *ix, uint32_t cid)
+{
+    int i;
+
+    for (i = 0; i < ix->n; i += 1) {
+        if (ix->key[i] == cid) return 1;      /* 缺陷：没有回表核对 */
+    }
+    return 0;
+}
+
+/* D3 的形态：`load` 只否掉 flags 的 bit7。 */
+static int bad_load_accepts(uint32_t flags)
+{
+    return (flags & 0x80u) == 0u;             /* 缺陷：只查 bit 7 */
+}
+
+/* 判据 4 要求的那条域检查：`mod = (flags & 0x06) >> 1` 必须 ≤ 2。 */
+static int bad_mod_domain_ok(uint32_t flags)
+{
+    return (((flags & 0x06u) >> 1) <= 2u) ? 1 : 0;
+}
+
+/* D4 的形态：世代守卫只比"两边都记录过的" (arena, gen)，**不问 arena 当前**的 gen。 */
+static int bad_epoch_ok(int same_arena, uint32_t current_gen, uint32_t ctx_gen,
+                        uint32_t decl_gen)
+{
+    (void)current_gen;                        /* 缺陷：当前世代根本没被问 */
+    return (same_arena != 0 && ctx_gen == decl_gen) ? 1 : 0;
+}
+
+/* D5 的形态：类型降到 0 引用时不清 `handle_count` ⇒ `ref == 0 ∧ handle > 0` 的孤儿。 */
+typedef struct bad_type_state {
+    uint32_t refcount;
+    uint32_t handles;
+} bad_type_state;
+
+static bad_type_state bad_type_release_old(bad_type_state s)
+{
+    s.refcount = 0u;                          /* 缺陷：handles 没跟着清零 */
+    return s;
 }
 
 int main(void)
@@ -244,6 +331,68 @@ int main(void)
            "6: **the orphan state is PREVENTED now** (invariant stays OK)");
         ck(lz2_obj_close(o, th) == LZ_E_BAD_REF,
            "6: and the old type handle is dead -- closing it reports BAD_REF");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应判据 1/2/3：`bind_const(200)` 建了记录却没入索引（`bad_idx` 是空的），
+         * 于是"只查索引"的写路径认为 cid=200 不存在 ⇒ 第二次写入被放行。 */
+        bad_rec recs[1];
+        bad_idx ix;
+        int by_entries, by_index;
+
+        recs[0].cid = 200u;
+        recs[0].live = 1;
+        ix.n = 0;
+        by_entries = bad_dup_from_entries(recs, 1, 200u);
+        by_index = bad_dup_from_index(&ix, 200u);
+        ck(by_entries == 1,
+           "违规样例 A 参考：条目数组权威 ⇒ cid=200 **是**重复（判据 2 要的答案）");
+        ck(by_index == 0,
+           "**违规样例 A：只查索引的写路径认为 cid=200 不存在 ⇒ 放行第二次写入**"
+           "（判据 2 要求拒绝）");
+        ck(by_index != by_entries,
+           "违规样例 A：即错误答案 0 与正确答案 1 **不同** ⇒ 判据 2 能抓出它");
+        printf("  违规样例 A：entries=%d, index=%d（判据 2 要求\"重复\"）\n",
+               by_entries, by_index);
+
+        /* B 对应判据 4：flags = 0x06（mod=3）。 */
+        ck(bad_load_accepts(0x00u) == 1,
+           "违规样例 B 夹具：合法 flags(0x00) 被接受（错误实现不是\"一律拒绝\"）");
+        ck(bad_load_accepts(0x06u) == 1,
+           "**违规样例 B：只查 bit7 的 load 把 mod=3 的条目装进来**（判据 4 要求 BAD_REF）");
+        ck(bad_mod_domain_ok(0x06u) == 0,
+           "违规样例 B：判据 4 要求的域检查（mod ≤ 2）拒绝 0x06 ⇒ 两者答案不同");
+        ck(bad_load_accepts(0x06u) != 0 && bad_mod_domain_ok(0x06u) == 0,
+           "违规样例 B：即\"接受\"与\"拒绝\"在这一位上分岔 ⇒ 判据 4 能抓出它");
+
+        /* C 对应判据 5：同一个 arena 重新 init 之后（当前 gen = 2），陈旧 ctx 记的是
+         * gen = 1，声明记的也是 gen = 1。 */
+        ck(bad_epoch_ok(1, 2u, 1u, 1u) == 1,
+           "**违规样例 C：不问当前世代的守卫在 arena 重置之后仍然作答**"
+           "（判据 5 要求 OBJ_NOT_FOUND）");
+        ck(bad_epoch_ok(1, 2u, 1u, 1u) != 0,
+           "违规样例 C：即与判据 5 要求的\"拒绝\"**不同** ⇒ 判据 5 能抓出它");
+
+        /* D 对应判据 6：类型的最后一个引用随实例之死消失，而句柄还开着。 */
+        {
+            bad_type_state st;
+            bad_type_state after;
+
+            st.refcount = 1u;
+            st.handles = 1u;
+            after = bad_type_release_old(st);
+            ck(after.refcount == 0u && after.handles == 1u,
+               "**违规样例 D：旧的类型释放留下 `ref==0 ∧ handle>0` 的孤儿状态**"
+               "（判据 6 要求它被阻止）");
+            ck(after.handles != 0u,
+               "违规样例 D：即旧行为与判据 6 要求的\"句柄先清零\"不同 ⇒ 判据 6 能抓出它");
+            printf("  违规样例 D：旧释放之后 ref=%u handles=%u（判据 6 要求 handles=0）\n",
+                   (unsigned)after.refcount, (unsigned)after.handles);
+        }
     }
 
     printf("\n=========================================================\n");

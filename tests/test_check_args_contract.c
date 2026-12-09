@@ -20,6 +20,13 @@
  *   4  `nargs == 64`（上一行一条 64 binder 的 Π 链）=> YES 且 `*out_used == 64`
  *   5  `nargs == 65`          => ARENA_FULL
  *   6  64 binder 的链在 64 个实参下**每个**都真的被检查过（used 是计数，不是上限）
+ *
+ * ## 违规样例（本文件末尾的 `bad_*` 对照）
+ *
+ *   ↯ 反向变异实测：`src/argcheck.c` 的 `nargs > LZ2_SIG_STACK_ARGS` 改成 `>=`
+ *     （M10）⇒ 第 4 条红（64 变成 ARENA_FULL）。
+ *   ↯ 另两个模型：删掉 `a == NULL` / `args == NULL` 守卫（M13 / M14）——
+ *     删 `args` 那条会直接访问违规，所以只能判"守卫会被放过去"，不能真的调用。
  */
 #include "infer.h"
 #include "sig.h"
@@ -67,6 +74,35 @@ static lz2_term pi_chain(uint32_t n)
         body = nx;
     }
     return body;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：两处契约的**错误实现**（只被 main 末尾的对照用到）         */
+/* ------------------------------------------------------------------ */
+
+/*  错误 A（M13 / M14）：入参守卫被删 ⇒ `a == NULL` / `args == NULL` 也"放过去"。
+ *  正确实现的两道门都在进入逐位循环**之前**：`a / th == NULL` ⇒ INTERNAL，
+ *  `args == NULL`（而 nargs > 0）⇒ BAD_REF。
+ *
+ *  注意：这里**只判"会不会被放过去"**，不真的用 NULL 去调 —— 删掉 `args` 守卫的
+ *  后果就是访问违规（M14 实测 0xC0000005），不能在判据里复现它。 */
+static int bad_guard_admits(const void *a, const void *args)
+{
+    (void)a;
+    (void)args;
+    return 1;   /* 不看任何入参 ⇒ 一律往下走 */
+}
+
+/*  错误 B（M10）：把 `nargs > LZ2_SIG_STACK_ARGS` 写成 `>=`
+ *  ⇒ 契约的**内侧**（恰好 64）被当成超限，报 ARENA_FULL。
+ *  正确形态（`infer.h` 逐字）：64 合法、65 超限。 */
+static int good_nargs_gate(uint32_t n)
+{
+    return n <= (uint32_t)LZ2_SIG_STACK_ARGS;
+}
+static int bad_nargs_gate(uint32_t n)
+{
+    return n < (uint32_t)LZ2_SIG_STACK_ARGS;
 }
 
 int main(void)
@@ -153,6 +189,41 @@ int main(void)
                                   sig64, args64, LZ2_SIG_STACK_ARGS - 1u, &used);
     ck(lz2_v_is_yes(v) && used == LZ2_SIG_STACK_ARGS - 1u,
        "6: nargs == 63 => YES + used == 63");
+
+    /* ---- 违规样例：两处契约改坏后必须给出**可区分的错答案** ---- */
+    {
+        lz2_verdict v_null;
+        lz2_verdict v_args;
+        lz2_verdict v_64;
+
+        used = 999u;
+        v_null = lz2_check_args_against_sig(NULL, &env, th, &dl, lz2_fuel_default(),
+                                           sig1, &arg1, 1u, &used);
+        ck(!lz2_v_is_yes(v_null) && v_null.err == LZ_E_INTERNAL &&
+           bad_guard_admits(NULL, &arg1) == 1,
+           "**变异对照 M13（删 `a == NULL`）**：该错误入口会把 NULL arena 放过去；"
+           "实测给 INC + LZ_E_INTERNAL（不是 YES）");
+
+        used = 999u;
+        v_args = lz2_check_args_against_sig(&g_a, &env, th, &dl, lz2_fuel_default(),
+                                           sig1, NULL, 1u, &used);
+        ck(lz2_v_is_inc(v_args) && v_args.err == LZ_E_BAD_REF &&
+           bad_guard_admits(&g_a, NULL) == 1,
+           "**变异对照 M14（删 `args == NULL`）**：该错误入口会带着 NULL 实参进循环"
+           "（M14 实测 0xC0000005）；实测给 INC + LZ_E_BAD_REF");
+
+        used = 999u;
+        v_64 = lz2_check_args_against_sig(&g_a, &env, th, &dl, lz2_fuel_default(),
+                                         sig64, args64, LZ2_SIG_STACK_ARGS, &used);
+        ck(lz2_v_is_yes(v_64) && used == LZ2_SIG_STACK_ARGS &&
+           good_nargs_gate(LZ2_SIG_STACK_ARGS) == 1 &&
+           bad_nargs_gate(LZ2_SIG_STACK_ARGS) == 0,
+           "**变异对照 M10（`>= 64`）**：该错误闸把 64 判成超限 ⇒ ARENA_FULL；"
+           "实测 nargs == 64 是 YES + used == 64（第 4 条抓它）");
+        ck(bad_nargs_gate(LZ2_SIG_STACK_ARGS) != good_nargs_gate(LZ2_SIG_STACK_ARGS) &&
+           bad_nargs_gate(LZ2_SIG_STACK_ARGS - 1u) == 1,
+           "M10 只在边界内侧那一格错（63 两侧都合法）⇒ 第 4 条不是恒真");
+    }
 
     printf("\n=======================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

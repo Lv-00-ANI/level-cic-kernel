@@ -21,6 +21,15 @@
  * `R` 与 `wf` 必须**成对**：同时哨兵，或同时真实项。
  * ⇒ 单边 ⇒ `LZ_E_BAD_REF`（坏形状**不进 arena**）
  * ⇒ 见 `test_cic_fix_s4.c`（45 条断言）。
+ *
+ * ============================================================================
+ *  违规样例（本文件末尾的 `bad_inf_fix_assume_wf`）
+ * ============================================================================
+ *
+ *  ↯ 反向变异实测：`src/infer.c` 的哨兵分支
+ *    `v = lz2_v_inc(LZ2_CUT_LOOKUP, t);` 改成"假设 `wf` 成立"（写 `*out = A` 并
+ *    返回 `lz2_v_yes()`）⇒ S1-a / S1-b / 对照 红。
+ *  ⇒ 该对照把 S1 的语义写成了**可执行的错答案**：接受哨兵 = 假设 `wf` = 公理。
  */
 
 #include <stdio.h>
@@ -94,6 +103,26 @@ static lz2_term mk_sentinel_fix(uint32_t tag_n, lz2_err *e)
     return out;
 }
 
+/* ------------------------------------------------------------------ */
+/* 违规样例：把哨兵 `wf` 当成"已有证明"的错误实现                      */
+/* ------------------------------------------------------------------ */
+
+/*  错误实现：`Fix` 的 `wf` 是哨兵时**不拒绝**，而是"假设它成立"，
+ *  直接交出 `Fix` 的类型（取 `A` 字段），返回 YES。
+ *  这正是 S1 存在的理由 —— 接受就等于假设 `wf`，那是公理（用户裁定禁止）。 */
+static lz2_verdict bad_inf_fix_assume_wf(lz2_arena *a, lz2_term t, lz2_term *out)
+{
+    lz2_table refs;
+    lz2_term fa = LZ2_TERM_NONE;
+
+    if (lz2_try_fix_refs(a, t, &refs) != LZ_OK) return lz2_v_err(LZ_E_BAD_REF, t);
+    if (lz2_table_get(a, refs, (uint32_t)LZ2_FIX_A, &fa) != LZ_OK) {
+        return lz2_v_err(LZ_E_BAD_REF, t);
+    }
+    *out = fa;
+    return lz2_v_yes();
+}
+
 int main(void)
 {
     lz2_theta *th;
@@ -129,6 +158,27 @@ int main(void)
     printf("      [S2] is_yes=%d w=%u\n", lz2_v_is_yes(v), (unsigned)w);
     ck(lz2_v_is_yes(v), "S2-a whnf(Fix) 返回 YES");
     ck(w == fx, "S2-b whnf(Fix) **停在原地**（返回同一句柄，零步）");
+
+    /* ---------- 违规样例：把哨兵 wf 当成"已有证明" ---------- */
+    printf("      [对照] 假设 wf 成立的错误实现\n");
+    {
+        lz2_term bad_ty = LZ2_TERM_NONE;
+        lz2_term good_ty = LZ2_TERM_NONE;
+        lz2_term fa = LZ2_TERM_NONE;
+        lz2_table refs;
+        lz2_fuel f2 = lz2_fuel_default();
+        lz2_verdict bad = bad_inf_fix_assume_wf(&g_a, fx, &bad_ty);
+        lz2_verdict good = lz2_infer(&g_a, NULL, th, &dl, f2, fx, &good_ty, NULL);
+
+        ck(lz2_try_fix_refs(&g_a, fx, &refs) == LZ_OK &&
+           lz2_table_get(&g_a, refs, (uint32_t)LZ2_FIX_A, &fa) == LZ_OK,
+           "对照前提：能读到哨兵 Fix 的 A 字段");
+        ck(lz2_v_is_yes(bad) && bad_ty == fa && bad_ty != LZ2_TERM_NONE,
+           "**变异对照：假设哨兵 wf 成立的错误实现给 YES + 类型 A**（它把\"还没提供\"当成公理）");
+        ck(!lz2_v_is_yes(good) && lz2_v_is_inc(good) &&
+           good.cut == LZ2_CUT_LOOKUP && good_ty == LZ2_TERM_NONE,
+           "实测正确实现给 INC + LOOKUP 且**不交类型** ⇒ 与错误实现的 YES 不同（S1 抓它）");
+    }
 
     printf("\n失败 %d 条\n", g_fail);
     lz2_theta_clear(th);

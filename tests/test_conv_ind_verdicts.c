@@ -23,6 +23,14 @@
  * \u4e94\u6761\u65ad\u8a00\u9489\u4f4f**\u5f53\u524d**\u7684\u4e09\u503c\u7b54\u6848\u3002\u5b83\u4e0d\u65ad\u8a00"\u8fd9\u5c31\u662f\u5bf9\u7684\u8bed\u4e49"\uff0c
  * \u53ea\u65ad\u8a00"\u4e0b\u4e00\u6b21\u6539\u52a8\u82e5\u628a\u5b83\u5f04\u53d8\u4e86\uff0c\u5fc5\u987b\u88ab\u770b\u89c1"\u3002
  */
+/* 违规样例（文件内反向控制）：`bad_ind_size_proxy` 是 R720 之前的尺寸代理 ——
+ * 两侧节点数都 ≤ **1024** 就认为 `struct_eq` 的 0 可信。1000 元的同构 IND 装得进
+ * 1024 的代理，于是 C 格从 INC 变成 **NO（假 NO）**；A/B/D 三格与正确实现相同，
+ * 所以这个缺陷是**静默的**，只有 C 格能抓。
+ *   ↯ 反向变异实测：`src/conv.c` 的 IND/IND 分支换回
+ *     `struct_size_bounded(…, 1024) ⇒ struct_eq ? YES : NO，否则 INC`
+ *     ⇒ 本判据红（C 格报 NO）。
+ */
 #include "conv.h"
 #include "term.h"
 
@@ -88,6 +96,22 @@ static lz2_term mk_ind(uint32_t n, uint32_t first_level)
     return h;
 }
 
+/* 违规样例：R720 之前的尺寸代理（常量硬编码 1024，与真实槽容量不同步）。
+ *
+ * 语义：两侧节点数都 ≤ 1024 ⇒ 认为 `struct_eq` 的 0 一定"比完了"，于是
+ * 相等给 YES、其余给 NO；装不下才给 INC(RESOURCE)。
+ * 1000 元的同构 IND 装得进这个代理 ⇒ 假 NO（判据 C 格要的是 INC）。 */
+static lz2_verdict bad_ind_size_proxy(lz2_term x, lz2_term y)
+{
+    uint32_t sx = 0u, sy = 0u;
+
+    if (lz2_struct_size_bounded(&g_a, x, 1024u, &sx) != 0 &&
+        lz2_struct_size_bounded(&g_a, y, 1024u, &sy) != 0) {
+        return (lz2_struct_eq(&g_a, x, y) == 1) ? lz2_v_yes() : lz2_v_no();
+    }
+    return lz2_v_inc(LZ2_CUT_RESOURCE, x);
+}
+
 int main(void)
 {
     lz2_term a1, a2, b1, b2, c1, c2, d1, d2, p1, p2, s0 = 0;
@@ -119,6 +143,24 @@ int main(void)
     ck(lz2_pi(&g_a, b1, s0, 0u, &p1) == LZ_OK && lz2_pi(&g_a, b2, s0, 0u, &p2) == LZ_OK,
        "setup: Pi(IND, Sort0) 两份");
     ck(lz2_v_is_yes(cv(p1, p2)), "E: 嵌套同构 \u21d2 YES");
+
+    /* ---- 反向控制：尺寸代理只在 C 格分道扬镳 ---- */
+    {
+        uint32_t sx = 0u, sy = 0u;
+
+        ck(lz2_struct_size_bounded(&g_a, c1, 1024u, &sx) != 0 &&
+           lz2_struct_size_bounded(&g_a, c2, 1024u, &sy) != 0,
+           "反向控制前置：1000 元的 IND 装得进 1024 的尺寸代理");
+
+        ck(lz2_v_is_no(bad_ind_size_proxy(a1, a2)) && lz2_v_is_no(cv(a1, a2)),
+           "反向控制：A 格（小而不同）错误实现与正确实现同为 NO");
+        ck(lz2_v_is_yes(bad_ind_size_proxy(b1, b2)) && lz2_v_is_yes(cv(b1, b2)),
+           "反向控制：B 格（小而相同）两者同为 YES");
+        ck(lz2_v_is_no(bad_ind_size_proxy(c1, c2)),
+           "**反向控制：C 格错误实现给 NO（假 NO），正确实现给 INC**");
+        ck(lz2_v_is_inc(cv(c1, c2)) && lz2_v_is_no(bad_ind_size_proxy(c1, c2)),
+           "**反向控制：该错误答案与判据 C 要求的 INC 不同 \u21d2 判据能抓出它**");
+    }
 
     printf("\n======================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

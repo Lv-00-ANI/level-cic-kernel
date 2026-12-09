@@ -21,6 +21,18 @@
  *   ⇒ 只能用**更底层的**手段（直接写节点）来造。
  *   为了不污染主 arena 的 `arena_invariant`（组 A-H 都要它绿），
  *   那个"坏项"放在**独立的** `bad_arena` 里。
+ *
+ * ## 违规样例（组 I）
+ *
+ *   组 D 钉住的是「5 个字段的**位置**是规范的一部分」。只断言「正确实现读对了」
+ *   不足以说明判据有效（`docs/04-criteria.md` §3.2：还必须证明改坏之后会红）
+ *   ⇒ 组 I 写一个**故意读错槽位**的访问器 `bad_try_fix_wf`（它取
+ *   `refs[LZ2_FIX_P]` 而不是 `refs[LZ2_FIX_WF]`），断言它拿到的是**另一个字段**
+ *   的值、且与正确实现的值**不同** —— 于是「缺陷被引入 ⇒ 判据红」有了证据。
+ *
+ *   ↯ 反向变异实测（2026-12-09，临时副本 `$env:TEMP\_mutA_g3_src`）：
+ *     `src/term.c` 的 `lz2_try_fix_wf` 改成 `fix_field(a, t, LZ2_FIX_P, out)`
+ *     ⇒ 本判据 **exit 1**，红在 `D: wf == refs[2]（G1 的载体）`。
  */
 #include "term.h"
 
@@ -67,6 +79,29 @@ static int table_is(lz2_arena *a, lz2_table t, const lz2_term *expect,
         if (got != expect[i]) return 0;
     }
     return 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例的**错误实现**（只被组 I 使用）                             */
+/* ------------------------------------------------------------------ */
+
+/* `lz2_try_fix_wf` 的**错误版**：字段槽读错一位。
+ *
+ *   正确：`refs[LZ2_FIX_WF]`（= 2）
+ *   错误：`refs[LZ2_FIX_P]` （= 3）   ← 缺陷就在这里
+ *
+ * 这不是"另一个函数的等价写法"：`Fix` 的 5 个字段由 `term.h` 固定顺序，
+ * 读错一位就变成"把 P 当成 wf"，而 round-trip（组 D）的全部内容就是它不能发生。
+ * 只允许用公开头文件里的 API，所以它走 `lz2_try_fix_refs` + `lz2_table_get`。 */
+static lz2_err bad_try_fix_wf(const lz2_arena *a, lz2_term t, lz2_term *out) {
+    lz2_table refs;
+    lz2_err e;
+
+    if (out == NULL) return LZ_E_INTERNAL;
+    *out = LZ2_TERM_NONE;
+    e = lz2_try_fix_refs(a, t, &refs);
+    if (e != LZ_OK) return e;
+    return lz2_table_get(a, refs, (uint32_t)LZ2_FIX_P, out);   /* ← 读错槽位 */
 }
 
 int main(void) {
@@ -635,6 +670,37 @@ int main(void) {
             ck(lz2_fill(&ha, &t, v) == LZ_E_ARENA_FULL, "H: 再填仍 ARENA_FULL");
             ck(ha.ntbl == ha.tbl_cap, "H: 状态未被改动");
         }
+    }
+
+    /* ================================================================
+     * I  违规样例：字段槽读错 ⇒ round-trip 判据必须红
+     * ================================================================ */
+    printf("\n[I 违规样例：字段槽读错]\n");
+    {
+        lz2_term fv[5];
+        lz2_table tr;
+        lz2_term fix = 0;
+        lz2_term got = 0;
+        lz2_term wrong = 0;
+
+        /* 与组 D **同一个夹具**：wf 与 P 取不同的值 ⇒ 读错槽位可观测。 */
+        fv[0] = s0;  /* A  */
+        fv[1] = s1;  /* R  */
+        fv[2] = c7;  /* wf */
+        fv[3] = v0;  /* P  */
+        fv[4] = s0;  /* F  */
+
+        ck(mk_table(a, &tr, fv, 5u) == LZ_OK, "I: refs 表");
+        ck(lz2_fix(a, tr, &fix) == LZ_OK, "I: lz2_fix");
+        ck(lz2_try_fix_wf(a, fix, &got) == LZ_OK && got == fv[2],
+           "I: 正确访问器取 refs[2] ⇒ wf");
+        ck(bad_try_fix_wf(a, fix, &wrong) == LZ_OK && wrong == fv[3],
+           "I ★ 错误访问器（slot 读成 P）⇒ 取到 refs[3]");
+        ck(lz2_try_fix_p(a, fix, &got) == LZ_OK && got == wrong,
+           "I ★ 且那个值**就是** P 字段的值 ⇒ 错误实现答的是另一个字段");
+        ck(wrong != fv[2],
+           "I ★ 故与正确实现不同（refs[3] != refs[2]）"
+           " ⇒ 若 wf 的槽位写错，`D: wf == refs[2]` 会红");
     }
 
     /* ================================================================

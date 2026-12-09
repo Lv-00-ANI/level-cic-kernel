@@ -53,6 +53,73 @@ static void bad(const char *what, const char *detail) {
     printf("  FAIL  %s   %s\n", what, detail);
 }
 
+/* 与 `ok` / `bad` 同一套计数：条件成立记一次通过，否则记一次失败。
+ * （本文件原来只有 `ok` / `bad` 两种"直接记账"的形式，没有条件断言。） */
+static void ck(int cond, const char *what, const char *detail) {
+    if (cond) { ok(what); }
+    else { bad(what, detail); }
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：资源上限的**错误实现**（§3.2 的对照）                     */
+/* ------------------------------------------------------------------ */
+/* 本文件头写着四类可能存在的缺陷（错误码错 / 静默成功 / 崩溃 / 触发点错位）。
+ * 下面把它们中的两类写成**错误实现**，并断言它们给出判据**不允许**的答案。
+ *
+ * ↯ 反向变异实测：`src/rewrite.c` 的 `push_frame` 把
+ *   `return LZ_E_DEPTH_EXCEEDED` 改成 `return LZ_E_INTERNAL` ⇒ 组 1 a / 1 c / 5 / 6 红。
+ */
+
+/* 组 1 的两种错误遍历（都用**真实的递归**走整棵项，不是凭空断言）：
+ *   as_internal == 0 ⇒ 没有深度闸 ⇒ 超限也返回 LZ_OK（S-17 静默成功）
+ *   as_internal == 1 ⇒ 超限报 LZ_E_INTERNAL（资源错误报成不可恢复） */
+static lz2_err bad_walk(const lz2_arena *a, lz2_term t, uint32_t depth,
+                        int as_internal)
+{
+    const struct lz2_tnode *n;
+
+    if (depth > (uint32_t)LZ2_MAX_STRUCT_DEPTH) {
+        return (as_internal != 0) ? LZ_E_INTERNAL : LZ_OK;
+    }
+    n = lz2_get(a, t);
+    if (n == NULL) return LZ_OK;
+    switch ((lz2_tag)n->tag) {
+    case LZ2_T_APP:
+    case LZ2_T_PI:
+    case LZ2_T_LAM: {
+        lz2_err e = bad_walk(a, (lz2_term)n->a, depth + 1u, as_internal);
+        if (e != LZ_OK) return e;
+        return bad_walk(a, (lz2_term)n->b, depth + 1u, as_internal);
+    }
+    default:
+        return LZ_OK;
+    }
+}
+
+/* 组 2 的错误实现：`push` 不查层数上限 ⇒ 第 cap+1 层报成功、深度越过 cap。 */
+typedef struct bad_theta {
+    uint32_t depth;
+} bad_theta;
+
+static lz2_err bad_theta_push(bad_theta *b) {
+    b->depth += 1u;        /* 错误就在这里：没有 `depth >= cap` 的闸 */
+    return LZ_OK;
+}
+
+/* 组 4 的错误实现：`delta_add` 不查容量 ⇒ 超限报成功，并**覆盖**最旧的一条
+ * （用环形写入表达"静默成功且丢数据"，避免在判据里制造真实的越界写）。 */
+typedef struct bad_delta {
+    uint32_t buf[4];
+    uint32_t n;
+} bad_delta;
+
+static lz2_err bad_delta_add(bad_delta *d, uint32_t obj) {
+    d->buf[d->n & 3u] = obj;   /* 错误就在这里：没有 `n >= cap` 的闸 */
+    d->n += 1u;
+    return LZ_OK;
+}
+
+
 /* ------------------------------------------------------------------ */
 /* 组 1：结构深度上限 LZ2_MAX_STRUCT_DEPTH                              */
 /* ------------------------------------------------------------------ */
@@ -492,6 +559,105 @@ static void test_no_internal_for_resource(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* 组 7：违规样例 —— 错误实现必须给出错误答案                          */
+/* ------------------------------------------------------------------ */
+
+static void test_mutation_controls(void)
+{
+    lz2_arena a;
+    lz2_term t;
+    lz2_err e_real;
+    lz2_err e_silent;
+    lz2_err e_internal;
+    char d[256];
+
+    printf("\n组 7：违规样例（错误实现必须给出错误答案）\n");
+
+    /* ---- 7a：深度上限的两种错误实现 ---- */
+    if (lz2_arena_init(&a, g_buf1, sizeof g_buf1, 65536u) != LZ_OK) {
+        bad("组7 arena init", "失败");
+        return;
+    }
+    t = build_nested(&a, LZ2_MAX_STRUCT_DEPTH * 4u);
+    if (t == LZ2_TERM_NONE) {
+        bad("组7 构造超限项", "arena 装不下");
+        return;
+    }
+    e_real = lz2_for_each(&a, t, NULL, NULL);
+    e_silent = bad_walk(&a, t, 0u, 0);
+    e_internal = bad_walk(&a, t, 0u, 1);
+
+    snprintf(d, sizeof d, "深度 %u，正确实现给 %s，错误实现给 %s",
+             (unsigned)(LZ2_MAX_STRUCT_DEPTH * 4u),
+             lz2_err_name(e_real), lz2_err_name(e_silent));
+    ck(e_real == LZ_E_DEPTH_EXCEEDED,
+       "组7 对照：正确实现在超限项上给 LZ_E_DEPTH_EXCEEDED", d);
+    ck(e_silent == LZ_OK,
+       "**违规样例：没有深度闸的实现在超限项上静默成功（LZ_OK）**", d);
+    ck(e_silent != LZ_E_DEPTH_EXCEEDED,
+       "⇒ 该错误答案 ≠ 判据要求的 LZ_E_DEPTH_EXCEEDED ⇒ 组 1 a 能抓出它", d);
+
+    snprintf(d, sizeof d, "深度 %u，错误实现给 %s",
+             (unsigned)(LZ2_MAX_STRUCT_DEPTH * 4u), lz2_err_name(e_internal));
+    ck(e_internal == LZ_E_INTERNAL,
+       "**违规样例：把资源错误报成 LZ_E_INTERNAL 的实现在超限项上给 INTERNAL**", d);
+    ck(e_internal != LZ_E_DEPTH_EXCEEDED,
+       "⇒ 错误码 ≠ 判据要求的那个 ⇒ 组 1 a / 组 5 能抓出它", d);
+
+    /* ---- 7b：theta 层数上限的错误实现 ----
+     * 判据（组 2 a）要求第 cap+1 层给 LZ_E_DEPTH_EXCEEDED。 */
+    {
+        bad_theta bt;
+        uint32_t i;
+        const uint32_t cap = 4u;
+        lz2_err e_bad = LZ_OK;
+
+        bt.depth = 0u;
+        for (i = 0u; i <= cap; i += 1u) e_bad = bad_theta_push(&bt);
+        snprintf(d, sizeof d, "cap=%u，第 %u 层后错误实现 depth=%u 且返回 %s",
+                 (unsigned)cap, (unsigned)(cap + 1u), (unsigned)bt.depth,
+                 lz2_err_name(e_bad));
+        ck(e_bad == LZ_OK,
+           "**违规样例：不查层数上限的 push 在第 cap+1 层报成功**", d);
+        ck(bt.depth == cap + 1u,
+           "⇒ 它的深度越过了 cap（判据要求第 cap+1 层失败且深度停在 cap）", d);
+        ck(e_bad != LZ_E_DEPTH_EXCEEDED,
+           "⇒ 结论 ≠ 判据要求的 LZ_E_DEPTH_EXCEEDED ⇒ 组 2 a 能抓出它", d);
+    }
+
+    /* ---- 7c：Δ 容量的错误实现 ----
+     * 判据（组 4 a）要求第 cap+1 条给 LZ_E_ARENA_FULL。 */
+    {
+        bad_delta bd;
+        uint32_t i;
+        lz2_err e_bad = LZ_OK;
+        unsigned dbuf[4];
+        lz2_delta dreal;
+        lz2_err e_real2 = LZ_OK;
+
+        bd.n = 0u;
+        for (i = 0u; i < 4u; i += 1u) bd.buf[i] = 0u;
+        for (i = 0u; i < 5u; i += 1u) e_bad = bad_delta_add(&bd, 100u + i);
+
+        lz2_delta_init(&dreal, dbuf, 4u);
+        for (i = 0u; i < 5u; i += 1u) {
+            e_real2 = lz2_delta_add(&dreal, 100u + i);
+            if (e_real2 != LZ_OK) break;
+        }
+        snprintf(d, sizeof d,
+                 "cap=4，第 5 条：正确实现 %s 且 n=%u，错误实现 %s 且 n=%u",
+                 lz2_err_name(e_real2), (unsigned)dreal.n,
+                 lz2_err_name(e_bad), (unsigned)bd.n);
+        ck(e_real2 == LZ_E_ARENA_FULL && dreal.n == 4u,
+           "组7 对照：正确实现在第 5 条上给 LZ_E_ARENA_FULL 且 n 停在 4", d);
+        ck(e_bad == LZ_OK && bd.n == 5u,
+           "**违规样例：不查容量的 delta_add 接受了第 5 条（静默成功并覆盖最旧一条）**", d);
+        ck(e_bad != LZ_E_ARENA_FULL,
+           "⇒ 结论 ≠ 判据要求的 LZ_E_ARENA_FULL ⇒ 组 4 a 能抓出它", d);
+    }
+}
+
+/* ------------------------------------------------------------------ */
 
 int main(void)
 {
@@ -503,8 +669,10 @@ int main(void)
     test_delta_full();
     test_no_internal_for_resource();
     test_frames_per_level_assertion();
+    test_mutation_controls();
 
     printf("\n结果：通过 %d / 失败 %d\n", g_pass, g_fail);
+    printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     if (g_fail != 0) {
         printf("**有失败**\n");
         return 1;

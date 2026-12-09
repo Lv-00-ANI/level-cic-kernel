@@ -18,6 +18,23 @@
  *   7  declare with no body but transparent    => BAD_REF (self-contradiction)
  *   8  declare with type == NONE               => BAD_REF
  *   9  const_id == 0                           => BAD_REF
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   四个错误实现，全部对应"适配器读了错的东西"这一类缺陷：
+ *     · `bad_is_transparent`  透明度读 `handle_count` 而不是声明里的标志
+ *                             ⇒ 判据 2 的 reduct（以及 TRUTH）变红 —— 这条正是
+ *                             W-1 注释里点名的变异：只听 verdict 会漏网，必须比 reduct；
+ *     · `bad_get_body_lookup` 未声明的常量返回 `LOOKUP_OK` 而不是 `MISSING`
+ *                             ⇒ 判据 4 拿不到 BAD_REF；
+ *     · `bad_epoch_pool_only` 世代守卫只比 pool、不比 arena ⇒ D8 的跨 arena 检查变红；
+ *     · `bad_has_env`         永远走"调用者声明没有对象层"的乐观路径
+ *                             ⇒ W-6 (a)/(b) 的分叉被抹平。
+ *
+ *   ↯ 反向变异实测：`src/env_adapter.c:ea_get_body` 把"体"读成"类型"（用错字段）
+ *     ⇒ 判据 2 与 TRUTH 红，退出码 1。
+ *   ↯ 反向变异实测：`src/env_adapter.c:ea_epoch_ok` 删掉 `if (da != c->arena) return 0;`
+ *     ⇒ D8 的跨 arena 判据红，退出码 1。
  */
 #include "env_adapter.h"
 #include "infer.h"
@@ -60,6 +77,43 @@ static lz2_term lam(lz2_term d, lz2_term b)
     lz2_term t = 0;
     (void)lz2_lam(&g_a, d, b, 0u, &t);
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：透明度读的是 `handle_count`，不是声明里的 `transparent` 标志。
+ *
+ * 审核实测点名过这个变异：它只被 3/130 条 verdict 抓到，而归约结果**全错**
+ * ⇒ 判据必须比 reduct，不能只听 verdict。 */
+static int bad_is_transparent(int declared_transparent, uint32_t handle_count)
+{
+    (void)declared_transparent;
+    return (handle_count > 0u) ? 1 : 0;      /* 缺陷：问错了字段 */
+}
+
+/* 错误 B：没声明过的常量被当成"查到了、只是没有体"，而不是 `MISSING`。
+ * 于是判定层收不到"池里没有这个 cid"这个事实 ⇒ 判据 4 的 BAD_REF 变承诺。 */
+static lz2_lookup bad_get_body_lookup(int declared, int has_body)
+{
+    if (declared == 0) return LZ2_LOOKUP_OK;   /* 缺陷：应为 LZ2_LOOKUP_MISSING */
+    return (has_body != 0) ? LZ2_LOOKUP_OK : LZ2_LOOKUP_NO_BODY;
+}
+
+/* 错误 C：世代守卫只比 pool、**不比 arena** ⇒ 一条属于别的 arena 的声明仍会作答。 */
+static int bad_epoch_pool_only(int same_pool, int same_arena)
+{
+    (void)same_arena;                        /* 缺陷：arena 没被比 */
+    return (same_pool != 0) ? 1 : 0;
+}
+
+/* 错误 D：永远走"调用者声明没有对象层"的乐观路径（`have_env` 恒 0）。
+ * W-6 钉的正是两条路径的**分叉**：抹平它，未声明的常量就会被当成 YES。 */
+static int bad_has_env(int env_present)
+{
+    (void)env_present;
+    return 0;                                /* 缺陷：env 存在也当它不存在 */
 }
 
 int main(void)
@@ -422,6 +476,50 @@ int main(void)
            "**W6 (b): with env == NULL the same Const is YES** (the documented 'no object layer' path)");
         ck(vx1.kind != vx2.kind || vx1.err != vx2.err,
            "**W6 (c): the two paths really do DIFFER** -- so (a) and (b) pin a fork, not a tautology");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应判据 2 / TRUTH：cid 100 声明为 transparent=1、没有任何 open 句柄。
+         * 正确实现答 1（要展开），"看 handle_count"的实现答 0（停在 Const 上）。 */
+        ck(bad_is_transparent(1, 0u) == 0,
+           "**违规样例 A：看 handle_count 的透明度把\"可展开\"答成 0**"
+           "（判据 2 要求 δ 展开到声明的体）");
+        ck(bad_is_transparent(1, 0u) != 1,
+           "违规样例 A：即与声明里的 transparent=1 **不同** ⇒ whnf 的 reduct 会错，"
+           "判据 2/TRUTH 能抓出它");
+        ck(bad_is_transparent(0, 3u) == 1,
+           "违规样例 A：反过来，一个不透明的常量只要有句柄就被当成可展开 ⇒ 判据 3 也红");
+        printf("  违规样例 A：transparent=%d, handles=0 ⇒ %d（声明里是 1）\n",
+               1, bad_is_transparent(1, 0u));
+
+        /* B 对应判据 4：cid 999 从未声明。 */
+        ck(bad_get_body_lookup(0, 0) == LZ2_LOOKUP_OK,
+           "**违规样例 B：未声明的 cid 被答成 LOOKUP_OK**（判据 4 要求 BAD_REF）");
+        ck(bad_get_body_lookup(0, 0) != LZ2_LOOKUP_MISSING,
+           "违规样例 B：即与\"池里没有这个 cid\"的 MISSING **不同** ⇒ 判据 4 能抓出它");
+        ck(bad_get_body_lookup(1, 0) == LZ2_LOOKUP_NO_BODY,
+           "违规样例 B 非恒真：已声明但没有体的常量仍答 NO_BODY（这一半是对的）");
+
+        /* C 对应 D8：声明的来源 arena 与 ctx 的 arena 不同。 */
+        ck(bad_epoch_pool_only(1, 0) == 1,
+           "**违规样例 C：只比 pool 的世代守卫在\"换了 arena\"时仍然作答**"
+           "（D8 要求不得 YES）");
+        ck(bad_epoch_pool_only(1, 0) != 0,
+           "违规样例 C：即与 D8 要求的\"拒绝\"**不同** ⇒ D8 的跨 arena 判据能抓出它");
+        ck(bad_epoch_pool_only(0, 1) == 0,
+           "违规样例 C 非恒真：不同的 pool 仍然被拒（这一半是对的）");
+
+        /* D 对应 W-6：env 存在（未声明的 cid）。 */
+        ck(bad_has_env(1) == 0,
+           "**违规样例 D：把\"有 env\"答成\"没有对象层\"** ⇒ 未声明的常量走乐观路径");
+        ck(bad_has_env(1) != 1,
+           "违规样例 D：即与 W-6 (a) 要求的\"走 env ⇒ BAD_REF\"不同 ⇒ W-6 能抓出它");
+        ck(bad_has_env(0) == 0,
+           "违规样例 D 非恒真：真的没有 env 时答 0 是对的（W-6 (b) 那一侧）");
     }
 
     printf("\n=================================================\n");

@@ -25,6 +25,17 @@
  *      原表一致；**坏表头**经由 `lz2_table_len_ex` 被具名拒绝（视图本身不校验，这是契约）
  *   6  `struct_size_bounded`：已知小项的尺寸逐个相等；`limit < 尺寸` ⇒ 0；
  *      越界句柄 / `NONE` ⇒ 0；`out_n` 在成功时被写、失败时不承诺
+ *
+ * ## 违规样例（反向控制）
+ *
+ *   `main` 末尾的最后一节为上面六个函数各写一个**错误实现**（`bad_pol_valid` /
+ *   `bad_to_offset` / `bad_level_normalize` / `bad_level_of_pi_of_types` /
+ *   `bad_table_view` / `bad_struct_size_bounded`），逐个断言它们给出**已知的错误
+ *   答案**，且与正确实现的答案不同 ⇒ 这六条判据都不是"只在无缺陷时通过"。
+ *
+ *   ↯ 反向变异实测：把 `src/term.c` 的 `lz2_table_view` 里 `t.mark = ... a->ntbl`
+ *     改成 `t.mark = 0` ⇒ 判据 5 的 `mark != 0` 变红（实测非 0 退出）。
+ *     同一处改动对已登记的陈旧 mark 守卫也有连带效果（`lz2_fill` 不再拒）。
  */
 #include "conv.h"
 #include "infer.h"
@@ -57,6 +68,71 @@ static lz2_term srt(lz2_level l)
 
     (void)lz2_sort(&g_a, l, &t);
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：下面六个**错误实现**只用来证明上面的断言能抓出缺陷        */
+/* ------------------------------------------------------------------ */
+
+/* 错误 1：`pol_valid` 不做范围检查 —— 越界值也答"合法"。
+ * 模型化把 `src/pos.c` 的 `lz2_pol_valid` 末尾 `return 0;` 改成 `return 1;`。 */
+static int bad_pol_valid(lz2_pol p)
+{
+    (void)p;                    /* 错误就在这里：形参收下，却不判范围 */
+    return 1;
+}
+
+/* 错误 2：`to_offset` 换一种分解 —— `base = l`、`k = 0`。
+ * 那同样是 "succ^k base" 的一种写法，但与本表示决定的 `(0, l)` 不同；
+ * 调用者会把 `base` 当层级继续用，于是每个层级都错成自己。 */
+static void bad_to_offset(lz2_lvl l, lz2_lvl *base, unsigned *k)
+{
+    if (base != NULL) *base = l;    /* 错误就在这里 */
+    if (k != NULL) *k = 0u;
+}
+
+/* 错误 3：`level_normalize` 不是恒等，而是把层级抬一级。
+ * 它仍然"是个函数"，但 `normalize` 的契约是幂等且保序的。 */
+static lz2_lvl bad_level_normalize(lz2_lvl l)
+{
+    return (lz2_lvl)(l + 1u);       /* 错误就在这里 */
+}
+
+/* 错误 4：`level_of_pi_of_types` 丢掉"不是宇宙 ⇒ STUCK"的守卫。
+ * 取不出层级的项被当作层级 0 ⇒ **臆造**一个层级并报成功（`LZ_OK`）。 */
+static lz2_err bad_level_of_pi_of_types(const lz2_arena *a, lz2_term A_ty,
+                                        lz2_term B_ty, lz2_lvl *out)
+{
+    lz2_lvl la = 0u;
+    lz2_lvl lb = 0u;
+
+    if (lz2_try_sort_level(a, A_ty, &la) != LZ_OK) la = 0u;   /* 臆造 */
+    if (lz2_try_sort_level(a, B_ty, &lb) != LZ_OK) lb = 0u;   /* 臆造 */
+    *out = lz2_level_of_pi(la, lb);
+    return LZ_OK;                                             /* 恒成功 */
+}
+
+/* 错误 5：`table_view` 把 `mark` 写成 0。
+ * `0` 恰好是"合法空表"的 mark（`{mark = 0, head = 0}` 是一张看起来合法的空表），
+ * 于是这副视图无法与"偷来的表 / 从未开出的表"区分，`lz2_fill` 的防护静默失效。 */
+static lz2_table bad_table_view(const lz2_arena *a, uint32_t head)
+{
+    lz2_table t;
+
+    (void)a;                        /* 错误就在这里：不取 a->ntbl */
+    t.mark = 0u;
+    t.head = head;
+    t.owner = (const lz2_arena *)a;
+    return t;
+}
+
+/* 错误 6：`struct_size_bounded` 忽略 `limit` —— 用一个大到不可能越界的界代替它。
+ * 于是"有界"退化成"事后报告"，`limit` 从护栏变成一个提示。 */
+static int bad_struct_size_bounded(const lz2_arena *a, lz2_term t, uint32_t limit,
+                                   uint32_t *out_n)
+{
+    (void)limit;                    /* 错误就在这里：limit 不进判定 */
+    return lz2_struct_size_bounded(a, t, 0x7FFFFFFFu, out_n);
 }
 
 int main(void)
@@ -212,6 +288,74 @@ int main(void)
            "6: TERM_NONE => 0");
         ck(lz2_struct_size_bounded(&g_a, (lz2_term)0x00FFFFFFu, 1000u, &n) == 0,
            "6: an out-of-range handle => 0");
+    }
+
+    /* ---- 违规样例：六个错误实现必须真的给出错误答案 ---- */
+    {
+        lz2_lvl obase = 99u;
+        unsigned ok_ = 4242u;
+        lz2_term nsort = 0;
+        lz2_term s0b = srt(0u);
+        lz2_term app2 = 0;
+        lz2_table t2;
+        lz2_table v_real;
+        lz2_table v_bad;
+        lz2_lvl lv_bad = 7777u;
+        lz2_lvl lv_real = 7777u;
+        uint32_t n_bad = 0u;
+        uint32_t n_real = 0u;
+        int ok_bad = 0;
+        int ok_real = 0;
+
+        /* 1 反向控制：不做范围检查的 pol_valid */
+        ck(bad_pol_valid((lz2_pol)3) == 1 && bad_pol_valid((lz2_pol)0xFF) == 1,
+           "1 反向控制：不做范围检查的错误实现把 3 / 0xFF 都答成 1（正确实现答 0）");
+        ck(bad_pol_valid((lz2_pol)3) != lz2_pol_valid((lz2_pol)3),
+           "1 即该错误实现确实是错的（判据 1 的越界断言能抓出它）");
+
+        /* 2 反向控制：把层级本身放进 base 的 to_offset（以层级 2 为例） */
+        bad_to_offset(2u, &obase, &ok_);
+        ck(obase == 2u && ok_ == 0u,
+           "2 反向控制：另一种分解给出 (base=2, k=0)，而本表示决定的答案是 (0, 2)");
+        ck(obase != 0u && ok_ != 2u,
+           "2 即该错误实现的答案与判据 2 要求的 (0, l) 不同");
+
+        /* 3 反向控制：把层级抬一级的 normalize */
+        ck(bad_level_normalize(2u) == 3u && lz2_level_normalize(2u) == 2u,
+           "3 反向控制：抬一级的 normalize 把 2 变成 3（恒等实现给出 2）");
+        ck(bad_level_normalize(2u) != lz2_level_normalize(2u),
+           "3 即该错误实现确实是错的（判据 3 的恒等断言能抓出它）");
+
+        /* 4 反向控制：臆造层级的 level_of_pi_of_types（非 Sort 输入） */
+        (void)lz2_const(&g_a, 901u, &nsort);
+        ck(bad_level_of_pi_of_types(&g_a, nsort, srt(1u), &lv_bad) == LZ_OK &&
+           lv_bad == 1u,
+           "4 反向控制：不查宇宙的错误实现对 Const 报 LZ_OK 并臆造层级 1（当作 Prop 的层级 0）");
+        ok_real = (lz2_level_of_pi_of_types(&g_a, nsort, srt(1u), &lv_real) == LZ_E_STUCK);
+        ck(ok_real != 0 && lv_bad != lv_real,
+           "4 即那个层级是臆造的（正确实现报 LZ_E_STUCK 且不写 out）");
+
+        /* 5 反向控制：mark 写成 0 的视图 */
+        t2.mark = (size_t)-1;
+        t2.head = 0u;
+        (void)lz2_table_new(&g_a, &t2);
+        v_real = lz2_table_view(&g_a, t2.head);
+        v_bad = bad_table_view(&g_a, t2.head);
+        ck(v_real.mark != 0u,
+           "5 前置：真实视图的 mark 非 0（正是判据 5 量到的那个字段）");
+        ck(v_bad.mark == 0u && v_bad.mark != v_real.mark,
+           "5 反向控制：把 mark 写成 0 的视图 —— `{mark=0, head}` 恰是合法空表的形状");
+        ck((v_bad.mark != 0u) ? 0 : 1,
+           "5 即该错误实现会被判据 5 的 `mark != 0` 抓出（该断言在错误实现上为假）");
+
+        /* 6 反向控制：忽略 limit 的 struct_size_bounded */
+        (void)lz2_app(&g_a, s0b, s0b, &app2);
+        ok_bad = bad_struct_size_bounded(&g_a, app2, 2u, &n_bad);
+        ok_real = lz2_struct_size_bounded(&g_a, app2, 2u, &n_real);
+        ck(ok_bad == 1 && n_bad == 3u,
+           "6 反向控制：忽略 limit 的错误实现在 limit=2 下仍报成功且尺寸 3");
+        ck(ok_real == 0 && ok_bad != ok_real,
+           "6 即正确实现（同一对输入）答 0 —— 判据 6 的 limit 断言能抓出它");
     }
 
     printf("\n======================================================================\n");

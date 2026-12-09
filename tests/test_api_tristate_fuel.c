@@ -20,6 +20,18 @@
  *   4  `check_fuel` 与 `lz2_check` 在同等输入上给出**相同的 kind/err**（"逐位相同的语义"）
  *   5  `*fuel_out` **非增**（预算严格非增是 `lz2_fuel` 的契约）：`red` 与 `depth` 都不变大
  *   6  `fuel_out == NULL` 合法（文档写明可为 NULL），行为与传指针时一致
+ *
+ * ## 违规样例（反向控制）
+ *
+ *   `main` 末尾为 1/2、4、5 各写一个**错误实现**并断言它给出**已知的错误答案**：
+ *
+ *   · `bad_tristate`：把 INC 折成 NO（K-4.2 的反面）。它在 YES/NO 两格上与正确实现
+ *     一致，**只在 INC 这一格**不同 ⇒ 判据 2 是唯一抓出它的位置（不是恒真的陪衬）。
+ *   · `bad_check_fuel`：不经过 infer/conv，恒答 NO。
+ *   · `bad_fuel_out`：出口写"默认预算"而不是剩余预算 ⇒ 非增被破坏。
+ *
+ *   ↯ 反向变异实测：把 `src/conv.c` 的 `lz2_conv_tristate` 末尾 `return -1;` 改成
+ *     `return 0;` ⇒ 判据 2 变红（实测非 0 退出）。
  */
 #include "conv.h"
 #include "infer.h"
@@ -68,6 +80,33 @@ static void hooks_init(lz2_conv_hooks *hk, lz2_fuel *f)
     hk->ctx = NULL;
     hk->fuel = f;
     hk->binders_entered = NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：三个**错误实现**，只用来证明上面的断言能抓出缺陷          */
+/* ------------------------------------------------------------------ */
+
+/* 错误 1：`lz2_conv_tristate` 把 INC 降级成 NO。
+ * 模型化把 `src/conv.c` 末尾的 `return -1;` 改成 `return 0;` ——
+ * "判不了"被说成"确定不等"，正是 K-4.2 禁止的那一步。 */
+static int bad_tristate(lz2_verdict r)
+{
+    if (lz2_v_is_yes(r)) return 1;
+    return 0;                   /* 错误就在这里：INC 与 NO 不再分开 */
+}
+
+/* 错误 2：`lz2_check_fuel` 不经过 infer/conv，直接答"不等"。
+ * 一个"签名是三态、实际只有两态"的实现。 */
+static lz2_verdict bad_check_fuel(lz2_term t)
+{
+    (void)t;                    /* 错误就在这里：输入不参与判定 */
+    return lz2_v_no();
+}
+
+/* 错误 3：`*fuel_out` 写的是**默认预算**，而不是本次调用之后的剩余预算。 */
+static void bad_fuel_out(lz2_fuel *out)
+{
+    *out = lz2_fuel_default();  /* 错误就在这里：不是剩余量 */
 }
 
 int main(void)
@@ -167,6 +206,56 @@ int main(void)
         ck((b_.kind == a_.kind) && (b_.err == a_.err),
            "6: fuel_out == NULL is legal and yields the same verdict");
         ck(fo_b.red == fi.red, "6: and passing NULL leaves the caller's fuel untouched (it is an out-param)");
+    }
+
+    /* ---- 违规样例：三个错误实现必须真的给出错误答案 ---- */
+    {
+        lz2_conv_hooks hk;
+        lz2_fuel fz, f_yes, f_no, fsmall, fo_a, fout, fchk;
+        lz2_verdict v0, vy, vn, vreal;
+        int tri_bad, tri_real;
+
+        /* 1/2 反向控制：INC 被折成 NO 的三态映射（预算为 0 的那一对输入） */
+        memset(&fz, 0, sizeof fz);          /* red = 0, depth = 0 */
+        hooks_init(&hk, &fz);
+        v0 = lz2_conv(&g_a, NULL, &g_dl, &hk, s0, s0);
+        tri_bad = bad_tristate(v0);
+
+        memset(&fz, 0, sizeof fz);
+        hooks_init(&hk, &fz);
+        tri_real = lz2_conv_tristate(&g_a, NULL, &g_dl, &hk, s0, s0);
+
+        ck(tri_bad == 0,
+           "2 反向控制：把 INC 折成 NO 的错误实现在预算为 0 时返回 0");
+        ck(tri_real == -1 && tri_bad != tri_real,
+           "2 即该错误实现确实是错的（正确实现返回 -1：'判不了'不是'不等'）");
+
+        /* 两个**已判定**的格子上错误实现与正确实现一致 ⇒ 判据 2 是唯一抓出它的位置 */
+        f_yes = lz2_fuel_default();
+        hooks_init(&hk, &f_yes);
+        vy = lz2_conv(&g_a, NULL, &g_dl, &hk, s0, s0);
+        f_no = lz2_fuel_default();
+        hooks_init(&hk, &f_no);
+        vn = lz2_conv(&g_a, NULL, &g_dl, &hk, s0, s1);
+        ck(bad_tristate(vy) == 1 && bad_tristate(vn) == 0,
+           "2 附记：错误实现在 YES/NO 两格上与正确实现相同 ⇒ 差别只落在 INC 这一格");
+
+        /* 4 反向控制：不经过 infer/conv 的 check_fuel */
+        fchk = lz2_fuel_default();
+        vreal = lz2_check(&g_a, NULL, th, &g_dl, fchk, s0, s1);
+        ck(lz2_v_is_yes(vreal) && !lz2_v_is_yes(bad_check_fuel(s0)),
+           "4 反向控制：恒 NO 的 check_fuel 与 infer+conv 的裁决（YES）不同 ⇒ 判据 4 能抓出它");
+
+        /* 5 反向控制：*fuel_out 写成默认预算（入口给小预算，保证真的被消耗） */
+        fsmall = lz2_fuel_default();
+        fsmall.red = 2u;
+        fsmall.depth = 0u;
+        fo_a = fsmall;
+        (void)lz2_check_fuel(&g_a, NULL, th, &g_dl, fsmall, s0, s1, &fo_a);
+        fout = fsmall;
+        bad_fuel_out(&fout);
+        ck(fo_a.red <= fsmall.red && fout.red > fsmall.red,
+           "5 反向控制：写成默认预算后出口值比入口大 ⇒ 非增不成立（判据 5 能抓出它）");
     }
 
     printf("\n======================================================================\n");

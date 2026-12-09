@@ -13,6 +13,20 @@
  *   ④ D2' 合法 form C 对照：`ctors=[Pi(Sort1,Var0)]`（p=0 < n_binds=1）
  *          ⇒ **YES**（证明②的拒绝不是"一律拒绝 Var"）。
  *   ⑤ 越界与合法**成对**：同一个 Var 写法，p=0 放行、p=5 拒绝。
+ *
+ * ## 违规样例（反向控制）
+ *
+ *   末尾把 ① / ② 两处修复前的**判定条件**各写成一个谓词，并在同一份夹具上取实测值：
+ *
+ *     · `bad_head_scope`（把"返回头的 Var 在界内"恒取 1）对 `(p=5, n_binds=1)` 放行，
+ *       现行写法 `good_head_scope` 拒绝；`p=0` 时两者都放行（成对，不是"一律拒绝 Var"）。
+ *     · 那次放行的**后果**用内核自己量：逃逸的自由 Var5 使结果类型
+ *       `Pi(Sort1, Var5)` 本身不再是合法类型（`infer` 给 BAD_DEBRUIJN），而
+ *       `Pi(Sort1, Var0)` 是 YES ⇒ 修前 ① 的 YES 确为**假 YES**。
+ *     · `bad_npos_ok`（修复前 `n_sig > 0 && ...` 的短路）对 `(n_pos=1, n_sig=0)` 放行。
+ *
+ *   ↯ 反向变异实测：删掉 `src/infer.c` 的 `inf_construct` 里 `p >= n_binds` 这一半
+ *     ⇒ 判据 ① 变红（实测非 0 退出）。
  */
 #include "infer.h"
 #include "posjudge.h"
@@ -73,6 +87,39 @@ static lz2_term pi(lz2_term d, lz2_term c)
     lz2_term t = 0;
     (void)lz2_pi(&g_a, d, c, 0u, &t);
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：① / ② 修复前的判定条件（只用来证明上面的断言能抓出缺陷） */
+/* ------------------------------------------------------------------ */
+
+/* 错误 1：CTOR-HEAD-SCOPE 之前 —— 返回头是 `Var(p)` 时**不查** `p < n_binds`。
+ * 于是 `ctors=[Pi(Sort1, Var5)]`（n_binds = 1）被放行，自由 Var5 逃进结果类型。 */
+static int bad_head_scope(uint32_t p, uint32_t n_binds)
+{
+    (void)p;                    /* 错误就在这里：形参收下，却不比 */
+    (void)n_binds;
+    return 1;                   /* 一律"在界内" */
+}
+
+/* 现行写法：p 必须指向该 ctor **自己的** binder 链。 */
+static int good_head_scope(uint32_t p, uint32_t n_binds)
+{
+    return (p < n_binds) ? 1 : 0;
+}
+
+/* 错误 2：D5 之前 —— `n_sig == 0` 时整条"位置数"检查被短路：
+ *     `if (n_sig > 0u && n_pos != n_sig) ...`
+ * 于是 `ctors=[App(w,w)]`（n_sig = 0、n_pos = 1）被接受。 */
+static int bad_npos_ok(uint32_t n_pos, uint32_t n_sig)
+{
+    return (n_sig > 0u && n_pos != n_sig) ? 0 : 1;   /* 错误就在这里 */
+}
+
+/* 现行写法：`n_pos` 必须**无条件**等于 `n_sig`。 */
+static int good_npos_ok(uint32_t n_pos, uint32_t n_sig)
+{
+    return (n_pos == n_sig) ? 1 : 0;
 }
 
 int main(void)
@@ -179,6 +226,34 @@ int main(void)
         ck(lz2_v_is_yes(v),
            "\u2463 **\u5408\u6cd5 Var0\uff08p=0 < n_binds=1\uff09\u21d2 YES**"
            "\uff08\u8bc1\u660e\u2460\u7684\u62d2\u7edd\u4e0d\u662f\u201c\u4e00\u5f8b\u62d2\u7edd Var\u201d\uff09");
+    }
+
+    /* ---- 违规样例：修复前的两处写法必须给出错的答案 ---- */
+    {
+        lz2_term legal_pi = 0, escaped_pi = 0, got = 0;
+        lz2_verdict vl, ve;
+
+        /* ① 越界 Var：p=5、n_binds=1（正是本文件第一段的夹具） */
+        ck(bad_head_scope(5u, 1u) == 1,
+           "① 反向控制：不查界的写法把 (p=5, n_binds=1) 判为'在界内' ⇒ 修前那个 YES");
+        ck(good_head_scope(5u, 1u) == 0 && good_head_scope(0u, 1u) == 1,
+           "① 即现行写法在 (5,1) 拒绝、在 (0,1) 放行 ⇒ 判据 ④/⑤ 的成对断言能抓出它");
+
+        /* 那次放行的**后果**用内核自己量：逃逸的自由 Var5 使结果类型本身不再是类型。 */
+        (void)lz2_pi(&g_a, srt(1u), vvar(0u), 0u, &legal_pi);
+        (void)lz2_pi(&g_a, srt(1u), vvar(5u), 0u, &escaped_pi);
+        vl = lz2_infer(&g_a, &env, th, &dl, lz2_fuel_default(), legal_pi, &got, NULL);
+        ck(lz2_v_is_yes(vl),
+           "① 反向控制对照：p=0 的返回头类型自身是合法类型（infer 给 YES）");
+        ve = lz2_infer(&g_a, &env, th, &dl, lz2_fuel_default(), escaped_pi, &got, NULL);
+        ck(!lz2_v_is_yes(ve) && ve.err == LZ_E_BAD_DEBRUIJN,
+           "① 而 p=5 的那个类型自身不是合法类型（BAD_DEBRIJN）⇒ 修前的 YES 是**假 YES**");
+
+        /* ② App(w,w) 且 n_sig=0 */
+        ck(bad_npos_ok(1u, 0u) == 1,
+           "② 反向控制：短路后的位置数检查把 (n_pos=1, n_sig=0) 判为合格 ⇒ 修前的 YES out=w");
+        ck(good_npos_ok(1u, 0u) == 0 && good_npos_ok(0u, 0u) == 1,
+           "② 即现行写法在 (1,0) 拒绝、在 (0,0) 放行 ⇒ 判据 ② 的 BAD_REF 能抓出它");
     }
 
     printf("\n=====================================\n");

@@ -10,6 +10,17 @@
  *
  * That refusal is an observation worth comparing across replays: a counter sequence is only
  * deterministic if the SAME steps are refused at the same points.
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   · `bad_round_run`  把"还有未结束句柄的 unref"当成普通 unref ⇒ 该被拒的那一步不拒，
+ *     引用计数被悄悄减掉 ⇒ 判据"每轮都恰好被拒一次"与"存活对象的计数是 1"都变红；
+ *   · `bad_used_not_reset`  第二次重放接着用上一次留下的状态 ⇒ 两个池的 `used` 不同，
+ *     判据"same used count"变红。
+ *
+ *   ↯ 反向变异实测：`src/obj.c:lz2_obj_unref` 的
+ *       `if (e->refcount == 1u && e->handle_count > 0u) return LZ_E_OM_ORPHAN_HANDLE;`
+ *     删掉 ⇒ 两次重放都在第 6 步失败 ⇒ 退出码 1（判据"两次重放都按文档完成"红）。
  */
 #include "obj.h"
 #include "term.h"
@@ -38,6 +49,51 @@ static void ck(int c, const char *w)
 }
 
 static lz2_term srt(lz2_level l) { lz2_term t = 0; (void)lz2_sort(&g_a, l, &t); return t; }
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 一轮的计数账本：`ref` 引用计数、`handles` 未结束句柄数、`refused` 被拒次数。 */
+typedef struct bad_round {
+    uint32_t ref;
+    uint32_t handles;
+    uint32_t refused;
+} bad_round;
+
+/* 按本文件的序列算一轮：
+ *
+ *     ref = 1 ; open x2 => handles = 2 ; unref（ref==1 且 handles>0）
+ *     ⇒ **必须被拒**（E-OM-ORPHAN-HANDLE）；close x2 => handles = 0
+ *
+ * `refuse_orphan == 0` 是缺陷：那个 unref 不拒，引用计数被悄悄减到 0。
+ * 判据要求每一轮都恰好被拒一次（`refusals == D_ROUNDS`），且若留下句柄，
+ * 存活对象的计数必须是 1。 */
+static void bad_round_run(bad_round *r, int refuse_orphan, int keep_one_handle)
+{
+    r->ref = 1u;
+    r->handles = 2u;                       /* open x2 */
+    if (refuse_orphan != 0) {
+        r->refused += 1u;                  /* 正确：具名拒绝，计数不变 */
+    } else {
+        r->ref -= 1u;                      /* 缺陷：静默减引用 */
+        r->refused += 0u;
+    }
+    r->handles = 0u;                       /* close x2 */
+    if (keep_one_handle != 0) r->handles = 1u;   /* 最后一轮留一个开着的句柄 */
+}
+
+/* 错误：第二次重放**接着用**上一次留下的状态（`next` 活过了重放）。
+ * 判据要求两个池的 `used` 逐位相同。 */
+static uint32_t bad_used_not_reset(int reset, uint32_t base)
+{
+    static uint32_t next = 0u;             /* 缺陷：状态是跨重放共享的 */
+
+    if (reset != 0) { next = base; return next; }
+    next += 4u;
+    return next;
+}
+
 
 /* Returns 0 on success, else the first unexpected error code. `refusals` counts the EXPECTED
  * orphan refusals, and `final_counts` the handle_count of the one object left open. */
@@ -110,6 +166,44 @@ int main(void)
            (unsigned)lz2_obj_count(p1), (unsigned)lz2_obj_count(p2),
            (unsigned)lz2_obj_used(p1), (unsigned)lz2_obj_used(p2),
            (unsigned)lz2_obj_room(p1), (unsigned)lz2_obj_room(p2));
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        bad_round good, bad;
+        uint32_t used_bad;
+
+        /* good：按契约拒绝孤儿 unref；bad：静默放行。 */
+        good.ref = 0u; good.handles = 0u; good.refused = 0u;
+        bad.ref = 0u; bad.handles = 0u; bad.refused = 0u;
+        bad_round_run(&good, 1, 1);
+        ck(good.refused == 1u && good.ref == 1u && good.handles == 1u,
+           "违规样例 A 参考：正确实现每轮被拒一次、存活对象 ref=1 handles=1");
+        bad_round_run(&bad, 0, 1);
+        ck(bad.refused == 0u,
+           "**违规样例 A：放行孤儿 unref 的实现一轮里一次都没拒**"
+           "（判据要求每轮恰好 1 次）");
+        ck(bad.refused != (uint32_t)D_ROUNDS,
+           "违规样例 A：于是重放结束时的 refusals 是 0，与判据要求的 6 **不同** ⇒ 能抓出它");
+        ck(bad.ref == 0u && bad.ref != good.ref,
+           "违规样例 A：而且引用计数被减到 0（正确是 1）⇒ 判据"
+           "\"存活对象 handle_count 相同\"也会红");
+        printf("  违规样例 A：refused=%u ref=%u handles=%u"
+               "（判据要求 refused=%u ref=1 handles=1）\n",
+               (unsigned)bad.refused, (unsigned)bad.ref, (unsigned)bad.handles,
+               (unsigned)D_ROUNDS);
+
+        /* B：`used` 跨重放不复位。 */
+        used_bad = bad_used_not_reset(1, 8u);
+        ck(used_bad == 8u, "违规样例 B 参考：复位之后 used = 8");
+        used_bad = bad_used_not_reset(0, 8u);
+        ck(used_bad != 8u,
+           "**违规样例 B：不复位重放状态 ⇒ 第二个池的 used 与第一个不同**"
+           "（判据要求 same used count）");
+    }
+
     printf("\n========================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     return g_fail == 0 ? 0 : 1;

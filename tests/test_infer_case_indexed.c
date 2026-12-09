@@ -7,6 +7,20 @@
  *   · 若 `infer_r` 走到 `inf_case_tail` ⇒ out 的应用参数个数 == n_indices + 1
  *     （修前 n_indices=0 时是 1；这里 n_indices=1 ⇒ 期望 2）
  *   · 若仍被拒 ⇒ 打印 err/cut，说明还有别的阻塞点
+ *
+ * ## 反向控制（本文件末尾两节）
+ *
+ *   A  `bad_case_tail_no_indices`（CASE-IDX 修前的 tail：只建 `App(motive, scrut)`，
+ *      丢掉 `ī`）⇒ 只给 **1** 个应用参数，正确给 2 ⇒ 本判据能抓出它。
+ *   B  `bad_resolver_step_upload`（RESOLVER-ERR 修前的分支顺序：先判 `is_inc`
+ *      再判 `has_err`）⇒ 解析器的 err 被原样上传（`err + CUT_UNKNOWN`），
+ *      而正确路径回退到 `INC/CUT_LOOKUP` 且不带 err。
+ *
+ *   ↯ 反向变异实测（两次，各在临时副本上做，仓库 `src/` 不动）：
+ *     ① `src/infer.c` 的 `inf_case_tail` 把循环写成 `i = n_idxs`（零次迭代）
+ *        ⇒ 应用参数 1 ≠ 2，判据退出码 1。
+ *     ② `src/infer.c` 的 `inf_case` 把 `is_inc` 与 `has_err` 两行的次序对调
+ *        ⇒ 解析器 err 变成 `CUT_UNKNOWN + err`，判据退出码 1。
  */
 #include "infer.h"
 #include "sig.h"
@@ -167,6 +181,36 @@ static lz2_verdict res_fn_err(void *ctx, uint32_t const_id, lz2_term *out)
     return lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
 }
 
+/* ============================================================================
+ *  两个**错误实现**（只被反向控制使用）
+ * ============================================================================
+ *
+ *  A. `bad_case_tail_no_indices`：`inf_case_tail` 的 **CASE-IDX 修前**形态 ——
+ *     只建 `App(motive, scrut)`，把 `n_indices` 个索引实参 `ī` 全丢掉。
+ *     `n_indices == 1` 的夹具因此得到 **1** 个应用参数，而正确实现给
+ *     `n_indices + 1 = 2`。
+ *
+ *  B. `bad_resolver_step_upload`：`inf_case` step ② 的 **RESOLVER-ERR 修前**
+ *     分支顺序 —— 先判 `is_inc` 再判 `has_err`。而 `lz2_v_err` 的 kind **就是**
+ *     INC ⇒ 解析器的 err 会**先命中**这一句 ⇒ 原样上传，产物带
+ *     `cut=CUT_UNKNOWN` 与 `err`。正确行为是：err ⇒ 归一成 NO ⇒ 没解析出来。
+ * ============================================================================ */
+static lz2_verdict bad_case_tail_no_indices(lz2_arena *a, lz2_term motive,
+                                            const lz2_term *idxs, uint32_t n_idxs,
+                                            lz2_term scrut, lz2_term *out)
+{
+    (void)idxs;      /* **错误就在这里**：索引实参收下了，却一个都不用 */
+    (void)n_idxs;
+    return lz2_app(a, motive, scrut, out) == LZ_OK ? lz2_v_yes()
+                                                   : lz2_v_err(LZ_E_ARENA_FULL, 0u);
+}
+
+static lz2_verdict bad_resolver_step_upload(lz2_verdict rv)
+{
+    if (lz2_v_is_inc(rv)) return rv;  /* **错误就在这里**：err 也是 INC，先命中 */
+    return lz2_v_no();
+}
+
 int main(void)
 {
     lz2_theta *th;
@@ -283,6 +327,67 @@ int main(void)
         lz2_verdict v2 = lz2_infer(&g_a, &env, th, &dl, f2, cs, &out2, NULL);
         ck(lz2_v_is_inc(v2) && v2.cut == LZ2_CUT_LOOKUP,
            "\u65e0\u89e3\u6790\u5668 \u21d2 INC/CUT_LOOKUP\uff08\u65e7\u5165\u53e3\u884c\u4e3a\u4e0d\u53d8\uff09");
+    }
+
+    /* ================================================================== */
+    printf("\n[反向控制 A：CASE-IDX 修前的 tail —— 漏掉 ī]\n");
+    /* ================================================================== */
+    /*  S-2 的核心判据是"应用参数个数 == n_indices + 1"。这里要证明它的反面：
+     *  把 `ī` 丢掉的那个实现**真的**给出 1 个应用参数，而正确实现给 2 个。 */
+    {
+        lz2_term idx[1];
+        lz2_term bad_out = 0, ok_out = 0;
+        lz2_delta dlb;
+        uint32_t dbb[64];
+        lz2_fuel fb;
+        lz2_verdict vb, vk;
+        uint32_t nb, nk;
+
+        idx[0] = vvar(0u);   /* 实参本身不重要：错误实现根本不看索引表 */
+
+        vb = bad_case_tail_no_indices(&g_a, motive, idx, 1u, scrut, &bad_out);
+        nb = lz2_get_app_num_args(&g_a, bad_out);
+        ck(lz2_v_is_yes(vb) && nb == 1u,
+           "**反向控制 A：漏掉 ī 的错误实现只建 1 层 App**"
+           "（正确实现是 `App(App(motive, ī), scrut)` = 2 层）");
+
+        lz2_delta_init(&dlb, dbb, 64u);
+        fb = lz2_fuel_default();
+        vk = lz2_infer_r(&g_a, &env, th, &dlb, fb, cs, &ok_out, NULL, &res);
+        nk = lz2_get_app_num_args(&g_a, ok_out);
+        ck(lz2_v_is_yes(vk) && nk == 2u,
+           "反向控制 A 的对照：正确实现给 2 个应用参数（= n_indices + 1）");
+        ck(nb != nk,
+           "**反向控制 A：两个答案不同（1 vs 2）⇒ 本判据能抓出漏掉 ī 的实现**");
+    }
+
+    /* ================================================================== */
+    printf("\n[反向控制 B：RESOLVER-ERR 修前的分支顺序 —— 上传 err]\n");
+    /* ================================================================== */
+    {
+        lz2_verdict rv_err = lz2_v_err(LZ_E_INTERNAL, LZ2_TERM_NONE);
+        lz2_verdict vb = bad_resolver_step_upload(rv_err);
+        lz2_resolver r3;
+        lz2_delta dlc;
+        uint32_t dbc[64];
+        lz2_term o3 = 0;
+        lz2_fuel f3;
+        lz2_verdict vk;
+
+        ck(lz2_v_is_inc(vb) && lz2_v_has_err(vb) && vb.cut == LZ2_CUT_UNKNOWN,
+           "**反向控制 B：先判 is_inc 的错误实现在 err 上上传 `err + CUT_UNKNOWN`**"
+           "（`term.h` 写着：UNKNOWN 出现即为缺陷）");
+
+        /* 正确路径的实测参考：解析器返回 err ⇒ 回退到 INC/CUT_LOOKUP、不带 err */
+        r3.fn = res_fn_err;
+        r3.ctx = NULL;
+        lz2_delta_init(&dlc, dbc, 64u);
+        f3 = lz2_fuel_default();
+        vk = lz2_infer_r(&g_a, &env, th, &dlc, f3, cs, &o3, NULL, &r3);
+        ck(lz2_v_is_inc(vk) && vk.cut == LZ2_CUT_LOOKUP && !lz2_v_has_err(vk),
+           "反向控制 B 的对照：正确路径给 `INC/CUT_LOOKUP` 且**不带** err");
+        ck(lz2_v_has_err(vb) && !lz2_v_has_err(vk) && vb.cut != vk.cut,
+           "**反向控制 B：错误实现与正确实现的 verdict 不同 ⇒ 本判据能抓出它**");
     }
 
     printf("\n============================================\n");

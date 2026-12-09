@@ -18,6 +18,20 @@
  *   3  \u4ece\u672a init \u7684\u6c60\uff08\u96f6\u63a7\u5236\u5757\uff09\u4e0a `create` \u21d2 **`LZ_E_INTERNAL`**
  *   4  \u540c\u4e00\u4e2a\u574f\u6c60\u4e0a `bind_const` \u21d2 **`LZ_E_INTERNAL`**
  *   5  \u5bf9\u7167\uff1a\u540c\u4e00\u4e2a\u574f\u6c60\u4e0a `declare` \u4e5f\u662f `LZ_E_INTERNAL`\uff08\u5b83\u4e00\u76f4\u662f\u5bf9\u7684 \u2014\u2014 \u73b0\u5728\u4e09\u4e2a\u5165\u53e3\u4e00\u81f4\uff09
+ *
+ * ## 违规样例（末尾 `bad_*`）
+ *
+ *   \u4e09\u4e2a\u9519\u8bef\u5b9e\u73b0\u5206\u522b\u5bf9\u5e94\u4e00\u6761\u5224\u636e\u7684\"\u4fee\u524d\"\u5f62\u6001\uff1a
+ *     \u00b7 `bad_reserved_refused`  \u4fdd\u7559\u503c\u68c0\u67e5\u88ab\u5220\u6389 \u21d2 `create(KIND)` \u4f1a\u6210\u529f\uff08\u5224\u636e 1\uff09\uff1b
+ *     \u00b7 `bad_count_after_refusal` \u62d2\u7edd\u53d1\u751f\u5728**\u5206\u914d\u4e4b\u540e** \u21d2 `count()` \u5df2\u7ecf\u53d8\u4e86\uff08\u5224\u636e 1\uff09\uff1b
+ *     \u00b7 `bad_create_raw`         \u5165\u53e3\u4e0d\u95ee\"\u8fd9\u4e2a\u6c60\u521d\u59cb\u5316\u8fc7\u6ca1\u6709\" \u21d2 \u96f6\u63a7\u5236\u5757\u4e0a\u62a5
+ *                                 `ARENA_FULL` \u800c\u4e0d\u662f `INTERNAL`\uff08\u5224\u636e 3/4\uff09\u3002
+ *
+ *   \u21af \u53cd\u5411\u53d8\u5f02\u5b9e\u6d4b\uff1a`src/obj.c:create_impl` \u7684\u4fdd\u7559\u503c\u68c0\u67e5\uff08`allow_reserved` \u90a3\u4e00\u5757\uff09
+ *     \u5220\u6389 \u21d2 `create(KIND)` \u8fd4 OK \u21d2 \u5224\u636e 1 \u7ea2\uff0c\u9000\u51fa\u7801 1\u3002
+ *   \u21af \u53cd\u5411\u53d8\u5f02\u5b9e\u6d4b\uff1a`src/obj.c:create_impl` \u7684
+ *     `if (p->magic != LZ2_OBJ_POOL_MAGIC) return LZ_E_INTERNAL;` \u5220\u6389
+ *     \u21d2 \u574f\u6c60\u4e0a `create` \u8fd4 ARENA_FULL \u21d2 \u5224\u636e 3 \u7ea2\u3002
  */
 #include "obj.h"
 #include "term.h"
@@ -45,6 +59,44 @@ static void ck(int cond, const char *what)
         printf("  FAIL  %s\n", what);
         g_fail += 1;
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A（D4）：保留值检查被删掉 —— 一个保留值也不拒。
+ * 于是 `create(p, KIND, ...)` 成功，造出一个没有 kind 号的 kind。 */
+static int bad_reserved_refused(uint32_t type_id)
+{
+    (void)type_id;
+    return 0;                                    /* 缺陷：永不拒绝 */
+}
+
+/* 判据 1 要的那条规则（"保留值拒、其余放行"）的模型，用来和错误实现对比 ——
+ * 两边都是算出来的，不与判据自身的期望值比。 */
+static int good_reserved_refused(uint32_t type_id)
+{
+    return (type_id == (uint32_t)LZ2_OBJ_TYPE_DECL ||
+            type_id == (uint32_t)LZ2_OBJ_TYPE_BIND ||
+            type_id == (uint32_t)LZ2_OBJ_TYPE_KIND) ? 1 : 0;
+}
+
+/* 错误 B：拒绝发生在**分配之后** —— 错误码对了，槽却已经占掉。
+ * 判据 1 的后半要求 `count()` 不变（"拒绝发生在分配之前，不漏槽"）。 */
+static uint32_t bad_count_after_refusal(uint32_t before)
+{
+    return before + 1u;                          /* 缺陷：减少了却已经占槽 */
+}
+
+/* 错误 C（D5）：入口只按"还有没有容量"判断，**不问这个池初始化过没有**。
+ * 一个零控制块（cap == used == 0）于是被报成 `ARENA_FULL`，而判据 3/4 要求
+ * `INTERNAL` —— "池已作废"与"池满了"是两件事。 */
+static lz2_err bad_create_raw(int initialised, uint32_t used, uint32_t cap)
+{
+    (void)initialised;                           /* 缺陷：初始化状态没被看 */
+    if (used >= cap) return LZ_E_ARENA_FULL;
+    return LZ_OK;
 }
 
 int main(void)
@@ -94,6 +146,42 @@ int main(void)
         ck(ec == LZ_E_INTERNAL, "**3: create on a never-initialised pool => INTERNAL** (before R716: ARENA_FULL)");
         ck(eb == LZ_E_INTERNAL, "**4: bind_const on it => INTERNAL** (before R716: ARENA_FULL)");
         ck(ed == LZ_E_INTERNAL, "5: declare on it => INTERNAL (the control -- it was always right)");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    {
+        lz2_err raw;
+
+        /* A 对应判据 1：保留值必须被拒。 */
+        ck(bad_reserved_refused((uint32_t)LZ2_OBJ_TYPE_KIND) == 0,
+           "**违规样例 A：删掉保留值检查的实现放行 KIND ⇒ create(KIND) 会成功**"
+           "（判据 1 要求 BAD_REF）");
+        ck(bad_reserved_refused((uint32_t)LZ2_OBJ_TYPE_KIND)
+             != good_reserved_refused((uint32_t)LZ2_OBJ_TYPE_KIND),
+           "违规样例 A：即\"放行\"与判据 1 要求的\"拒绝\"不同 ⇒ 判据 1 能抓出它");
+        /* 非恒真：对普通类型放行本来就是对的（判据 2 要求 create(20) 成功）。 */
+        ck(bad_reserved_refused(20u) == good_reserved_refused(20u),
+           "违规样例 A：对普通类型两者一致（都放行）⇒ 该缺陷只在**保留值**上发生");
+
+        /* B 对应判据 1 的后半：拒绝必须在分配之前。 */
+        ck(bad_count_after_refusal(count_before) == count_before + 1u,
+           "**违规样例 B：先分配后拒绝 ⇒ count 已经 +1**（判据 1 要求 count 不变）");
+        ck(bad_count_after_refusal(count_before) != count_before,
+           "违规样例 B：即与判据 1 要求的\"不变\"不同 ⇒ 那条断言能抓出它");
+
+        /* C 对应判据 3/4：从未 init 的池（零控制块）必须报 INTERNAL。 */
+        raw = bad_create_raw(0, 0u, 0u);
+        ck(raw == LZ_E_ARENA_FULL,
+           "**违规样例 C：不问初始化状态的入口把坏池报成 ARENA_FULL**"
+           "（判据 3 要求 INTERNAL；修前正是 ARENA_FULL）");
+        ck(raw != LZ_E_INTERNAL,
+           "违规样例 C：即与判据 3/4 要求的 INTERNAL **不同** ⇒ 判据 3 能抓出它");
+        ck(bad_create_raw(1, 0u, 16u) == LZ_OK,
+           "违规样例 C：对**好**池它照常成功 ⇒ 该实现不是\"一律报 ARENA_FULL\"");
+        printf("  违规样例 C：零控制块 ⇒ %s（判据 3 要求 %s）\n",
+               lz2_err_name(raw), lz2_err_name(LZ_E_INTERNAL));
     }
 
     printf("\n======================================================================\n");

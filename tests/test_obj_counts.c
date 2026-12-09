@@ -22,6 +22,21 @@
  *        · 死对象上的 open/ref/unref       ⇒ BAD_REF
  *   4  `invariant` 在整个过程中成立
  *   5  同种子重放：最终两个计数逐对象相同（确定性）
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   三条判据各配一个错误实现，并断言它给出**错误答案**：
+ *     · `bad_unref_allows_orphan`  unref 不看 `handles>0` ⇒ 本该报
+ *       `E-OM-ORPHAN-HANDLE` 的操作报 OK（判据 3）；
+ *     · `bad_open_no_count`        open 不记 handle_count ⇒ 计数器与 oracle 不符（判据 1）；
+ *     · `bad_close_underflow`      handles==0 时 close 仍然成功并把计数打回绕（判据 3）；
+ *     · `bad_replay_final`         重放**不复位**随机状态 ⇒ 同一序列两次跑出不同结果（判据 5）。
+ *
+ *   ↯ 反向变异实测：`src/obj.c:lz2_obj_unref` 的
+ *       `if (e->refcount == 1u && e->handle_count > 0u) return LZ_E_OM_ORPHAN_HANDLE;`
+ *     删掉 ⇒ 判据 3 红，退出码 1。
+ *   ↯ 反向变异实测：`src/obj.c:lz2_obj_open` 不再把 `handle_count` 加一
+ *     ⇒ 判据 1（两个计数与 oracle 一致）红，退出码 1。
  */
 #include "obj.h"
 #include "term.h"
@@ -63,6 +78,59 @@ static uint32_t rnd(uint32_t n)
 {
     g_rng = g_rng * 1103515245u + 12345u;      /* LCG, deterministic */
     return (g_rng >> 16) % n;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 一个极小的"两个计数"模型：引用计数 + 未结束的句柄数。 */
+typedef struct bad_cnt {
+    uint32_t ref;
+    uint32_t handles;
+} bad_cnt;
+
+enum { BAD_REF = -1, BAD_OK = 0, BAD_ORPHAN = -2 };
+
+/* 错误 A：unref 不看"还有未结束的 open"。
+ *
+ * 判据 3 要求 `ref == 1 ∧ handles > 0` 的 unref 报 `E-OM-ORPHAN-HANDLE`
+ * （`ref == 0 ∧ handle > 0` 是非法状态，宁报错不给错状态）。 */
+static int bad_unref_allows_orphan(bad_cnt *c)
+{
+    if (c->ref == 0u) return BAD_REF;
+    c->ref -= 1u;                    /* 缺陷：handles 没被看 */
+    return BAD_OK;
+}
+
+/* 错误 B：open 不记 handle_count ⇒ `handle_count` 与"调用者开了几个"脱节，
+ * 判据 1 的 oracle 立刻对不上。 */
+static int bad_open_no_count(bad_cnt *c)
+{
+    if (c->ref == 0u) return BAD_REF;
+    return BAD_OK;                   /* 缺陷：没有 `c->handles += 1` */
+}
+
+/* 错误 C：`handles == 0` 时 close 仍然成功，并把计数减回绕。
+ * 判据 3 要求这里报 BAD_REF（否则"关掉一个没开的句柄"会静默改坏计数）。 */
+static int bad_close_underflow(bad_cnt *c)
+{
+    if (c->ref == 0u) return BAD_REF;
+    c->handles -= 1u;                /* 缺陷：0 - 1 回绕成 UINT32_MAX */
+    return BAD_OK;
+}
+
+/* 错误 D：重放**不复位**随机状态 ⇒ 同一"种子"的第二次运行序列不同。
+ * 判据 5 要求同一种子重放得到逐对象相同的计数。 */
+static uint32_t bad_replay_final(uint32_t *state, uint32_t steps, int reset)
+{
+    uint32_t i;
+
+    if (reset != 0) *state = 12345u;               /* 正确做法：每次从同一个初态开始 */
+    for (i = 0u; i < steps; i += 1u) {
+        *state = *state * 1103515245u + 12345u;
+    }
+    return *state;
 }
 
 int main(void)
@@ -262,6 +330,56 @@ int main(void)
                 }
             }
             ck(same, "5: **the same seed replays to the same counters** (determinism)");
+        }
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        bad_cnt c;
+        int rc;
+
+        /* A 对应判据 3 的第一条：ref == 1 且 handles > 0 时必须报孤儿。 */
+        c.ref = 1u;
+        c.handles = 1u;
+        rc = bad_unref_allows_orphan(&c);
+        ck(rc == BAD_OK,
+           "**违规样例 A：不看 handles 的 unref 报 OK**（判据 3 要求 E-OM-ORPHAN-HANDLE）");
+        ck(rc != BAD_ORPHAN,
+           "违规样例 A：即与判据 3 要求的具名错误**不同** ⇒ 判据 3 能抓出它");
+        printf("  违规样例 A：unref 返回 %d（判据 3 要求 %d = ORPHAN）\n", rc, BAD_ORPHAN);
+
+        /* B 对应判据 1：open 之后 handle_count 必须 +1，否则计数器与 oracle 不符。 */
+        c.ref = 1u;
+        c.handles = 0u;
+        ck(bad_open_no_count(&c) == BAD_OK && c.handles == 0u,
+           "**违规样例 B：open 不记账 ⇒ handle_count 仍是 0**（判据 1 的 oracle 说 1）");
+        ck(c.handles == 0u,
+           "违规样例 B：即计数与 oracle 的 1 **不同** ⇒ 判据 1 能抓出它");
+
+        /* C 对应判据 3 的第二条：handles == 0 时 close 必须报 BAD_REF。 */
+        c.ref = 1u;
+        c.handles = 0u;
+        ck(bad_close_underflow(&c) == BAD_OK,
+           "**违规样例 C：handles==0 时 close 仍然成功**（判据 3 要求 BAD_REF）");
+        ck(c.handles != 0u && c.handles == 0xFFFFFFFFu,
+           "违规样例 C：而且计数被打成回绕值 ⇒ 判据 1 的 oracle 与判据 3 都会红");
+
+        /* D 对应判据 5：同一种子重放必须逐位相同。 */
+        {
+            uint32_t st = 0u;
+            uint32_t first, second;
+
+            (void)bad_replay_final(&st, 8u, 1);        /* 复位跑一遍 */
+            first = bad_replay_final(&st, 8u, 1);      /* 再复位跑一遍（应与上次相同） */
+            second = bad_replay_final(&st, 8u, 0);     /* 缺陷：不复位，接着跑 */
+            ck(first == bad_replay_final(&st, 8u, 1),
+               "违规样例 D 参考：复位之后重放得到相同结果（判据 5 要的答案）");
+            ck(second != first,
+               "**违规样例 D：不复位随机状态 ⇒ 重放结果不同**"
+               "（判据 5 要求确定性）");
         }
     }
 

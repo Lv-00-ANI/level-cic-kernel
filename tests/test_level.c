@@ -23,6 +23,32 @@ static void ck_lvl(lz2_lvl got, lz2_lvl want, const char *what) {
     }
 }
 
+/* ---------------- 违规样例：两个**错误实现**（§3.2 的对照） ----------------
+ *
+ * 本节按我们自己的判据故意把两处实现写错，并断言它们给出与判据要求**不同**的
+ * 答案。于是把它们换进 `src/level.c`，上面的断言就会变红 —— 判据因此可被证伪，
+ * 而不只是"无缺陷时通过"。
+ *
+ *   bad_level_of_pi  —— 漏掉 Π-1 分支（`B : Prop ⇒ Sort(Π) = Prop`），
+ *                       无条件按 Π-2 的 `max` 计算。
+ *   bad_level_succ   —— 去掉 `LZ2_LVL_MAX` 的边界，直接 `l + 1`（回绕成 0），
+ *                       并把回绕结果当成合法后继上报。
+ *
+ * ↯ 反向变异实测：`src/level.c` 的 `lz2_level_of_pi` 删掉 `cod_ty_lvl == 0` 那支、
+ *   `lz2_level_succ` 删掉 `l == LZ2_LVL_MAX` 那支 ⇒ 本文件红（见报告）。
+ */
+static lz2_lvl bad_level_of_pi(lz2_lvl dom_sort, lz2_lvl cod_ty_lvl) {
+    /* 错误就在这里：没有 `cod_ty_lvl == 0 ⇒ 0` 的分支。 */
+    lz2_lvl d = lz2_dom_lvl(dom_sort);
+
+    return (d > cod_ty_lvl) ? d : cod_ty_lvl;
+}
+
+static lz2_lvl bad_level_succ(lz2_lvl l, int *ok) {
+    if (ok != NULL) { *ok = 1; }   /* 错误就在这里：MAX 也报 ok */
+    return l + 1u;                 /* ……并且静默回绕成 0 */
+}
+
 int main(void) {
     printf("level 测试\n");
     printf("==============================\n\n");
@@ -117,6 +143,44 @@ int main(void) {
         /* ok 可为 NULL（调用者确定不会溢出时） */
         s = lz2_level_succ(7u, NULL);
         ck(s == 8u, "succ(7, NULL) = 8（ok 可为 NULL）");
+    }
+
+    /* ---------------- 违规样例：错误实现必须给出错误答案 ----------------
+     *
+     * 上面每一条断言都只在**正确**实现下成立。本节证明它们也**不是恒真**：
+     * 下面两个错误实现给出的是判据**不允许**的答案。 */
+    printf("\n[违规样例：错误实现必须给出错误答案]\n");
+    {
+        /* 判据要求的答案（上面那些断言的期望值，此处按字面重复一遍，
+         * 让对照**不依赖**被测实现：即使 `src/level.c` 被改坏，本节的结论也不变）。 */
+        const lz2_lvl want_prop = 0u;    /* lz2_level_of_pi(_, 0) 必须给 Prop */
+        const lz2_lvl want_pi2 = 5u;     /* lz2_level_of_pi(2, 5) 必须给 5 */
+        lz2_lvl got_bad;
+        int ok_bad = 1;
+        lz2_lvl sb;
+
+        /* 1) 漏掉 Π-1：Π(_, Prop) 一律按 Π-2 的 max 算 */
+        got_bad = bad_level_of_pi(0u, 0u);
+        ck_lvl(got_bad, 1u,
+               "违规样例：漏掉 Π-1 的实现在 Π(Prop,Prop) 上给 1");
+        ck(got_bad != want_prop,
+           "⇒ 该错误答案 ≠ 判据要求的 0 ⇒ 判据能抓出它");
+        got_bad = bad_level_of_pi(99u, 0u);
+        ck_lvl(got_bad, 99u,
+               "违规样例：同一错误实现在 Π(Type 98,Prop) 上给 99");
+        ck(got_bad != want_prop,
+           "⇒ 与判据要求的 0 不同，且偏离随 dom 增大");
+        /* 对照的**定向性**：错误实现只在 Π-1 上错，Π-2 分支仍给出判据要求的值。
+         * 否则"两条不等"可能只是因为这个 bad 函数到处都错。 */
+        ck_lvl(bad_level_of_pi(2u, 5u), want_pi2,
+               "对照的定向性：Π-2 分支上该错误实现仍给判据要求的 5");
+
+        /* 2) 去掉 succ 的边界 */
+        sb = bad_level_succ(LZ2_LVL_MAX, &ok_bad);
+        ck(sb == 0u && ok_bad == 1,
+           "违规样例：无边界检查的 succ(MAX) 报 ok=1 并返回 0");
+        ck(ok_bad != 0,
+           "⇒ ok ≠ 判据要求的 0 ⇒ succ(MAX) 那条断言能抓出静默回绕");
     }
 
     printf("\n==============================\n");

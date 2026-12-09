@@ -25,6 +25,12 @@
  *   把同一个 `lz2_fuel` 在**连续多次** `infer` 之间传来传去，
  *   `red` **只减不增**。R144 的缺陷正是"连调 4 次就永久 INC"（燃料被错误写回）。
  *   这条不变量不论输入如何都必须成立 ⇒ 属于"性质"层。
+ *
+ * ## 违规样例（本文件末尾的 `bad_fuel_gate` / `bad_depth_gate` 对照）
+ *
+ *   ↯ 反向变异实测：`src/infer.c` 的燃料闸 `c->fuel.red == 0u` 改成 `<= 1u`（M09）
+ *     ⇒ 第 2 条红；深度闸 `c->depth >= LZ2_MAX_STRUCT_DEPTH` 整段删掉（M18）
+ *     ⇒ 第 9 条红。
  */
 #include "infer.h"
 #include "term.h"
@@ -94,6 +100,24 @@ static lz2_verdict inf(lz2_term t, uint32_t red, lz2_term *out, lz2_fuel *fio)
         return v;
     }
 }
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：两处闸的**错误实现**（只被 main 末尾的对照用到）           */
+/* ------------------------------------------------------------------ */
+
+/*  正确形态逐字对应 `infer.c`：`red == 0` 才是一步都做不了，`red == 1` 允许
+ *  做一件事。错误形态（M09）把闸写成 `red <= 1` ⇒ 把"刚好一步"也拒了，
+ *  `Sort 0` 的推断于是从 YES 变成 INC/CUT_FUEL。 */
+static int good_fuel_gate(uint32_t red) { return red > 0u; }
+static int bad_fuel_gate(uint32_t red) { return red > 1u; }
+
+/*  正确形态逐字对应 `infer.c`：进入节点时 `depth >= LZ2_MAX_STRUCT_DEPTH` ⇒ 拒绝
+ *  （可判的最大 Pi 层数因此是 D-1）。错误形态（M18）把闸整个删掉 ⇒ 任何深度放行。 */
+static int good_depth_gate(uint32_t depth)
+{
+    return depth < (uint32_t)LZ2_MAX_STRUCT_DEPTH;
+}
+static int bad_depth_gate(uint32_t depth) { (void)depth; return 1; }
 
 int main(void)
 {
@@ -191,6 +215,35 @@ int main(void)
         ck(lz2_v_is_inc(v) && v.cut == LZ2_CUT_DEPTH,
            "12: infer(Pi^(D+1)) => INC + CUT_DEPTH too (a wall, not a cliff)");
     }
+    /* ---- 违规样例：两处闸改坏后必须给出**可区分的错答案** ---- */
+    {
+        const uint32_t D2 = (uint32_t)LZ2_MAX_STRUCT_DEPTH;
+        lz2_term d_out = pi_chain(D2);
+        lz2_term t2 = 0;
+        lz2_fuel fi;
+
+        /*  燃料闸 M09：把 `red == 0` 写成 `red <= 1` ⇒ red == 1 被判成"耗尽"
+         *  ⇒ INC + CUT_FUEL。实测 red == 1 是 YES（那一步真的允许走）。 */
+        fi = lz2_fuel_default();
+        v = inf(s0, 1u, &t2, &fi);
+        ck(lz2_v_is_yes(v) && good_fuel_gate(1u) == 1 && bad_fuel_gate(1u) == 0,
+           "**变异对照 M09（`red <= 1`）**：该错误闸把 red == 1 判成耗尽 ⇒ INC + CUT_FUEL；"
+           "实测 red == 1 是 YES（第 2 条抓它）");
+        ck(bad_fuel_gate(1u) != good_fuel_gate(1u),
+           "M09 的答案与正确闸的答案在 1u 这一格**不同** ⇒ 第 2 条不是恒真");
+
+        /*  深度闸 M18：删掉 `depth >= D` ⇒ 任何深度放行 ⇒ Pi^D 会给 YES。
+         *  实测 Pi^D 是 INC + CUT_DEPTH（界内最后一层 D-1 才是 YES）。 */
+        fi = lz2_fuel_default();
+        v = inf(d_out, fi.red, &t2, &fi);
+        ck(lz2_v_is_inc(v) && v.cut == LZ2_CUT_DEPTH &&
+           good_depth_gate(D2) == 0 && bad_depth_gate(D2) == 1,
+           "**变异对照 M18（删深度闸）**：该错误闸对 D 层放行 ⇒ Pi^D 给 YES；"
+           "实测是 INC + CUT_DEPTH（第 9/10/12 条抓它）");
+        ck(good_depth_gate(D2 - 1u) == 1 && bad_depth_gate(D2) != good_depth_gate(D2),
+           "深度闸的界恰在 D-1 / D ⇒ 与实测的 YES / INC 分界一致");
+    }
+
     printf("\n===============================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -8,9 +8,21 @@
  *
  * B 部分用 #ifdef LZ2_BREAK_INSTANTIATE 控制 —— 编译时打坏 M3，
  * 然后本测试必须失败。这是"设施不是假的"的唯一证据。
+ *
+ * ## 违规样例（文件内反向控制，不依赖那个宏）
+ *
+ * 上面那段 `#ifdef` 打的宏今天在 `src/` 里**已经不存在**（只在 `tests/` 出现）
+ * ⇒ 它不是一条在正常构建里能执行的反向控制。本文件因此另加一条不依赖宏的对照：
+ * `bad_beta_no_drop` 就是 M3 的第一版（**只替换、不降级**）。
+ * 在 A-7 的形状 `(λx.λy.z) X` 上它给出 `λy. Var2`，而正确实现是 `λy. Var1`；
+ * 两者的 `lz2_struct_eq == 0` —— 与 `ne_crosscheck` 判"两路不一致"所用的测量
+ * （`name_eval.c` 末尾的 `lz2_struct_eq(via_index, via_names)`）相同。
+ *   ↯ 反向变异实测：`src/subst.c` 的 `sub_cb` 把不命中分支的 `vidx - sc->n`
+ *     改成 `vidx`（漏掉降级）⇒ 本判据红（A-7/A-8/A-9 的对拍报不一致）。
  */
 #include "name_eval.h"
 #include "whnf.h"
+#include "subst.h"
 
 #include <stdio.h>
 
@@ -51,6 +63,62 @@ static uint32_t cx_h(void *c, uint32_t o) { (void)c; (void)o; return 0u; }
 static lz2_err xcheck_env(lz2_arena *a, ne_arena *na, const lz2_env *env,
                           lz2_term input) {
     return ne_crosscheck(a, na, env, input, NULL);
+}
+
+/* ---------------- 违规样例：M3 的第一版（只替换、不降级） ----------------
+ *
+ * 代入一个变量时，**块以上的自由变量必须整体降 1**（`subst.c` 的模块头：
+ * "替换与位移是同一次遍历，只做一件等于两件都没做"）。这里故意只替换、不降级。
+ * 只处理本判据用到的构造子（Var / Lam / Pi / App），其余原样返回。 */
+static lz2_term bad_inst_no_drop(lz2_arena *a, lz2_term t, uint32_t depth, lz2_term arg)
+{
+    const struct lz2_tnode *n = lz2_get(a, t);
+    lz2_term out = t;
+
+    if (n == NULL) return t;
+    switch ((lz2_tag)n->tag) {
+    case LZ2_T_VAR: {
+        uint32_t i = 0u;
+
+        if (lz2_try_bvar_idx(a, t, &i) != LZ_OK) return t;
+        if (i == depth) return arg;                 /* 命中：代入 */
+        if (i > depth) (void)lz2_var(a, i, &out);   /* ← 缺陷：正确应降到 i - 1 */
+        return out;
+    }
+    case LZ2_T_PI:
+    case LZ2_T_LAM: {
+        lz2_term d = bad_inst_no_drop(a, (lz2_term)n->a, depth, arg);
+        lz2_term b = bad_inst_no_drop(a, (lz2_term)n->b, depth + 1u, arg);
+
+        if (n->tag == (uint8_t)LZ2_T_PI) {
+            (void)lz2_pi(a, d, b, n->c, &out);
+        } else {
+            (void)lz2_lam(a, d, b, n->c, &out);
+        }
+        return out;
+    }
+    case LZ2_T_APP: {
+        lz2_term fn = bad_inst_no_drop(a, (lz2_term)n->a, depth, arg);
+        lz2_term x = bad_inst_no_drop(a, (lz2_term)n->b, depth, arg);
+
+        (void)lz2_app(a, fn, x, &out);
+        return out;
+    }
+    default:
+        return t;
+    }
+}
+
+/* 一步 β：`App(Lam(dom, bod), arg)` ⇒ 用上面的错误代入得到体。 */
+static lz2_term bad_beta1(lz2_arena *a, lz2_term t)
+{
+    const struct lz2_tnode *n = lz2_get(a, t);
+    const struct lz2_tnode *f;
+
+    if (n == NULL || n->tag != (uint8_t)LZ2_T_APP) return t;
+    f = lz2_get(a, (lz2_term)n->a);
+    if (f == NULL || f->tag != (uint8_t)LZ2_T_LAM) return t;
+    return bad_inst_no_drop(a, (lz2_term)f->b, 0u, (lz2_term)n->b);
 }
 
 int main(void) {
@@ -275,6 +343,37 @@ int main(void) {
             ck(xcheck_env(a, &nar, &env, app) == LZ_OK,
                "A-12 常量无体时两路一致（都停在 whnf）");
         }
+    }
+
+    /* ---- 反向控制：M3 第一版（只替换、不降级）必须与正确结果不一致 ---- */
+    {
+        lz2_term v2 = 0, v1 = 0, inner = 0, outer = 0, ap = 0;
+        lz2_term want_good = 0, want_bad = 0, via_subst = LZ2_TERM_NONE;
+        lz2_term good = LZ2_TERM_NONE, bad = LZ2_TERM_NONE;
+
+        (void)lz2_var(a, 2u, &v2);
+        (void)lz2_lam(a, s1, v2, 1500u, &inner);       /* λy. z（体 Var2） */
+        (void)lz2_lam(a, s1, inner, 1501u, &outer);   /* λx. λy. z */
+        (void)lz2_app(a, outer, X, &ap);               /* (λx.λy.z) X */
+
+        ck(lz2_v_is_yes(lz2_whnf_no_delta(a, ap, &good)),
+           "反向控制前置：A-7 形状在索引路径上归约成功");
+
+        (void)lz2_var(a, 1u, &v1);
+        (void)lz2_lam(a, s1, v1, 1501u, &want_good);   /* λy. Var1：z 降 1 */
+        (void)lz2_lam(a, s1, v2, 1501u, &want_bad);    /* λy. Var2：不降级 */
+        bad = bad_beta1(a, ap);
+
+        ck(lz2_struct_eq(a, good, want_good) == 1,
+           "反向控制对照：正确结果是 λy.Var1（块以上的 Var2 降了 1）");
+        ck(lz2_struct_eq(a, bad, want_bad) == 1,
+           "**反向控制：M3 第一版把 Var2 原样留下（不降级）**");
+        ck(lz2_struct_eq(a, good, bad) == 0,
+           "**反向控制：两路结果结构不同 ⇒ `ne_crosscheck` 的 `struct_eq` 会报不一致**");
+        ck(lz2_subst_var(a, inner, 1u, &X, &via_subst) == LZ_OK &&
+           lz2_struct_eq(a, via_subst, want_good) == 1 &&
+           lz2_struct_eq(a, via_subst, bad) == 0,
+           "反向控制：正确的 `lz2_subst_var` 给 λy.Var1，与错误代入不同");
     }
 
     printf("\n====================================\n");

@@ -35,6 +35,24 @@
  *     同形探针，要求 mismatches == 0）。见该脚本的说明。
  *   本文件**仍然**覆盖 ④ 的**语义**部分：`lz2_sp` 在反复调用之间不得串味
  *   （单线程交替调用两种极性，结果必须各自稳定）。
+ *
+ * ============================================================================
+ * 违规样例（反向控制）
+ * ============================================================================
+ *
+ *   末尾 H 段为 ① / ② 各写一个**错误实现**，并断言它与**判据要求的答案**不同：
+ *
+ *     · `bad_infer_ignores_fuel`：预算为 0 照样答 YES（缺陷 ① 的形状）
+ *       ⇒ 判据 A/B 的"不得 YES"能抓出它。
+ *     · `bad_theta_lookup_no_null_guard`：`th == NULL` 时不报错、也不写出参
+ *       （缺陷 ② 的"访问违规"的**可观测**那一面：调用者拿到未写过的 `*type_out`
+ *       却被告诉成功）⇒ 判据 E 的 `LZ_E_INTERNAL` 能抓出它。
+ *
+ *   ③ 没有运行期对照：本文件 D 段自述该扫描路径**不可达**，为它编一个错误实现
+ *   就是给一个不存在的路径写判据（见 D 段与 `check_inc_passthrough.py`）。
+ *
+ *   ↯ 反向变异实测：删掉 `src/infer.c` 里 `if (c->fuel.red == 0u) return
+ *     lz2_v_inc(LZ2_CUT_FUEL, t);` 这道闸门 ⇒ 判据 A/B/D 变红（实测非 0 退出）。
  */
 #include <stdio.h>
 #include <string.h>
@@ -61,6 +79,30 @@ static lz2_fuel FK(uint32_t red) {
     f.red = red;
     f.depth = LZ2_MAX_STRUCT_DEPTH;
     return f;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：① / ② 修复前的写法                                        */
+/* ------------------------------------------------------------------ */
+
+/* 错误 1：`infer` 自己不记账 —— 预算为 0 也不拒，直接答 YES。
+ * 模型化缺陷 ①（`fuel` 只经 `whnf`/`conv` 生效）：闸门被删掉时，一个**已构造**的
+ * 小项会零步递归到底，于是调用者分不清"证明了"与"预算用完了"。 */
+static lz2_verdict bad_infer_ignores_fuel(uint32_t fuel_red) {
+    (void)fuel_red;             /* 错误就在这里：来多少预算都不看 */
+    return lz2_v_yes();
+}
+
+/* 错误 2：`lz2_theta_lookup` 首行没有 NULL 检查。
+ * 可观测的那一面：`th == NULL` 时既不报错、也不写出参 —— 调用者被告诉"成功"，
+ * 而 `*type_out` 里是调用者自己的旧值（未初始化时就是垃圾）。 */
+static lz2_err bad_theta_lookup_no_null_guard(const lz2_theta *th, uint32_t i,
+                                              lz2_term *type_out)
+{
+    (void)th;                   /* 错误就在这里：不碰 th */
+    (void)i;
+    (void)type_out;
+    return LZ_OK;
 }
 
 int main(void) {
@@ -282,6 +324,37 @@ int main(void) {
                        (int)base_pos, (int)base_neg);
             }
         } else fail += 1;
+    }
+
+    /* ---------------- H. 违规样例：① / ② 的错误实现给出已知的错误答案 ---------------- */
+    {
+        lz2_verdict bad_v;
+        lz2_term nout = 0;
+        lz2_err he;
+
+        /* ① 判据 A/B 要求的答案是"不得 YES（而是 INC+CUT_FUEL）"；
+         *    错误实现的答案是 YES —— 两者不同，所以 A/B 会因它变红。 */
+        bad_v = bad_infer_ignores_fuel(0u);
+        if (bad_v.kind == LZ2_V_YES && bad_v.kind != (uint8_t)LZ2_V_INC) {
+            printf("PASS  H: 反向控制 \u2460 \u2014\u2014 \u4e0d\u8bb0\u8d26\u7684 infer \u5728 fuel=0 \u65f6\u7ed9 YES\uff0c"
+                   "\u800c\u5224\u636e A/B \u8981\u6c42 INC \u21d2 \u5b83\u4eec\u80fd\u6293\u51fa\u5b83\n");
+        } else {
+            printf("FAIL  H: \u53cd\u5411\u63a7\u5236 \u2460 \u5931\u6548\uff08bad.kind=%d\uff09\n",
+                   (int)bad_v.kind);
+            fail += 1;
+        }
+
+        /* ② 判据 E 要求的答案是 `LZ_E_INTERNAL`；错误实现报 `LZ_OK` 且不写出参。 */
+        nout = LZ2_TERM_NONE;
+        he = bad_theta_lookup_no_null_guard(NULL, 0u, &nout);
+        if (he == LZ_OK && he != LZ_E_INTERNAL && nout == LZ2_TERM_NONE) {
+            printf("PASS  H: \u53cd\u5411\u63a7\u5236 \u2461 \u2014\u2014 \u65e0 NULL \u68c0\u67e5\u7684 lookup \u62a5 LZ_OK \u4e14\u4e0d\u5199 out\uff0c"
+                   "\u800c\u5224\u636e E \u8981\u6c42 LZ_E_INTERNAL \u21d2 \u5b83\u80fd\u6293\u51fa\u5b83\n");
+        } else {
+            printf("FAIL  H: \u53cd\u5411\u63a7\u5236 \u2461 \u5931\u6548\uff08bad=%d out=%u\uff09\n",
+                   (int)he, (unsigned)nout);
+            fail += 1;
+        }
     }
 
     /* 2026-11-17 round242: print a REAL, FALSIFIABLE count.

@@ -17,6 +17,18 @@
  *   6  undeclare 一个不存在的 cid => OBJ_NOT_FOUND（不静默成功）
  *   7  活对象数（用 next 数出来）与 `lz2_obj_count` 一致
  *   8  undeclare 是 `unref`：额外 `ref` 过之后，一次 undeclare 只减一（仍能找到）
+ *
+ * ## 违规样例（末尾 `bad_*`）
+ *
+ *   · `bad_undeclare_force` / `bad_find`  把 undeclare 做成**强制删**（refcount 直接清零）
+ *     ⇒ 判据 8 要求的"仍能找到"被答成 NOT_FOUND；
+ *   · `bad_next_all`  枚举时**不看 refcount** ⇒ 死槽也被列出（3 个而不是 2 个）
+ *     ⇒ 判据 3/5b 的"不重不漏"被答成"多列一个"。
+ *
+ *   ↯ 反向变异实测：`src/obj.c:lz2_obj_next` 的 `if (p->ents[i].refcount != 0u)`
+ *     改成 `if (1)`（死槽也列出）⇒ 判据 5b 红，退出码 1。
+ *   ↯ 反向变异实测：`src/obj.c:lz2_obj_undeclare` 的 `return lz2_obj_unref(p, h);`
+ *     改成"把 refcount 清零再 ent_release"（强制删）⇒ 判据 8 红，退出码 1。
  */
 #include "obj.h"
 #include "term.h"
@@ -47,6 +59,54 @@ static lz2_term srt(lz2_level l)
     lz2_term t = 0;
     (void)lz2_sort(&g_a, l, &t);
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 一个极小的槽数组模型：`cid` 与引用计数。 */
+typedef struct bad_slot {
+    uint32_t cid;
+    uint32_t refcount;
+} bad_slot;
+
+/* 错误 A：`undeclare` 是**强制删** —— 直接把引用计数清零，不关心调用者手里还有
+ * 几个引用。判据 8 要求它等价于 `unref`：额外 ref 过之后，一次 undeclare 只减一。 */
+static void bad_undeclare_force(bad_slot *s, uint32_t n, uint32_t cid)
+{
+    uint32_t i;
+
+    for (i = 0u; i < n; i += 1u) {
+        if (s[i].cid == cid && s[i].refcount != 0u) {
+            s[i].refcount = 0u;          /* 缺陷：一次删干净 */
+            return;
+        }
+    }
+}
+
+/* 与 `lz2_obj_find` 同义的查询：活槽才作数。 */
+static int bad_find(const bad_slot *s, uint32_t n, uint32_t cid)
+{
+    uint32_t i;
+
+    for (i = 0u; i < n; i += 1u) {
+        if (s[i].cid == cid && s[i].refcount != 0u) return 1;
+    }
+    return 0;
+}
+
+/* 错误 B：枚举时**不看 refcount** —— 死槽也被列出。
+ * 判据 3/5b 要求 `next()` 走遍"全部**活**对象"，且不重不漏。 */
+static uint32_t bad_next_all(const bad_slot *s, uint32_t n)
+{
+    uint32_t i;
+    uint32_t cnt = 0u;
+
+    for (i = 0u; i < n; i += 1u) {
+        if (s[i].cid != 0u) cnt += 1u;   /* 缺陷：没有 `refcount != 0` 这一半 */
+    }
+    return cnt;
 }
 
 int main(void)
@@ -163,6 +223,38 @@ int main(void)
 
     /* final: invariant still holds after all the churn */
     ck(lz2_obj_invariant(p) == LZ_OK, "9: pool invariant holds");
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        bad_slot s[3];
+
+        /* 与判据 8 同一组输入：cid 11 被额外 ref 过一次（refcount = 2）。 */
+        s[0].cid = 11u; s[0].refcount = 2u;
+        s[1].cid = 22u; s[1].refcount = 1u;
+        s[2].cid = 33u; s[2].refcount = 1u;
+
+        ck(bad_find(s, 3u, 11u) == 1, "违规样例 A 夹具：undeclare 之前 cid=11 可查到");
+        bad_undeclare_force(s, 3u, 11u);
+        ck(bad_find(s, 3u, 11u) == 0,
+           "**违规样例 A：强制删的 undeclare 让 cid=11 立刻查不到**"
+           "（判据 8 要求\"一次 undeclare 只减一 ⇒ 仍能找到\"）");
+        ck(s[0].refcount == 0u,
+           "违规样例 A：即它把引用计数一次清零，与判据 8 要求的 1 **不同**");
+        printf("  违规样例 A：强制删之后 refcount=%u、find=%d（判据 8 要求 refcount=1、find=1）\n",
+               (unsigned)s[0].refcount, bad_find(s, 3u, 11u));
+
+        /* 与判据 5b 同一组输入：cid=22 已 undeclare（refcount = 0，但槽还在）。 */
+        s[1].refcount = 0u;
+        ck(bad_next_all(s, 3u) == 3u,
+           "**违规样例 B：不看 refcount 的枚举报出 3 个**（判据 5b 要求 2 个）");
+        ck(bad_next_all(s, 3u) != 2u,
+           "违规样例 B：即与判据 3/5b 要求的 2 **不同** ⇒ 判据 5b 能抓出它");
+        printf("  违规样例 B：死槽也列出 ⇒ 枚举到 %u 个（判据 5b 要求 2 个）\n",
+               (unsigned)bad_next_all(s, 3u));
+    }
 
     printf("\n=============================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

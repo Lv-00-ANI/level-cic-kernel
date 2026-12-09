@@ -17,6 +17,20 @@
  *   4  查 cid=7 => **必须是 S2**（陈旧命中会给 S1）
  *   5  再 unref、再声明 type=S3 => 查得 S3（再来一次，排除"只错一次"）
  *   6  已释放的 cid 不得被查到（OBJ_NOT_FOUND）
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   缓存命中的那条**校验**（`refcount != 0 && cid 匹配`）是本文件唯一在意的东西，
+ *   所以两个错误实现都只在这条校验上做错：
+ *     · `bad_lookup_cached` 命中只比缓存项的 key，不回表核对 ⇒ 返回**旧**类型 S1；
+ *     · `bad_scan_ignore_refcount` 扫描时不看 `refcount` ⇒ 已释放的 cid 被"复活"。
+ *   判据 4 要 S2、判据 6 要 NOT_FOUND，两者都与错误实现的答案不同。
+ *
+ *   ↯ 反向变异实测：`src/obj.c:ent_release` 去掉 `idx_remove_cid(p, dead_cid, slot)`
+ *     （缓存没有删除记账）＋ `idx_insert_cid` 对已存在的键不再刷新其 slot ⇒ 陈旧的
+ *     索引项一直指向诱饵槽，`decl_type(7)` 答成 NOT_FOUND ⇒ 判据 4 红，退出码 1。
+ *   ↯ 反向变异实测：`src/obj.c:lz2_obj_declare` 的 `ent->ty = (uint32_t)type;` 改成
+ *     写 `body`（"用错字段"）⇒ 判据 1/4 红，退出码 1。
  */
 #include "obj.h"
 #include "term.h"
@@ -47,6 +61,50 @@ static lz2_term srt(lz2_level l)
     lz2_term t = 0;
     (void)lz2_sort(&g_a, l, &t);
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现：一个**不核对条目**的直接映射缓存              */
+/* ------------------------------------------------------------------ */
+
+/* 直接映射缓存的一个槽：键是 cid，值是当时缓存下来的类型/体。
+ * 真实的错误实现就是这样记的（缓存的是**答案**，不是索引）。 */
+typedef struct bad_cache {
+    uint32_t key;   /* 缓存下来的 cid */
+    uint32_t ty;    /* 当时缓存下来的类型 */
+} bad_cache;
+
+/* 错误一：命中只比缓存项里的 key，**不回表核对** `refcount != 0 && cid 匹配`。
+ * 一个已释放、又被重新声明的 cid 因此拿到**上一个对象**的类型。 */
+static int bad_lookup_cached(const bad_cache *c, uint32_t cid, uint32_t *out)
+{
+    if (c->key == cid) {          /* 缺陷：key 相同就算命中 */
+        *out = c->ty;
+        return 1;
+    }
+    return 0;
+}
+
+/* 错误二：不走缓存、直接扫描条目，但**不看 refcount** ⇒ 已释放的条目仍然作数，
+ * 于是判据 6 说的"已释放的 cid ⇒ NOT_FOUND"被答成"查到了旧类型"。 */
+typedef struct bad_ent {
+    uint32_t cid;
+    uint32_t ty;
+    uint32_t refcount;
+} bad_ent;
+
+static int bad_scan_ignore_refcount(const bad_ent *ents, uint32_t n,
+                                    uint32_t cid, uint32_t *out)
+{
+    uint32_t i;
+
+    for (i = 0u; i < n; i += 1u) {
+        if (ents[i].cid == cid) { /* 缺陷：没有 `refcount != 0` 这一半 */
+            *out = ents[i].ty;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int main(void)
@@ -126,6 +184,41 @@ int main(void)
 
     /* 8: the pool invariant still holds after all that churn */
     ck(lz2_obj_invariant(p) == LZ_OK, "8: pool invariant holds after declare/unref churn");
+
+    /* ==================================================================== */
+    /* 违规样例：不校验的命中必须给出**错误答案**                            */
+    /* ==================================================================== */
+    {
+        bad_cache bc;
+        bad_ent ents[3];
+        uint32_t out_ty = 0u;
+
+        /* 缓存项是判据 1 那次查询留下的：cid 7 ⇒ S1。此后这个 cid 被释放、又被
+         * 以 type=S2 重新声明 —— 缓存项**没有**被作废。 */
+        bc.key = 7u;
+        bc.ty = s1;
+
+        ck(bad_lookup_cached(&bc, 7u, &out_ty) == 1,
+           "**违规样例 1：不校验的缓存对 cid=7 命中**（判据 4 要求查到 S2）");
+        ck(out_ty == s1,
+           "**违规样例 1：而且给的是**旧**类型 S1**（判据 4 的正确答案是 S2）");
+        ck(out_ty != s2,
+           "违规样例 1：即错误答案 S1 与判据 4 要求的 S2 **不同** ⇒ 判据 4 能抓出它");
+
+        /* 错误二：扫描时漏掉 refcount。条目 0 是已释放的 cid 7（refcount = 0），
+         * 判据 6 要求它 NOT_FOUND；错误实现会答"查到 S3"。 */
+        ents[0].cid = 7u;   ents[0].ty = s3; ents[0].refcount = 0u;
+        ents[1].cid = 100u; ents[1].ty = s1; ents[1].refcount = 1u;
+        ents[2].cid = 555u; ents[2].ty = s2; ents[2].refcount = 1u;
+        out_ty = 0u;
+        ck(bad_scan_ignore_refcount(ents, 3u, 7u, &out_ty) == 1,
+           "**违规样例 2：不看 refcount 的扫描把已释放的 cid=7 复活**"
+           "（判据 6 要求 NOT_FOUND）");
+        ck(out_ty == s3 && out_ty != LZ2_TERM_NONE,
+           "违规样例 2：并给出旧类型 S3 ⇒ 与判据 6 要求的\"查不到\"不同 ⇒ 判据 6 能抓出它");
+        printf("  违规样例 2：已释放 cid=7 被答成 ty=%u（判据 6 的正确答案是 NOT_FOUND）\n",
+               (unsigned)out_ty);
+    }
 
     printf("\n==========================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

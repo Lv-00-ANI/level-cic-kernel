@@ -95,6 +95,22 @@
  * 变异证据在**同一个文件内**（[0] 的判据自检 + [7] 的单字段变异）。
  *
  * ============================================================================
+ * **违规样例（[9]，2026-12-09 补）**
+ * ============================================================================
+ *  [0]..[8] 断言的全是「正确实现给出什么」。缺的另一半是「错误实现给出什么，
+ *  以及那个错误答案**不是**判据要求的答案」（`docs/04-criteria.md` §3.2）。
+ *
+ *  [9] 把 `lz2_inf_fix` 的**相反实现** `bad_inf_fix_exit` 写出来：五个字段
+ *  一个都不查，也不报「wf 查不到」，一律回答 YES（`P-65` 禁止的那一步：
+ *  可以做不到，不能假装做到 —— 回答 YES 等于**假设**了 `WellFounded`）。
+ *  它在同一批夹具上给出 YES，而正确实现给 [被拒绝] / 不给 YES
+ *  ⇒ 若内核真被改成那样，(1e)(2d)(3b)(5b)(7d) 立刻红。
+ *
+ *  ↯ 反向变异实测（2026-12-09，临时副本 `$env:TEMP\_mutA_g3_src`）：
+ *    在 `src/infer.c` 的 `lz2_inf_fix` 顶部插入 `return lz2_v_yes();`
+ *    ⇒ 本判据 **exit 1**，红在 (1e)(2d)(3b)(3d)(5b)(5d)(7d)。
+ *
+ * ============================================================================
  * 引号约定（写给下一个改这个文件的人）
  * ============================================================================
  * C 的字符串字面量里**不要**写裸的 ASCII 双引号。中文的引号一律用单引号
@@ -270,6 +286,25 @@ static const char *vname(lz2_verdict v) {
         case LZ2_CUT_RESOURCE: return "INC/RESOURCE";
         default:               return "INC/UNKNOWN";
     }
+}
+
+/* ================================================================== */
+/* **违规样例的错误实现**（只被 [9] 使用）                             */
+/* ================================================================== */
+/*
+ *   `lz2_inf_fix` 的**相反实现**：`any_field_rejected` 就是「①..⑤ 里有任意
+ *   一条判字段不合格」这件事，本实现把它**丢掉**，不查字段、也不报
+ *   「wf 的类型查不到」，一律回答 YES。
+ *
+ *   这正是 `P-65` 的禁区：`wf : WellFounded R` 没有来源时，回答 YES
+ *   **等于假设了那条公理**。正确实现在同一输入上给 [被拒绝]（字段坏）
+ *   或 INC（wf 查不到），两者都不是 YES。
+ *
+ *   ⇒ 若哪天 `lz2_inf_fix` 被改成这个形状，(1e) `!is_yes` 与
+ *     (2d)(3b)(3d)(5b)(5d)(7d) 的 `verdict_says_rejected` 会同时红。 */
+static lz2_verdict bad_inf_fix_exit(int any_field_rejected) {
+    (void)any_field_rejected;   /* **缺陷就在这里**：字段的结论被丢弃 */
+    return lz2_v_yes();
 }
 
 /* `Fix` 的**唯一**构造点（夹具侧）：顺序由 `term.h:536` 固定。
@@ -853,6 +888,54 @@ int main(void) {
         ck(lz2_v_is_yes(v) && lz2_is_sort(&g_ar, out) &&
            lz2_sort_level(&g_ar, out) == 1u,
            "(8f) ★ 结果类型**本身是个合法的类型**（推出来是 Sort 1）");
+    }
+
+    /* ================================================================ */
+    /* [9] **违规样例**：把 [被拒绝] 折叠成 [接受] ⇒ 判据必须红          */
+    /*                                                               */
+    /*  做法（`04-criteria.md` §3.2）：把错误实现**真的写出来**，断言它   */
+    /*  给出**已知的错误答案**，并断言该答案与判据要求的不同。            */
+    /*  这里的两批夹具分别是「字段坏」与「全合法」，错误实现对两者都给    */
+    /*  YES ⇒ 它连两者都不分，因此上面每一条 [被拒绝] 的断言都会红。      */
+    /* ================================================================ */
+    printf("\n[9] 违规样例：错误实现把 [被拒绝] 折叠成 [接受]\n");
+    {
+        lz2_term f_ok = f_family(C_A, C_R, C_P, 0);
+        lz2_term fx_bad = LZ2_TERM_NONE;
+        lz2_term fx_ok = LZ2_TERM_NONE;
+        lz2_verdict v_real_bad;
+        lz2_verdict v_real_ok;
+        lz2_verdict v_bad_bad;
+        lz2_verdict v_bad_ok;
+
+        /* ---- 夹具 1：F = J（Sort 1 型的常量，不是 F 的期望形状） ---- */
+        ck(mk_fix(C_A, C_R, C_WF, C_P, C_J, &fx_bad), "(9a) 夹具：F = J 的 Fix");
+        reset(); out = 0;
+        v_real_bad = lz2_infer(&g_ar, &g_env, g_th, &g_d, fu, fx_bad, &out, NULL);
+        reset();
+        printf("      正确实现 infer(Fix(A,R,wf,P,J)) = %s\n", vname(v_real_bad));
+        ck(verdict_says_rejected(v_real_bad),
+           "(9b) ★ 正确实现对 F = J（形状不对）给 [被拒绝]");
+
+        v_bad_bad = bad_inf_fix_exit(verdict_says_rejected(v_real_bad));
+        printf("      错误实现 infer(Fix(A,R,wf,P,J)) = %s\n", vname(v_bad_bad));
+        ck(lz2_v_is_yes(v_bad_bad),
+           "(9c) ★ 错误实现（五个字段一个都不查）给 **YES**");
+        ck(verdict_says_rejected(v_real_bad) && !verdict_says_rejected(v_bad_bad),
+           "(9d) ★ 两个答案**不同**（[被拒绝] vs YES）"
+           " ⇒ 若内核变成错误实现，[7d] 的断言会红");
+
+        /* ---- 夹具 2：合法 Fix ---- */
+        ck(mk_fix(C_A, C_R, C_WF, C_P, f_ok, &fx_ok), "(9e) 夹具：合法 Fix");
+        reset(); out = 0;
+        v_real_ok = lz2_infer(&g_ar, &g_env, g_th, &g_d, fu, fx_ok, &out, NULL);
+        reset();
+        ck(!lz2_v_is_yes(v_real_ok),
+           "(9f) ★ 正确实现对**合法** Fix 也不给 YES（[1e] 的事实：wf 查不到）");
+        v_bad_ok = bad_inf_fix_exit(verdict_says_rejected(v_real_ok));
+        ck(lz2_v_is_yes(v_bad_ok) && !lz2_v_is_yes(v_real_ok),
+           "(9g) ★ 错误实现对**合法** Fix 也给 YES ⇒ 它连 [合法] 与 [非法] 都不分"
+           " ⇒ 若内核变成错误实现，[1e] 会红");
     }
 
     printf("\n====================================\n");

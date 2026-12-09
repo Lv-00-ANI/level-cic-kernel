@@ -28,6 +28,16 @@
  *   `Case` 是块 4（最大的一块）；`Fix` 是阶段 C；`LetIn` 不在本块范围内。
  *   ⇒ 本文件**只**测块 2 / 块 3 的两条规则。它们仍然是 INC 的事实由
  *     `test_cic_terms.c`（构造子 round-trip）与下面的组 I **分别**钉住。
+ *
+ * ============================================================================
+ * 违规样例（反向对照）
+ * ============================================================================
+ *
+ *   末尾的组 M 用 `bad_ind_body_sort` 构造"只看签名**体**的 Sort、不叠绑定层"
+ *   的错误实现（本文件组 B 要抓的缺陷）。它在**真实的 `Nat` 签名**上算出
+ *   `Sort 1`，而 B-2 要求 `expect_pi(0, 1) == Sort 2` ⇒ B-2 会红。
+ *   ↯ 反向变异实测：`src/infer.c:inf_sig_tail_level` 把
+ *     `*lv = lz2_level_of_pi(*lv, s);` 改成 `*lv = b;` ⇒ 本判据以非 0 退出。
  */
 #include "infer.h"
 #include "sig.h"
@@ -182,6 +192,24 @@ static uint32_t pi_doms(const lz2_arena *a, lz2_term t,
  *   ⇒ **不能**用它比含它们的项。组 E 用的是 `App` 串，`struct_eq` 对它有效。 */
 static int same(const lz2_arena *a, lz2_term x, lz2_term y) {
     return lz2_struct_eq(a, x, y) != 0;
+}
+
+/* 违规样例：`infer(Ind)` 的宇宙只读签名**体**的 Sort，不叠绑定层。
+ *
+ * 正确规则（K-2.8 的 Π 叠法，`inf_sig_tail_level`）对
+ * `Nat` 的签名 `Π(z : Prop). Sort 1` 给 `expect_pi(0, 1) == Sort 2`。
+ * 这个错误实现剥到最后，只取体 `Sort 1` ⇒ `Sort 1`。 */
+static int bad_ind_body_sort(const lz2_arena *a, lz2_term sig, lz2_lvl *out) {
+    lz2_term cur = sig;
+    uint32_t guard = 0u;
+
+    while (lz2_is_pi(a, cur) && guard < (uint32_t)MAX_DOMS) {
+        lz2_term bod = LZ2_TERM_NONE;
+        if (lz2_try_binding_bod(a, cur, &bod) != LZ_OK) return 0;
+        cur = bod;
+        guard += 1u;
+    }
+    return lz2_try_sort_level(a, cur, out) == LZ_OK;
 }
 
 /* ---- 世界：`Nat` 与 `Vec` ------------------------------------------
@@ -743,6 +771,27 @@ int main(void) {
         ck(lz2_v_is_yes(v), "I-6 ★ `LetIn` 现在**给出类型**（CIC-B8）");
         ck(lz2_v_is_yes(v) && lz2_is_sort(a, ty) && lz2_get(a, ty)->a == 1u,
            "I-7 ★ 且类型是 `Sort 1`（= infer(Sort 1)）");
+    }
+
+    /* ================================================================== */
+    printf("\n[组 M  违规样例：infer(Ind) 的宇宙只取签名体 ⇒ B-2 红]\n");
+    /* ================================================================== */
+    {
+        /* 与 B-2 **同一个**输入（`Nat` 的真实签名 `Π(z : Prop). Sort 1`）：
+         *   · 正确实现：`expect_pi(0, 1)` = `Sort 2`
+         *   · 错误实现（只看体）：`Sort 1`
+         * ⇒ 两者在"是 Sort 几"上不同 ⇒ 断言 B-2 能抓出这个错误实现。 */
+        lz2_term ty2 = LZ2_TERM_NONE;
+        lz2_verdict v2 = infer_t(a, th, w.nat, &ty2);
+        lz2_lvl want = lz2t_expect_pi(0u, 1u);
+        lz2_lvl bad_lvl = 0u;
+
+        ck(lz2_v_is_yes(v2) && is_sort_n(a, ty2, want),
+           "M-0 前置：正确实现给 expect_pi(0,1)（B-2 的实测值）");
+        ck(bad_ind_body_sort(a, w.nat_sig, &bad_lvl) && bad_lvl == 1u,
+           "M-1 反向控制：只取签名体的错误实现在 Nat 上算出 Sort 1");
+        ck(bad_lvl != want,
+           "M-2 ★ 错误答案 Sort 1 与 B-2 要求的 Sort 2 不同 ⇒ B-2 会红");
     }
 
     /* ================================================================== */

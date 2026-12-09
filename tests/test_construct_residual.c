@@ -42,6 +42,17 @@
  * | 2 | 主路径（`nargs == n_sig`）| 记录实际 verdict |
  *
  * ⇒ 判据钉**产物**（kind + tag），不钉"代码到达"。
+ *
+ * ============================================================================
+ *  违规样例（文件内反向控制）
+ * ============================================================================
+ *
+ * `bad_residual_skip_pi` 是**漏掉剩余 Π 链**的错误实现：把已给实参 App 到家族上
+ * 就返回，不再为 `k ∈ [nargs, n_binds)` 套 `Pi`。它给出的产物 tag 是 `Ind`
+ * （nargs=0）或 `App`（nargs=1），而判据要求 `Pi`。
+ *   ↯ 反向变异实测：`src/infer.c` 的 `inf_construct_residual` 把
+ *     `for (k = nargs; k < n_binds; …)` 改成 `for (k = n_binds; …)`（循环不执行）
+ *     ⇒ 本判据红（nargs=0 的结果变成 `Ind`）。
  */
 
 #include <stdio.h>
@@ -111,6 +122,24 @@ static lz2_verdict infer_one(lz2_theta *th, lz2_term t, lz2_term *out)
     lz2_delta_init(&d, db, 16u);
     *out = LZ2_TERM_NONE;
     return lz2_infer(&g_a, &env_g, th, &d, lz2_fuel_default(), t, out, NULL);
+}
+
+/* 违规样例：`inf_construct_residual` 漏掉"剩余 Π 链"。
+ *
+ * 错误实现照原样：`acc = ind`，只把已给的 `nargs` 个实参 App 上去，然后返回 ——
+ * 没有 `for (k = nargs; k < n_binds)` 那一层 `Pi` 包装。
+ *   nargs = 0 ⇒ 结果就是 `ind`（tag = Ind）
+ *   nargs = 1 ⇒ 结果是 `App(ind, a0)`（tag = App）
+ * 判据要求两者都是 `Pi`（剩余 Π 链）⇒ 该实现确实给出错误产物。 */
+static lz2_term bad_residual_skip_pi(lz2_term ind, uint32_t nargs, const lz2_term *args)
+{
+    lz2_term acc = ind;
+    uint32_t k;
+
+    for (k = 0u; k < nargs; k += 1u) {
+        acc = AP(acc, args[k]);
+    }
+    return acc;
 }
 
 int main(void)
@@ -198,6 +227,33 @@ int main(void)
            (int)v.kind, (int)v.cut, (int)v.err, TG(&g_a, ty));
     /* 如实记录（不预设） */
     printf("      （如实记录：kind=%d 是本夹具下的实测值）\n", (int)v.kind);
+
+    /* ---- 反向控制：漏掉剩余 Π 链的错误实现必须给出「非 Pi」 ----
+     *
+     * 用与判据 1/2 相同的测量方式（结果 tag），断言错误实现给出已知的错答案，
+     * 且该答案与正确实现的答案**不同**。若 `inf_construct_residual` 真被改成
+     * "只 App 实参、不套剩余 Pi"，判据 2 就会红。 */
+    {
+        lz2_term a1 = S(1u);
+        lz2_term t1 = 0;
+        lz2_term good = LZ2_TERM_NONE;
+        lz2_term bad0 = bad_residual_skip_pi(ind, 0u, NULL);
+        lz2_term bad1 = bad_residual_skip_pi(ind, 1u, &a1);
+        lz2_verdict v1 = lz2_v_inc(LZ2_CUT_UNKNOWN, 0u);
+
+        ck(TG(&g_a, bad0)[0] == 'I',
+           "反向控制：漏掉 Π 链时 nargs=0 给出 Ind（判据要的是 Pi）");
+        ck(TG(&g_a, bad1)[0] == 'A',
+           "反向控制：漏掉 Π 链时 nargs=1 给出 App（判据要的是 Pi）");
+
+        /* 同一夹具上正确实现的答案（重新推一次，nargs = 1）。 */
+        if (lz2_construct(&g_a, ind, 0u, ta1, &t1) == LZ_OK) {
+            v1 = infer_one(th, t1, &good);
+        }
+        ck(lz2_v_is_yes(v1) && TG(&g_a, good)[0] == 'P' &&
+           TG(&g_a, bad1)[0] != TG(&g_a, good)[0],
+           "反向控制：正确实现是 Pi，错误实现是 App ⇒ 两者不同，判据能抓出它");
+    }
 
     printf("\n  通过 %d / 失败 %d\n", g_pass, g_fail);
     lz2_theta_clear(th);

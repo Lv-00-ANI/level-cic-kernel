@@ -36,6 +36,16 @@
  *   ② `struct_eq` 说"不等"**不等于**"确定不等"：`LZ2_MAX_TERM_STR_CAP`
  *      用完时它返回 0（`term.c` 的槽预算说明）⇒ conv 侧靠**逐字段 conv** 兜底。
  *   ③ `fuel == 0` 必须在 **whnf 之前**判（否则 `at` 指不到"卡在哪一项"）。
+ *
+ * ============================================================================
+ * 违规样例（本文件末尾的 `bad_conv_kind*` 对照）
+ * ============================================================================
+ *
+ *   ↯ 反向变异实测：`src/conv.c` 的 IND 分支 `return decided ? lz2_v_no() :
+ *     lz2_v_inc(...)` 改成无条件 `return lz2_v_no();`（把 `struct_eq` 的 0 当
+ *     "确定不等"）⇒ `R215` 的两条断言红。
+ *   ↯ 另两个模型：`Ind` 一侧直接 NO、λ 一侧 INC（H-B11-2 修前的 32 格不对称）
+ *     —— A-1 的 12×12 穷举抓它。
  */
 #include <stdio.h>
 #include <string.h>
@@ -186,6 +196,29 @@ static void build_all(void) {
         (void)lz2_app(&g_a, c9, d, &ap);
         (void)lz2_lam(&g_a, s1, ap, 0u, &g_v[11]);
     }
+}
+
+/* ================================================================== */
+/* 违规样例：两个错误实现（A-1 / R215 抓的就是它们）                    */
+/* ================================================================== */
+
+/*  错误 A（H-B11-2 / F-14 之前）：`Ind` / `Construct` 的出口**直接** NO，
+ *  而 λ 一侧走 `conv_any_gated` 之后给 INC ⇒ 同一对项的两个方向给**不同**答案。
+ *  `A-1` 的 12×12 穷举就是抓它的（修前 121 格里 32 格不对称）。 */
+static uint8_t bad_conv_kind(uint8_t tag_t, uint8_t tag_u) {
+    int t_rigid = (tag_t == (uint8_t)LZ2_T_IND || tag_t == (uint8_t)LZ2_T_CONSTRUCT);
+    int u_rigid = (tag_u == (uint8_t)LZ2_T_IND || tag_u == (uint8_t)LZ2_T_CONSTRUCT);
+
+    if (t_rigid && tag_u == (uint8_t)LZ2_T_LAM) return (uint8_t)LZ2_V_INC;
+    if (u_rigid && tag_t == (uint8_t)LZ2_T_LAM) return (uint8_t)LZ2_V_NO;
+    if (t_rigid || u_rigid) return (uint8_t)LZ2_V_NO;
+    return (uint8_t)LZ2_V_INC;
+}
+
+/*  错误 B（R215 之前）：把 `struct_eq == 0` 当成"确定不等"。
+ *  `struct_eq` 的 0 也包含"步数 / 槽栈耗尽，根本没比完" ⇒ 那个 NO 是**假否定**。 */
+static uint8_t bad_conv_kind_from_struct_eq(int struct_eq_says_equal) {
+    return struct_eq_says_equal ? (uint8_t)LZ2_V_YES : (uint8_t)LZ2_V_NO;
 }
 
 /* ================================================================== */
@@ -588,6 +621,13 @@ int main(void) {
 
             ok("R215: **conv(equal-but-huge Ind copies) must NOT be a flat NO**",
                !lz2_v_is_no(w));
+            /*  违规样例：把 `struct_eq` 的 0 当"确定不等"的错误实现会给 NO。
+             *  实测 `struct_eq == 0`（超预算），而 conv 给的不是 NO ⇒ 两者不同。 */
+            ok("**R215 变异对照：`struct_eq == 0` 被当成\"确定不等\" ⇒ 该错误实现给 NO**，"
+               "而实测不是 NO（这个尺寸下 0 只说明\"没比完\"）",
+               lz2_struct_eq(&g_a, i1, i2) == 0 &&
+               bad_conv_kind_from_struct_eq(0) == (uint8_t)LZ2_V_NO &&
+               bad_conv_kind_from_struct_eq(0) != w.kind);
         }
 
         ok("R215: same-tag constructors of those Inds",
@@ -603,8 +643,51 @@ int main(void) {
 
     group_d();
 
+    /* ================================================================== */
+    /* 违规样例：两个错误实现都必须给出**可区分的错答案**                  */
+    /* ================================================================== */
+    {
+        lz2_table ta, tb, tc;
+        lz2_term s0 = LZ2_TERM_NONE;
+        lz2_term s1 = LZ2_TERM_NONE;
+        lz2_term ind = LZ2_TERM_NONE;
+        lz2_term lm = LZ2_TERM_NONE;
+        uint8_t fwd;
+        uint8_t rev;
+
+        /* group_d 重新初始化了 arena ⇒ 这里**重新**造一对 (Ind, lam)，
+         * 不用前面那批（它们的句柄属于上一代 arena）。 */
+        ta.mark = (size_t)-1; ta.head = 0u;
+        tb.mark = (size_t)-1; tb.head = 0u;
+        tc.mark = (size_t)-1; tc.head = 0u;
+        (void)lz2_table_new(&g_a, &ta);
+        (void)lz2_table_new(&g_a, &tb);
+        (void)lz2_table_new(&g_a, &tc);
+        (void)lz2_sort(&g_a, 0u, &s0);
+        (void)lz2_sort(&g_a, 1u, &s1);
+        (void)lz2_fill(&g_a, &ta, (uint32_t)s1);
+        (void)lz2_fill(&g_a, &tc, (uint32_t)s1);
+        (void)lz2_ind(&g_a, ta, tb, tc, &ind);
+        (void)lz2_lam(&g_a, s1, s0, 0u, &lm);
+        fwd = cv(ind, lm).kind;
+        rev = cv(lm, ind).kind;
+
+        ok("**变异对照 A（Ind 侧直接 NO、λ 侧 INC）**：该错误实现的两个方向给 "
+           "INC / NO 两个答案 ⇒ A-1 会报不对称；实测同一对项两方向同答案",
+           fwd == rev &&
+           bad_conv_kind((uint8_t)LZ2_T_IND, (uint8_t)LZ2_T_LAM) !=
+           bad_conv_kind((uint8_t)LZ2_T_LAM, (uint8_t)LZ2_T_IND));
+        ok("**变异对照 A'**：错误实现在 (Ind, lam) 这一格给 INC，而实测给 NO ⇒ "
+           "那一格能被区分（C-8 钉的是 NO，不是\"判不了\"）",
+           bad_conv_kind((uint8_t)LZ2_T_IND, (uint8_t)LZ2_T_LAM) == (uint8_t)LZ2_V_INC &&
+           fwd == (uint8_t)LZ2_V_NO);
+    }
+
     printf("\n------------------------------------------------------------\n");
     printf("结果：通过 %d / 失败 %d\n", g_pass, g_fail);
     printf("------------------------------------------------------------\n");
+    /* §3.3 的判据行：本文件此前只打"结果：通过 n / 失败 m"，运行器读不到 PASS n/m。
+     * 补一行同格式，语义不变（rc 仍由 g_fail 决定）。 */
+    printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     return (g_fail == 0) ? 0 : 1;
 }

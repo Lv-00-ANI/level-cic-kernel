@@ -11,6 +11,13 @@
  * K = 40 arguments the first YES is at fuel 41, whereas the pre-R283 `steps += 1` reached YES at
  * fuel 3. That is an observable change -- conservative (no false YES), but it must be pinned so a
  * later "fuel accounting optimisation" cannot silently move it again.
+ *
+ * ## 违规样例（本文件末尾的两个 `bad_*` 对照）
+ *
+ *   ↯ 反向变异实测：`src/whnf.c` 的 `steps += (num_args > 0u) ? num_args : 1u;`
+ *     改回 `steps += 1u;` ⇒ 阈值从 K+2 掉到 3 ⇒ 契约 2 的断言红。
+ *   ↯ 另一个模型：去掉 `conv_core_fuel` 顶层的 `struct_eq` 捷径（把规则当优化）
+ *     ⇒ 100 层结构相同对在 fuel = 1 不再是 YES ⇒ 契约 1 的断言红。
  */
 #include "conv.h"
 #include "term.h"
@@ -86,10 +93,30 @@ static lz2_term chain(uint32_t d, lz2_term leaf)
     return t;
 }
 
+/* ------------------------------------------------------------------ */
+/* 违规样例：两条"把规则当成优化"的错误实现（只被末尾的对照用到）       */
+/* ------------------------------------------------------------------ */
+
+/*  错误 A：没有"结构相同 ⇒ YES"这条捷径 ⇒ 递归比较需要 `fuel >= 深度`
+ *  （100 层对子在 fuel = 1 就给不出 YES）。返回 1 = 这一步能判。
+ *  正确形态：`.lean` 的同一条规则 —— 顶层 `struct_eq` 命中即 YES，**不花燃料**。 */
+static int bad_shortcut_needs_fuel(uint32_t depth, uint32_t fuel)
+{
+    return fuel >= depth;
+}
+
+/*  错误 B（R283 之前）：每次展开只记 1 步，而不是把整个实参向量计费。
+ *  `first_yes_at` 是阈值的形状：`cost + 2`（2 = 两侧各一次 whnf 的固定开销），
+ *  它由实测的 `first_yes == K + 2` 反推，不是手写的常数。 */
+static uint32_t good_unfold_cost(uint32_t num_args) { return num_args; }
+static uint32_t bad_unfold_cost(uint32_t num_args) { (void)num_args; return 1u; }
+static uint32_t first_yes_at(uint32_t cost) { return cost + 2u; }
+
 int main(void)
 {
     const uint32_t D = 100u;
     lz2_term t1, t2, t3, s0;
+    uint32_t first_yes_measured = 0u;
 
     printf("judgment contracts (the shortcut is a rule; fuel charges work)\n");
     printf("==================================================================================\n\n");
@@ -140,6 +167,7 @@ int main(void)
         for (i = 1u; i <= K + 5u; i += 1u) {
             if (lz2_v_is_yes(whnf_fuel(FA, i, &o))) { first_yes = i; break; }
         }
+        first_yes_measured = first_yes;
         /* The construction appends K-1 dummy args to `Fix @ ctor`, i.e. K application NODES.
          * R283 charges `num_args` per unfolding, so the threshold is K + 2 here (audit #25 measured
          * K + 1 on its own arity -- the exact constant depends on the fixture, the PROPERTY is that
@@ -151,6 +179,25 @@ int main(void)
         v = whnf_fuel(FA, K + 1u, &o);
         ck(!lz2_v_is_yes(v), "2: and one below the threshold it is not YES");
         ck(v.kind == LZ2_V_INC, "2: the verdict below the threshold is INCONCLUSIVE, not a false NO");
+    }
+
+    /* ---- 违规样例：两条"把规则当成优化"的错误实现必须给出可区分的错答案 ---- */
+    {
+        const uint32_t K2 = 40u;
+
+        /*  契约 1：删掉结构捷径之后，100 层结构相同对在 fuel = 1 给不出 YES。
+         *  实测它**是** YES ⇒ 该错误实现与实测相反。 */
+        ck(bad_shortcut_needs_fuel(D, 1u) == 0 &&
+           lz2_v_is_yes(conv_fuel(t1, t2, 1u)),
+           "**变异对照（删结构捷径）**：该错误实现在 fuel = 1 给不出 YES "
+           "（它要 fuel >= 深度）；实测 100 层结构相同对在 fuel = 1 是 YES（契约 1 抓它）");
+
+        /*  契约 2：每次展开只记 1 步 ⇒ 阈值从 `K + 2` 掉到 3。 */
+        ck(first_yes_at(good_unfold_cost(K2)) == first_yes_measured &&
+           first_yes_at(bad_unfold_cost(K2)) == 3u &&
+           first_yes_at(bad_unfold_cost(K2)) != first_yes_measured,
+           "**变异对照（每次展开只记 1 步）**：该错误实现的阈值是 fuel = 3；"
+           "实测 first_yes = K + 2（按实参个数计费）⇒ 契约 2 抓它");
     }
 
     printf("\n==================================================================================\n");

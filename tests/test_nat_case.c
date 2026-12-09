@@ -73,6 +73,43 @@ static lz2_table tbl(const lz2_term *v, uint32_t n)
     return t;
 }
 
+/* ------------------------------------------------------------------ */
+/* 违规样例：**只认 `CONSTRUCT`** 的 iota（修前行为）                  */
+/* ------------------------------------------------------------------ */
+/* 修前 `whnf.c` 的 iota 只看 scrutinee 节点的 tag：
+ *     `O   = Construct(nat,0,[])`        tag CONSTRUCT ⇒ 归约
+ *     `S O = App(Construct(nat,1,[]),O)` tag APP       ⇒ `break`（卡在 Case）
+ *
+ * 本节按 §3.2 把那条判断写出来（`bad_iota_reduct`）：语义与 `whnf.c` 的 iota
+ * 入口同构，唯一区别是不把 APP 头剥成构造子。它给出的是判据**不允许**的答案：
+ * "对已应用的构造子不给 reduct"。
+ *
+ * ↯ 反向变异实测：`src/whnf.c` 的 iota 把 APP 剥离那段（`if (pn->tag == LZ2_T_APP)`
+ *   的剥头）停掉 ⇒ ⑤ 的 `whnf(Case over S O) ⇒ Sort 0` 与 ⑥ 的 conv 断言红（见报告）。 */
+static int bad_iota_reduct(const lz2_arena *a, lz2_term scrut, lz2_term branch,
+                           lz2_term *out)
+{
+    const struct lz2_tnode *n = lz2_get(a, scrut);
+
+    if (n == NULL) return 0;
+    if (n->tag != (uint8_t)LZ2_T_CONSTRUCT) {
+        /* 错误就在这里：APP 形态的已应用构造子被当成"不可归约"。 */
+        return 0;
+    }
+    *out = branch;
+    return 1;
+}
+
+/* 错误实现的"答案"：能归约就给分支，否则**停在 `Case` 上**（修前的 whnf 结果）。 */
+static lz2_term bad_iota_apply(const lz2_arena *a, lz2_term case_term,
+                               lz2_term scrut, lz2_term branch)
+{
+    lz2_term rd = LZ2_TERM_NONE;
+
+    if (bad_iota_reduct(a, scrut, branch, &rd) != 0) return rd;
+    return case_term;
+}
+
 int main(void)
 {
     lz2_term none[1], ct[2], br[2];
@@ -241,6 +278,53 @@ int main(void)
         hk.fuel = &f3; hk.type_of = NULL; hk.ctx = NULL;
         ck(lz2_v_is_no(lz2_conv(&g_a, &env, &dl3, &hk, z0, z1)),
            "\u2465 conv(Sort 0, Sort 1) \u21d2 **NO**\uff08\u5bf9\u7167\uff1a\u4e0d\u662f\u4ec0\u4e48\u90fd YES）");
+    }
+
+    /* ---- 违规样例：只认 `CONSTRUCT` 的 iota 必须给出**不同**的答案 ----
+     *
+     * 判据 ⑤ 要求 `whnf(Case over S O) ⇒ Sort 0`。错误实现对 `S O` 不给 reduct，
+     * 于是同一项停在 `Case` 上 —— 那正是修前那次失效。 */
+    printf("\n[违规样例：只认 CONSTRUCT 的 iota]\n");
+    {
+        lz2_term nn = 0, sp = 0, tt = 0, ss = 0, app = 0;
+        lz2_term nnone[1];
+        lz2_table eemp;
+        lz2_term m2 = 0, cc1 = 0, cc2 = 0, wrong = 0, rd = 0;
+        lz2_term brs[2];
+
+        nnone[0] = LZ2_TERM_NONE;
+        eemp = tbl(nnone, 0u);
+        (void)lz2_ind_begin(&g_a, &nn);
+        (void)lz2_pi(&g_a, nn, nn, 0u, &sp);
+        ct[0] = nn;
+        ct[1] = sp;
+        (void)lz2_ind_set_tables(&g_a, nn, eemp, eemp, tbl(ct, 2u));
+        (void)lz2_construct(&g_a, nn, 0u, eemp, &tt);
+        (void)lz2_construct(&g_a, nn, 1u, eemp, &ss);
+        (void)lz2_app(&g_a, ss, tt, &app);
+        m2 = lam(nn, lam(srt(0u), srt(0u)));
+        brs[0] = srt(0u);
+        brs[1] = lam(nn, srt(0u));
+        (void)lz2_case(&g_a, m2, tt, tbl(brs, 2u), &cc1);
+        (void)lz2_case(&g_a, m2, app, tbl(brs, 2u), &cc2);
+        ck(tt != 0 && app != 0 && cc1 != 0 && cc2 != 0,
+           "setup: 违规样例的 Nat / 两个 Case 夹具");
+
+        /* 错误实现的判定：零元可归约，已应用不可归约 —— 这个**不一致**就是缺陷。 */
+        ck(bad_iota_reduct(&g_a, tt, brs[0], &rd) == 1,
+           "违规样例：零元构造子（tag CONSTRUCT）对错误实现仍可归约");
+        ck(bad_iota_reduct(&g_a, app, brs[1], &rd) == 0,
+           "**违规样例：已应用构造子（tag APP）对错误实现不可归约**（修前卡在 Case）");
+
+        /* 错误实现给出的**答案**：停在 `Case` 上（不归约就是它的答案）。 */
+        wrong = bad_iota_apply(&g_a, cc2, app, brs[1]);
+        ck(lz2_struct_eq(&g_a, wrong, cc2) == 1,
+           "违规样例：错误实现的 whnf(Case over S O) 结果就是 Case 本身");
+        ck(lz2_struct_eq(&g_a, wrong, srt(0u)) == 0,
+           "⇒ 该错误答案 ≠ 判据要求的 Sort 0（结构不等）⇒ ⑤ 与 ⑥ 都能抓出它");
+        /* 定向性：同一错误实现对零元构造子仍产出判据要求的值。 */
+        ck(lz2_struct_eq(&g_a, bad_iota_apply(&g_a, cc1, tt, brs[0]), srt(0u)) == 1,
+           "定向性：零元那条上错误实现仍给 Sort 0（回归不受影响）");
     }
 
     printf("\n===================================\n");

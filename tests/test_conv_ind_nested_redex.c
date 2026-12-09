@@ -20,6 +20,14 @@
  * **\u6839\u672c\u6ca1\u8fdb\u5165** \u7b2c\u4e09\u4e2a\u53c2\u6570\u5206\u652f\u3002\u8981\u8fdb\u53bb\uff0c\u9876\u5c42 `struct_eq` \u5fc5\u987b\u4e3a 0\u2014\u2014\u800c**\u4e24\u4fa7\u53c8\u5fc5\u987b\u53ef\u8f6c\u6362**\uff0c
  * \u90a3\u5c31\u9700\u8981"\u4e00\u4fa7\u6709 redex\u3001\u53e6\u4e00\u4fa7\u6ca1\u6709"\u8fd9\u79cd\u7ed3\u6784\u3002\u2212\u2212 \u8fd9\u662f\u672c\u6d4b\u8bd5\u7576\u521d\u6ca1\u5199\u5bf9\u7684\u539f\u56e0\u3002
  */
+/* 违规样例（文件内反向控制）：R751 之前的"同 tag 兜底" ——
+ * `bad_conv_default_same_tag` 只把"结构不等"当证据，**从不给"结构相同"发 YES**；
+ * `bad_conv_pi_nested` 用它比 Π 的体，于是内层那一对结构相同的 `Ind`（此处已可证
+ * `decided == 1`）被拉成 NO，整对 Π 也跟着 NO。
+ *   ↯ 反向变异实测：`src/conv.c` 的 IND/IND 分支把
+ *     `struct_eq_decided ⇒ YES / decided ⇒ NO / 其余 INC` 改成直接 `return NO`
+ *     ⇒ 本判据红（核心断言报 NO）。
+ */
 #include "conv.h"
 #include "term.h"
 
@@ -80,6 +88,38 @@ static lz2_term mk_ind(void)
     return h;
 }
 
+/* 违规样例 A：R751 之前的"同 tag 兜底"（`conv_default(IND, IND)`）。
+ *
+ * 旧写只把"结构不等"当证据；结构**相同**也不发 YES。这里照原样：
+ *   · 比完了（不论相等还是不等）⇒ NO        ← 相等也给 NO，这就是缺陷
+ *   · 没比完                    ⇒ INC(RESOURCE)
+ */
+static lz2_verdict bad_conv_default_same_tag(lz2_term x, lz2_term y)
+{
+    int decided = 0;
+
+    (void)lz2_struct_eq_decided(&g_a, x, y, &decided);
+    return decided ? lz2_v_no() : lz2_v_inc(LZ2_CUT_RESOURCE, x);
+}
+
+/* 违规样例 B：把上面那个兜底用在 Π 的体上（域仍走正确实现）。
+ * 于是 `Π((λx.x)Sort0, indA)` 与 `Π(Sort0, indB)` 的域判 YES，
+ * 体里那对结构相同的 IND 判 NO ⇒ 整对 NO（R751 修前的假 NO）。 */
+static lz2_verdict bad_conv_pi_nested(lz2_term t, lz2_term u)
+{
+    const struct lz2_tnode *nt = lz2_get(&g_a, t);
+    const struct lz2_tnode *nu = lz2_get(&g_a, u);
+    lz2_verdict r;
+
+    if (nt == NULL || nu == NULL) return lz2_v_inc(LZ2_CUT_UNKNOWN, 0u);
+    if (nt->tag != (uint8_t)LZ2_T_PI || nu->tag != (uint8_t)LZ2_T_PI) {
+        return lz2_v_inc(LZ2_CUT_UNKNOWN, 0u);
+    }
+    r = cv((lz2_term)nt->a, (lz2_term)nu->a);      /* 域：redex 归约后相等 */
+    if (!lz2_v_is_yes(r)) return r;
+    return bad_conv_default_same_tag((lz2_term)nt->b, (lz2_term)nu->b);
+}
+
 int main(void)
 {
     lz2_term s0 = 0, indA, indB, x = 0, lam = 0, redex = 0, t = 0, u = 0;
@@ -107,6 +147,21 @@ int main(void)
     ck(lz2_v_is_yes(cv(t, u)),
        "**\u03a0((\u03bbx.x)Sort0, indA) \u2261 \u03a0(Sort0, indB) \u21d2 YES**\uff08\u6539\u524d\u662f**\u5047 NO**\uff09");
     ck(lz2_v_is_yes(cv(u, t)), "**\u5bf9\u79f0\u65b9\u5411\u4e5f\u662f YES**\uff08\u8f6c\u6362\u5e94\u5bf9\u79f0\uff09");
+
+    /* ---- 反向控制：修前的同 tag 兜底必须把这一对拉成 NO ---- */
+    {
+        lz2_verdict good = cv(t, u);
+        lz2_verdict bad = bad_conv_pi_nested(t, u);
+        int decided = 0;
+
+        ck(lz2_struct_eq_decided(&g_a, indA, indB, &decided) == 1 && decided == 1,
+           "反向控制前置：内层那对 IND **比完了且相等**（所以 NO 一定是假 NO）");
+        ck(lz2_v_is_yes(good), "反向控制对照：正确实现判整对 YES");
+        ck(lz2_v_is_no(bad),
+           "**反向控制：R751 之前的兜底把内层同构 IND 判 NO ⇒ 整对 NO**");
+        ck(!lz2_v_is_yes(bad),
+           "**反向控制：该错误答案与判据要求的 YES 不同 ⇒ 判据能抓出它**");
+    }
 
     printf("\n======================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

@@ -43,6 +43,11 @@
  *   只比结果项会漏掉"一面 YES 一面 INC"这种差异 => 三类全比。
  *   另外**返回值**与 delta 里的已展开集合也比（后者记录"穿过了哪些常量"）。
  * ============================================================================
+ *  违规样例（变异对照）：第 [⑨] 段。它把 `conv.c` 修前的缺陷（两次 whnf **共用**
+ *  一份可变 Δ、不恢复）写成可执行版本，断言它把两个**结构相同**的常量判成 **NO**，
+ *  而第 [⑧] 段要求 YES。↯ 实测：删掉 `src/conv.c` 的 `delta->n = snap_n;`
+ *  ⇒ 本判据非 0 退出。
+ * ============================================================================
  */
 #include "whnf.h"
 #include "conv.h"   /* ⑧ : the D-1 criterion compares two terms with lz2_conv */
@@ -521,6 +526,35 @@ static void ck(int cond, const char *what) {
     else { printf("  FAIL  %s\n", what); g_fail += 1; }
 }
 
+/* ============================================================================
+ *  违规样例（变异对照）：两侧**共用**一份可变 Δ
+ * ============================================================================
+ *
+ *  第 [⑧] 段钉住的是 `lz2_conv` 的反射性：两个**结构相同**的常量必须 YES，
+ *  即使 δ 会展开它们。修前 `conv.c` 把**同一份**可变 Δ 传给两次 `whnf`：
+ *  一侧展开成 `Sort 0`、另一侧因"这个常量已在 Δ 里"停在 `Const c`
+ *  ⇒ 结构不等 ⇒ **NO**（反射性被破坏）。
+ *
+ *  `bad_conv_shared_delta()` 就是那个错误实现的可执行版本：它**不**在两次调用
+ *  之间恢复 Δ，直接用 `lz2_struct_eq` 判两个归约结果。正确的做法是两侧从
+ *  同一起点展开（`conv.c` 里的 `delta->n = snap_n` 那一行）。
+ *
+ *  ↯ 反向变异实测：删掉 `src/conv.c` 的 `struct_conv` 里 `delta->n = snap_n;`
+ *    那一行 ⇒ 本判据非 0 退出（第 [⑧] 段 (a) 变红）。
+ */
+static int bad_conv_shared_delta(lz2_arena *a, const lz2_env *env,
+                                 lz2_delta *d, lz2_term x, lz2_term y) {
+    lz2_fuel f = lz2_fuel_default();
+    lz2_term ox = LZ2_TERM_NONE, oy = LZ2_TERM_NONE;
+    lz2_verdict vx, vy;
+
+    vx = lz2_whnf_conv(a, env, d, f, x, &ox, NULL);
+    vy = lz2_whnf_conv(a, env, d, f, y, &oy, NULL);
+    if (!lz2_v_is_yes(vx) || !lz2_v_is_yes(vy)) return 0;
+    if (ox == LZ2_TERM_NONE || oy == LZ2_TERM_NONE) return ox == oy;
+    return lz2_struct_eq(a, ox, oy);
+}
+
 int main(void) {
     unsigned sc;
     unsigned diff_tc = 0u;      /* typing vs conv */
@@ -934,6 +968,44 @@ int main(void) {
         lz2_delta_init(&d8, b8, NDELTA);
         ck(!lz2_v_is_yes(lz2_conv(&g_a, &env8, &d8, &h8, cA, cC)),
            "⑧ (c) control: Const 60 vs Const 61 (bodies differ) is NOT YES");
+    }
+
+    /* ================================================================== */
+    printf("\n[⑨] ★ 违规样例：两侧共用一份 Δ 时，结构相同的项被判 NO\n");
+    /* ================================================================== */
+    /*  与第 [⑧] 段同一夹具、同一问题，只是换成了**错误实现**：
+     *  若 conv 不在两次 whnf 之间恢复 Δ，`Const 60` 一侧展开成 `Sort 0`、
+     *  另一侧停在 `Const 60` ⇒ 答 NO，而判据 ⑧(a) 要求 YES。 */
+    {
+        lz2_env env9;
+        lz2_fuel f9;
+        lz2_conv_hooks h9;
+        lz2_delta d9;
+        uint32_t b9[NDELTA];
+        lz2_term x9 = LZ2_TERM_NONE, y9 = LZ2_TERM_NONE;
+        int good_same, bad_same;
+
+        memset(&go[60], 0, sizeof go[60]);
+        go[60].has_body = 1; go[60].transparent = 1; go[60].body = mk_sort(0u);
+        v_mk_env(&env9);
+        x9 = mk_const(60u);
+        y9 = mk_const(60u);          /* 另一个节点，同一个常量号 */
+
+        memset(&h9, 0, sizeof h9);
+        f9 = lz2_fuel_default();
+        h9.fuel = &f9;
+        lz2_delta_init(&d9, b9, NDELTA);
+        good_same = lz2_v_is_yes(lz2_conv(&g_a, &env9, &d9, &h9, x9, y9)) ? 1 : 0;
+
+        lz2_delta_init(&d9, b9, NDELTA);
+        bad_same = bad_conv_shared_delta(&g_a, &env9, &d9, x9, y9);
+
+        ck(good_same == 1,
+           "[⑨] 对照：产品路径 conv(两个结构相同的 Const 60) = YES（= 判据 ⑧(a)）");
+        ck(bad_same == 0,
+           "**M1 违规样例：两侧共用一份 Δ ⇒ 结构相同的项被判 NO（正确是 YES）**");
+        ck(bad_same != 1,
+           "**M1：该错误答案（NO）与判据 ⑧ 要求的 YES 不同 ⇒ 删掉 Δ 恢复会让判据 ⑧ 变红**");
     }
 
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

@@ -31,6 +31,17 @@
  *   A fixture that pretends to be a model of the calculus would invite conclusions about
  *   the calculus; a fixture that only reaches the rule invites conclusions about the rule.
  *   The latter is what is wanted here.
+ *
+ * VIOLATION SAMPLE (reverse control)
+ *
+ *   Group M at the end of main models the pre-RPIA-03 `inf_letin`: it forwards
+ *   `lz2_check`'s NO unchanged, where the current rule downgrades NO to INC because the
+ *   check cannot tell "definitely unequal" from "cannot be inferred". On the L-10 fixture
+ *   (`P : Prop`, `ty = Type 0`) the modelled implementation answers NO, which L-11 forbids,
+ *   so L-11 has to go red on it.
+ *   Reverse mutation: in `src/infer.c:inf_letin`, the line
+ *   `return lz2_v_is_inc(v) ? v : lz2_v_inc(LZ2_CUT_UNKNOWN, ty);` becomes `return v;`
+ *   => this criterion exits non-zero.
  */
 
 #include "infer.h"
@@ -81,6 +92,18 @@ static void ck_stuck(lz2_verdict v, const char *what) {
                (unsigned)v.kind, (unsigned)v.has_err, lz2_err_name(v.err),
                (unsigned)v.cut);
     }
+}
+
+/* 违规样例：`inf_letin` 第 ② 步把 `lz2_check` 的 NO 原样传出。
+ *
+ * 修前（RPIA-03 之前）的代码就是 `if (!lz2_v_is_yes(v)) return v;`
+ * —— 于是"check 判不了"与"check 确定不等"两种情形被压成同一个 NO。
+ * 修后：INC 原样传出；NO 降级成 INC（check 的 NO 不区分这两者）。
+ * 正确实现（L-11 实测）：INC。 */
+static lz2_verdict bad_letin_check_result(lz2_verdict check_v) {
+    /* 旧规则：不是 YES 就原样返回 —— 不区分 NO / INC，也不降级。 */
+    if (!lz2_v_is_yes(check_v)) return check_v;
+    return lz2_v_yes();
 }
 
 static int g_dbg = 0;
@@ -779,6 +802,39 @@ int main(void) {
            "S-15 ★★★ **可达分支的类型错 ⇒ 不得给 YES**"
            "（恒不可达会豁免体检查 ⇒ 假 YES ⇒ 本格是 D3 的唯一入口）");
         ck(lz2_theta_depth(th) == 1u, "S-16 Θ 深度回到 1");
+    }
+
+    /* ================================================================== */
+    printf("\n[组 M 违规样例：LetIn 把 check 的 NO 原样传出 ⇒ L-11 红]\n");
+    /* ================================================================== */
+    {
+        /* 与 L-10/L-11 **同一个**夹具：Θ = [P : Prop]，`ty = Type 0`，
+         * `val = Var 0`（P 的类型是 `Prop = Sort 0`）⇒ `lz2_check` 给 NO。
+         * 正确实现（RPIA-03）：INC；旧实现：NO 原样传出。 */
+        lz2_term base[1];
+        lz2_term li = LZ2_TERM_NONE;
+        lz2_term ty = LZ2_TERM_NONE;
+        lz2_term tv, v0;
+        lz2_verdict v_letin, v_check, v_bad;
+
+        base[0] = srt(0u);
+        (void)theta_reset(th, base, 1u);
+        tv = srt(1u);
+        v0 = vvar(0u);
+        ck_err(lz2_letin(g_a, tv, v0, v0, &li), LZ_OK,
+               "M-1 反向控制夹具：LetIn(Type0, Var0, Var0)");
+        v_letin = infer_t(th, li, &ty);
+        v_check = lz2_check(g_a, NULL, th, &g_delta, lz2_fuel_default(), v0, tv);
+        ck(lz2_v_is_inc(v_letin),
+           "M-2 前置：正确实现给 INC（L-11 的实测值）");
+        ck(lz2_v_is_no(v_check),
+           "M-3 前置：同一夹具上 `lz2_check` 给 NO（RPIA-03 降级的出发点）");
+        v_bad = bad_letin_check_result(v_check);
+        ck(lz2_v_is_no(v_bad),
+           "M-4 ★ 把 check 的 NO 原样传出的错误实现给出 NO"
+           "（L-11 要求 INC ⇒ L-11 会红）");
+        ck(lz2_v_is_no(v_bad) && !lz2_v_is_no(v_letin),
+           "M-5 ★ 错误答案 NO 与正确答案 INC 不同 ⇒ 判据能区分两种实现");
     }
 
     /* ================================================================== */

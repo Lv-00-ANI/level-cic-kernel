@@ -334,6 +334,42 @@ static lz2_err ne_reduce(lz2_arena *a, ne_arena *na, const lz2_env *env,
     if (e != LZ_OK) return e;
     return ne_whnf(a, na, env, nt, out, 10000000u);
 }
+
+/* ================================================================== */
+/* 违规样例：修前 `ne_spine` 的**静默降级**（③ 的缺陷）                 */
+/* ================================================================== */
+/* 修前 `name_eval.c` 写的是
+ *
+ *     if (k >= NE_MAX_APP_ARGS) { *head = t; return 0u; }
+ *
+ * —— 超限时**静默返回 0 个参数**（没有哨兵值），调用者按"nargs == 0"继续：
+ * 头部仍是 `NE_APP` ⇒ 既不进 δ 也不进 β ⇒ 最终以 `LZ_E_INTERNAL`
+ * （不可恢复的内部错误）收场。实测（`-DNE_MAX_APP_ARGS=4`）：
+ *     n=4 ⇒ OK ；n=5 ⇒ INTERNAL
+ *
+ * 本节按 §3.2 把这套实现写出来（只数应用串的层数，不碰 arena，所以它自身
+ * 不越界）：`bad_spine_nargs` 是修前的返回值契约，`bad_spine_error` 是调用者
+ * 由它得到的错误码。判据（组 A a）要求的是 `LZ_E_ARENA_FULL`。
+ *
+ * ↯ 反向变异实测：`src/name_eval.c` 的 `ne_spine` 把
+ *   `return LZ2_APP_ARGS_OVERFLOW` 改回 `return 0u` ⇒ 组 A a 与"铁律 2"总闸红。 */
+#define BAD_APP_ARGS_OVERFLOW 0u    /* 修前没有哨兵值：超限与"零个参数"同形 */
+
+static uint32_t bad_spine_nargs(uint32_t nargs)
+{
+    /* 修前的闸在**循环内**、第 cap 个参数之后再遇到一个 APP 时命中
+     * ⇒ 恰好 `cap` 个参数仍然成功，`cap + 1` 个才降级成 0。 */
+    if (nargs > (uint32_t)NE_MAX_APP_ARGS) {
+        return BAD_APP_ARGS_OVERFLOW;    /* 错误就在这里：静默降级 */
+    }
+    return nargs;
+}
+
+/* 调用者的映射：nargs == 0 而头部仍是 APP ⇒ 落到"既非 δ 也非 β"的分支。 */
+static lz2_err bad_spine_error(uint32_t nargs)
+{
+    return (bad_spine_nargs(nargs) == 0u) ? LZ_E_INTERNAL : LZ_OK;
+}
 /* 检查点：`ne_spine`（name_eval.c）。
  *
  * 判据（R-17 的正反两面）：
@@ -1121,6 +1157,34 @@ int main(void)
         }
         ck(ne_of_term(&na4, &a4, deep4, &out_ne) == LZ_E_DEPTH_EXCEEDED,
            "R204: a 4000-deep term => LZ_E_DEPTH_EXCEEDED (was 0xC00000FD)", "");
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* 组 F：违规样例 —— 静默降级会把 ARENA_FULL 变成 INTERNAL             */
+    /* ------------------------------------------------------------------ */
+    /* 判据（组 A a）要求边界外侧给**明确的资源错误码** `LZ_E_ARENA_FULL`。
+     * 修前的实现在同一边界上给 `LZ_E_INTERNAL`。本节断言那个错误答案，
+     * 从而证明组 A a 与"铁律 2"的总闸**不是恒真**。 */
+    {
+        uint32_t cap = (uint32_t)NE_MAX_APP_ARGS;
+        lz2_err e_inside = bad_spine_error(cap);
+        lz2_err e_out = bad_spine_error(cap + 1u);
+        unsigned bad_hits = 0u;
+        char d[256];
+
+        if (e_out == LZ_E_ARENA_FULL) bad_hits += 1u;   /* 修前的实现永远记不上 */
+
+        snprintf(d, sizeof d, "上限 %u：nargs=%u 时给 %s，nargs=%u 时给 %s",
+                 (unsigned)cap, (unsigned)cap, lz2_err_name(e_inside),
+                 (unsigned)(cap + 1u), lz2_err_name(e_out));
+        ck(e_inside == LZ_OK,
+           "组F 对照：错误实现在**边界内侧**（nargs == 上限）仍然成功", d);
+        ck(e_out == LZ_E_INTERNAL,
+           "**违规样例：静默降级的实现在边界外侧报 LZ_E_INTERNAL**", d);
+        ck(e_out != LZ_E_ARENA_FULL,
+           "⇒ 该错误答案 ≠ 判据要求的 LZ_E_ARENA_FULL ⇒ 组 A a 能抓出它", d);
+        ck(bad_hits == 0u,
+           "⇒ 它也不会记任何命中 ⇒ 铁律 2 的总闸（命中 > 0）同样会红", d);
     }
 
     printf("\n===============================================================\n");

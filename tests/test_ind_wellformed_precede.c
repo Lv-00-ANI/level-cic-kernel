@@ -40,6 +40,16 @@
  *     而**不是**删掉它。
  *   ⇒ ③（前向引用）**永远**是 `BAD_REF` —— 回填只放开"指向自己"，
  *     不放开"指向未分配的项"。③ 是本文件**最耐久**的那条。
+ *
+ * ## 违规样例（变异对照）—— 见 `main` 末尾的 M1 段
+ *
+ *   本文件原来只证明"②③ 被正确拒绝、恢复后重新合法"。现在它**还**证明
+ *   "把次序检查拆掉会红"：`bad_ind_wellformed()` 只保留不变量 ①（`ctors`
+ *   非空），**完全不查**元素与本节点的次序 ⇒ 前向引用被判 **LZ_OK**，
+ *   而判据 ③ 要求 `BAD_REF`。
+ *   ↯ 反向变异实测：删掉 `src/term.c` 的 `lz2_ind_wellformed` 里那个
+ *     `for (i = 0u; i < 3u; i += 1u) { … table_pre_ok … }` 循环
+ *     ⇒ 本判据非 0 退出。
  */
 #include "term.h"
 
@@ -65,6 +75,23 @@ static lz2_term srt(lz2_level l)
     lz2_term t = 0;
     (void)lz2_sort(&g_a, l, &t);
     return t;
+}
+
+/*  违规样例（不变量 ② 的缺陷形态）：只留不变量 ①，**完全没有**次序检查。
+ *
+ *  这正是本文件存在的理由：实测 `test_cic_terms.c` 的四条断言全都碰不到
+ *  不变量 ②。把它删掉之后，一个"表元指向未分配/尚未存在的节点"的 `Ind`
+ *  会被判**合法**，而判据 ③（前向引用 ⇒ BAD_REF）要求拒绝。 */
+static lz2_err bad_ind_wellformed(const lz2_arena *a, lz2_term t)
+{
+    const struct lz2_tnode *n;
+
+    if (a == NULL) return LZ_E_INTERNAL;
+    if (!lz2_is_ind(a, t)) return LZ_E_BAD_REF;
+    n = lz2_get(a, t);
+    if (n == NULL) return LZ_E_BAD_REF;
+    if (n->c == 0u) return LZ_E_BAD_REF;   /* ① `ctors` 非空：保留 */
+    return LZ_OK;                          /* ← 缺 ②：表元必须严格先于本节点 */
 }
 
 static lz2_table tbl(const lz2_term *vals, uint32_t n)
@@ -141,6 +168,41 @@ int main(void)
         ck(lz2_letin(&g_a, s0, s0, v0, &let) == LZ_OK, "构造 LetIn");
         ck(lz2_ind_wellformed(&g_a, let) == LZ_E_BAD_REF,
            "④ LetIn ⇒ BAD_REF（标签检查，不变量 ② 未被执行）");
+    }
+
+    /* ==== 违规样例（变异对照）：错误实现必须给出**已知的错误答案** ==== */
+    /*  **为什么换成一个 params 非空的 Ind**：本文件 ③ 篡改的是 `ctors`，
+     *  而 `ctors` 那一格走的是 `table_ok_any`（**不查次序**，只查句柄有效，
+     *  见 `term.c` 的 `lz2_ind_wellformed`）。在 ③ 的那一刻 `ind + 1` 恰好还是
+     *  未分配的句柄，所以判据红的是"句柄无效"这条，不是"次序"这条。
+     *  不变量 ② 真正被强制的地方是 `params` / `indices` ⇒ 对照用 `params`。 */
+    {
+        lz2_term tyc = srt(0u);
+        lz2_term ind2 = 0;
+        lz2_table pt;
+        lz2_err e_good, e_bad;
+
+        ck(lz2_ind(&g_a, tbl(&tyc, 1u), tbl(&tyc, 0u), tbl(&tyc, 1u), &ind2) == LZ_OK,
+           "M1 setup: 建一个 params 非空的 Ind");
+        ck(lz2_try_ind_params(&g_a, ind2, &pt) == LZ_OK, "M1 setup: 取 params 表");
+        ck(pt.head != 0u && pt.head <= g_a.ntbl, "M1 setup: params 表头有效");
+        {
+            uint32_t keep = g_a.tbl[pt.head - 1u].v;
+
+            g_a.tbl[pt.head - 1u].v = (uint32_t)ind2 + 1u;   /* 前向引用 */
+            e_good = lz2_ind_wellformed(&g_a, ind2);
+            e_bad  = bad_ind_wellformed(&g_a, ind2);
+            g_a.tbl[pt.head - 1u].v = keep;
+
+            ck(e_good == LZ_E_BAD_REF,
+               "M1 对照：产品判定对 params 的前向引用给 BAD_REF（不变量 ②）");
+            ck(e_bad == LZ_OK,
+               "**M1 违规样例：没有次序检查的判定放行前向引用（LZ_OK）**");
+            ck(e_bad != e_good,
+               "**M1：该错误答案与判据要求的答案不同 ⇒ 判据 ③ 这一族会抓出它**");
+        }
+        ck(lz2_ind_wellformed(&g_a, ind2) == LZ_OK,
+           "M1 附记：恢复原值后重新 LZ_OK（差异只来自那次篡改）");
     }
 
     printf("\n================================================\n");

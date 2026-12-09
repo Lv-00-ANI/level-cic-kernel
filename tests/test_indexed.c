@@ -12,6 +12,11 @@
  *   ⑦ 实参个数错 ⇒ `LZ_E_BAD_REF`（B1-U0，不补参、不猜参）
  *   ⑧  **de Bruijn 代入顺序**：`cons` 的 4 个实参**两两不同** ⇒
  *      错序（把 `rev_args` 写成恒等）立刻红
+ *   ⑪  **反向控制**（新节，见 main 末尾）：把 `rev_args` 写成恒等（正序代入）的
+ *      **错误实现**给出 `S x` 而不是 `S n` ⇒ ⑧ 的断言能把它判错（⑧ 因此是可证伪的）
+ *
+ *   ↯ 反向变异实测：`src/sig.c` 的 `rev_args` 把 `args[k-1-i]` 改成 `args[i]`
+ *     ⇒ ⑧c / ⑧f 红（另有 ⑨c–⑨e、⑪b / ⑪e 同时红），判据退出码 1（实测，非声明）。
  *
  * ## 为什么**不**测 D1（ι 与 motive 无关）
  *
@@ -191,6 +196,44 @@ static lz2_err build_vec(lz2_arena *a, const world *w, vec_world *out) {
     out->nil_sig = nil_sig;
     out->cons_sig = cons_sig;
     return lz2_ind_indexed(a, pt, it, ct, &out->ind);
+}
+
+/* ------------------------------------------------------------------ */
+/*  判据 ⑧ 的**错误实现**：把 `rev_args` 写成恒等                      */
+/* ------------------------------------------------------------------ */
+
+/*  `src/sig.c` 的 `rev_args` 注释逐字预告过这个变异：
+ *
+ *    "把 `rev_args` 换成恒等，`test_indexed.c` 里那条 4 个实参两两不同的
+ *     实例会立刻变红 —— 它断言的索引是 `S n`，错序会得到 `S xs` 或 `S A`。"
+ *
+ *  这里把那个"错误实现"真的写出来：与正确实现用**同一个** `lz2_subst_var`、
+ *  **同一个**签名体，只把代入顺序从倒序换成正序（`sub[i] = args[i]`）。
+ *  ⇒ 两者的差别只剩"哪个实参落在哪个绑定上"，那正是 ⑧ 钉住的东西。
+ *
+ *  返回 `LZ_OK` 时 `*out_body` 是**代入后的返回类型**（`Vec A (S n)` 那种应用串），
+ *  调用者从它取索引。 */
+static lz2_err bad_construct_indices_identity(lz2_arena *a, lz2_term ctor_sig,
+                                              const lz2_term *args, uint32_t nargs,
+                                              lz2_term *out_body) {
+    lz2_term body = ctor_sig;
+    lz2_term sub[8];
+    uint32_t i;
+
+    if (a == NULL || out_body == NULL) return LZ_E_INTERNAL;
+    if (args == NULL || nargs == 0u || nargs > 8u) return LZ_E_BAD_REF;
+
+    /* 剥掉整条 Π 链（与 `src/sig.c` 的 `pi_chain_bod` 同一条路） */
+    for (i = 0u; i < nargs; i += 1u) {
+        lz2_term bod = LZ2_TERM_NONE;
+        if (lz2_try_binding_bod(a, body, &bod) != LZ_OK) return LZ_E_BAD_REF;
+        if (bod == LZ2_TERM_NONE) return LZ_E_BAD_REF;
+        body = bod;
+    }
+
+    /* **错误就在这里**：`rev_args` 本该是 `sub[i] = args[nargs-1-i]`。 */
+    for (i = 0u; i < nargs; i += 1u) sub[i] = args[i];
+    return lz2_subst_var(a, body, nargs, sub, out_body);
 }
 
 int main(void) {
@@ -588,6 +631,55 @@ int main(void) {
         err3 = lz2_construct_indices(a, ind3, 999u, NULL, 0u, &o3);
         ck(err3 == LZ_E_INTERNAL,
            "R203: **AUTO with idx >= |ctors| => INTERNAL** (was LZ_OK)");
+    }
+
+    /* ================================================================== */
+    printf("\n[⑪ 反向控制：把 `rev_args` 写成恒等 ⇒ 索引变成 `S x`]\n");
+    /* ================================================================== */
+    /*  判据 ⑧ 只证明了"正确实现给出 `S n`"。这里要证明的是它的反面：
+     *  那个被 `src/sig.c` 的 `rev_args` 注释预告的错法**真的**给另一个答案，
+     *  且 ⑧ 的断言会把它判成错的。
+     *
+     *  实参仍用 ⑧ 的四个**两两不同**的值 —— 否则错序可能落在同一个项上，
+     *  本对照就退化成恒真。 */
+    {
+        lz2_term ca[4];
+        lz2_term cnt[4];
+        lz2_term bad_fn = LZ2_TERM_NONE;
+        lz2_term bad_body = LZ2_TERM_NONE;
+        lz2_term ok_idx = LZ2_TERM_NONE;
+        lz2_term bad_idx = LZ2_TERM_NONE;
+        lz2_table coi;
+        lz2_err ce;
+        uint32_t cn = 0u;
+        int ovf = 0;
+
+        ca[0] = srt(a, 3u);    /* A  = Sort 3 */
+        ca[1] = vvar(a, 7u);   /* n  = Var 7  */
+        ca[2] = srt(a, 5u);    /* x  = Sort 5 */
+        ca[3] = vvar(a, 11u);  /* xs = Var 11 */
+
+        /* 正确实现：与 ⑧ 完全同一条调用 */
+        coi = tbl(a, NULL, 0u);
+        ck_err(lz2_construct_indices(a, vw.ind, 1u, ca, 4u, &coi), LZ_OK,
+               "⑪a 正确实现：construct_indices 成功");
+        ok_idx = telem(a, coi, 0u);
+        ck(lz2_struct_eq(a, ok_idx, ap(a, w.sfn, ca[1])),
+           "⑪b 正确实现的索引 = `S n`（第 2 个实参）");
+
+        /* 错误实现：正序代入 */
+        ce = bad_construct_indices_identity(a, vw.cons_sig, ca, 4u, &bad_body);
+        ck_err(ce, LZ_OK, "⑪c 错误实现（正序代入）也拼出了一个返回类型");
+        cn = lz2_get_app_num_args(a, bad_body);
+        if (cn == 2u) {
+            (void)lz2_get_app_args(a, bad_body, &bad_fn, cnt, 4u, &ovf);
+            bad_idx = cnt[1];   /* 返回类型的第 2 个实参 = 索引 */
+        }
+        ck(cn == 2u && ovf == 0 && lz2_struct_eq(a, bad_idx, ap(a, w.sfn, ca[2])),
+           "**⑪d 错误实现给出 `S x`（第 3 个实参）** —— 这正是 ⑧f 断言不得出现的答案"
+           "（正确实现给 `S n`，见 ⑪b）");
+        ck(!lz2_struct_eq(a, bad_idx, ok_idx),
+           "**⑪e 该错误答案与正确实现的答案不同 ⇒ 判据 ⑧ 能抓出这个错误实现**");
     }
 
     printf("\n==========================================================\n");
