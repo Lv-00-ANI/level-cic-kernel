@@ -634,13 +634,6 @@ typedef struct sp_memo_ent {
  * 两者不同才能证明"错误版被排除"。
  *
  * 与 Lean 保留 `spWrong` 是同一个理由：反例要能被执行，而不只是被描述。 */
-lz2_pol lz2_sp_wrong(uint32_t X, const lz2_arena *a, lz2_term t)
-{
-    /* 只有 HAS 给 POS：错版的错在于"只看出现与否"，不在于方向。若把 UNKNOWN
-     * 也算成 POS，差分判据会把两种错混在一起。 */
-    return (occurs_free(X, a, t) == LZ2_OCCURS_HAS) ? LZ2_POL_POS
-                                                    : LZ2_POL_ABSENT;
-}
 
 #ifndef LZ2_SP_DEFINED
 /* ---- memo 的两个操作（写点唯一）----
@@ -2266,13 +2259,6 @@ int lz2_eta_contract(lz2_arena *a, lz2_term t, lz2_term *out,
  *
  * W-7 的错版：`isPropWrong` 只看 T 是不是 `sort 0`，把"T 是 Prop"当成了"T 的
  * 类型是 Prop"。 */
-int lz2_is_prop_wrong(const lz2_arena *a, lz2_term T)
-{
-    /* **X-19 第二步**：守卫与取值合并。 */
-    lz2_level lv = 0u;
-    if (lz2_try_sort_level(a, T, &lv) != LZ_OK) return 0;
-    return lv == 0u;
-}
 
 
 /* **W-11 的错版**：`inferNoCtx` —— 不带上下文。
