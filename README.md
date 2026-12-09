@@ -34,6 +34,21 @@ A minimal, auditable CIC (Calculus of Inductive Constructions) kernel in C11.
 make            # build and run every criterion
 ```
 
+`make` is a thin wrapper: it delegates to `tools/run_all_c.py`, which owns the compiler
+flags, the per-criterion link step and the summary. There is exactly one place that
+decides how a criterion is built.
+
+If `make` is not installed — it commonly is not on Windows — run the script directly:
+
+```sh
+python tools/run_all_c.py
+```
+
+That path is the one used for every result quoted in `docs/`; the `make` target has not
+been exercised in this tree, because the development machine has no `make`. The target
+does nothing except call the script, so the two agree by construction rather than by
+test — a distinction worth keeping in mind.
+
 ## Layout
 
 ```text
