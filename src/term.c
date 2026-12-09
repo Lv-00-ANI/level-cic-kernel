@@ -72,7 +72,18 @@ const char *lz2_err_name(lz2_err e) {
         case LZ_E_OBJ_NOT_FOUND:     return "OBJ_NOT_FOUND";
         case LZ_E_OBJ_READONLY:      return "OBJ_READONLY";
         case LZ_E_OBJ_BAD_NAME:      return "OBJ_BAD_NAME";
-    case LZ_E_OBJ_WRONG_LAYER: return "E-OM-WRONG-LAYER";
+        /*  对象层的四个错误码曾经全部漏在这张表里，于是 `lz2_err_name` 对它们
+         *  一律返回 "?" —— 诊断输出中最需要读懂的那几个码恰好是读不出来的。
+         *
+         *  判据：每个**定义**在 `term.h` 枚举里的 `LZ_E_*` 都必须在本表出现一次。
+         *  （`LZ_E_BAD_ARG` / `LZ_E_WRONG_TAG` 这类名字只出现在注释中，不是枚举值。） */
+        case LZ_E_OM_KIND_CONSTRAINT: return "OM_KIND_CONSTRAINT";
+        case LZ_E_OM_KIND_FIELD:      return "OM_KIND_FIELD";
+        case LZ_E_OM_KIND_RETIRED:    return "OM_KIND_RETIRED";
+        case LZ_E_OM_ORPHAN_HANDLE:   return "OM_ORPHAN_HANDLE";
+        /*  本行的返回名曾经写作 `E-OM-WRONG-LAYER`：连字符而非下划线，
+         *  且带一个多余的前缀 —— 与本表其余各行体例不一致。已改为与枚举名一致。 */
+        case LZ_E_OBJ_WRONG_LAYER:    return "OBJ_WRONG_LAYER";
         case LZ_E_NOT_INITED:        return "NOT_INITED";
         case LZ_E_ALREADY_INITED:    return "ALREADY_INITED";
         case LZ_E_REENTRANT:         return "REENTRANT";
