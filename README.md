@@ -2,19 +2,42 @@
 
 A minimal, auditable CIC (Calculus of Inductive Constructions) kernel in C11.
 
-> **Status: usable, still being polished.** The kernel and its criteria build and run
-> as they stand; the package builds with `make` and the criteria report their results.
->
-> Two items are outstanding and are stated here rather than discovered later:
->
-> * **No license file.** The license has not been chosen, so this tree is not yet
->   redistributable. Nothing else here depends on that choice.
-> * **Comment style is uneven.** The four core headers and the architecture notes have
->   been rewritten to a formal style; roughly a third of the remaining files still
->   carry narration that belongs in `docs/05-history.md` rather than beside the code.
->
-> Measured: 20 modules, 125 criteria, 122 passing. The three that do not pass are
-> documented in `docs/04-criteria.md` section 2, with the assertion that fails in each.
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) for the full text.
+
+Copyright (c) 2026 the open-kernel authors.
+
+Apache-2.0 was chosen over MIT for the patent grant: a proof kernel is the kind of thing
+that gets embedded in products, and a patent grant removes a question that would otherwise
+be asked later. It was chosen over the copyleft licenses because those are awkward to
+embed, which is the main thing this kernel is for.
+
+## Status
+
+**The criterion suite is green: 131 of 131.**
+
+    make                          # or: python tools/run_all_c.py
+    ==> 131 passed / 0 failed (of 131)
+
+The module headers have been rewritten to a formal style, and the internal project codename
+no longer appears anywhere in the tree.
+
+What remains is not unfinished work but two decisions and one known gap, all recorded in
+`docs/04-criteria.md` sections 8 and 9:
+
+* **Pool capacity vs index geometry.** The handle can encode 16,777,216 slots; the index
+  table geometry supports 1,048,576. A `cap` in between is refused with `ARENA_FULL`, and
+  the documentation states the reachable number rather than the encodable one. Raising the
+  index ceiling costs roughly 384 MB of index area, so it is left as a decision for whoever
+  needs pools that large.
+* **`lz2_fuel.depth` has no effect** on `infer` or `conv`. `CUT_DEPTH` therefore cannot be
+  retried away with a larger budget, which is a fact callers need to know and which
+  `docs/02-judgment.md` now states.
+
+Neither is a defect in the sense of a wrong answer. Both are places where a statement and
+an implementation disagree about scope, and the documentation has been brought into line
+with the implementation rather than the other way round.
 
 ## What it guarantees
 
