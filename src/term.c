@@ -2197,6 +2197,22 @@ lz2_err lz2_arena_invariant(const lz2_arena *a) {
                     (n->a == LZ2_TERM_NONE || n->a >= i)) {
                     return LZ_E_INTERNAL;
                 }
+                /* `Case` 的 `a`（motive）与 `b`（scrutinee）同样是**项**，不是表头，
+                 * 因此同样必须严格先于本节点。
+                 *
+                 * 此前这里只对 `Construct` 判 `a`，`Case` 的 `a` / `b` 完全没有范围检查
+                 * —— 同一个分支里两个 tag 的形状不同，却共用了一段判断。
+                 * 审计实测：构造一个 `a` 指向自身之后节点的 `Case`，不变式仍报 OK；
+                 * 而同样越界的 `Construct` 被拒。
+                 *
+                 * 后果不是崩溃：一个越界的项句柄会通过 `invariant`，
+                 * 之后在 `struct_eq` / `whnf` 里才以"坏句柄"的形式出现，
+                 * 而那时已经离写入点很远了。 */
+                if (n->tag == (uint8_t)LZ2_T_CASE &&
+                    (n->a == LZ2_TERM_NONE || n->a >= i ||
+                     n->b == LZ2_TERM_NONE || n->b >= i)) {
+                    return LZ_E_INTERNAL;
+                }
                 /* 表字段的公共检查：每个元素严格小于本节点（无环前提）。
                  * 这是"表元先于表头"那条不变量的全量判据。 */
                 {
