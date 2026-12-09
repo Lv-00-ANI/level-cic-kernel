@@ -18,6 +18,16 @@
  *
  *   其余：预检**不分配**（`used` 不变）；`capacity - used` 在耗尽前可见；`unref`
  *   不退还 `used`（这是 S-24 的契约，不是缺陷）。
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   四个错误实现，全部是"预检与真实声明分叉"的典型来源：
+ *     · `bad_check_ignores_capacity`  预检漏掉容量条款 ⇒ 满池时答 OK
+ *                                     （判据 14b 要它和 declare 同为 ARENA_FULL）；
+ *     · `bad_room_used_only`          `room` 只算 `cap - used`、漏掉 free-list
+ *                                     ⇒ 判据 14a 的 `room == 1` 变成 0；
+ *     · `bad_check_skips_duplicate`   预检不查重名（"declare 会抓到"）⇒ 判据 9 分叉；
+ *     · `bad_check_reserves_used`     预检在通过那一步顺手占槽 ⇒ 判据 7 的 `used == 0` 变成 1。
  */
 #include "obj.h"
 #include "term.h"
@@ -48,6 +58,49 @@ static lz2_term srt(lz2_level l)
     lz2_term t = 0;
     (void)lz2_sort(&g_a, l, &t);
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：预检只校验声明**内容**，漏掉容量条款（R237/F4 的那个缺陷）。
+ * 池满时它答 OK，而 `declare` 答 ARENA_FULL ⇒ "预检 OK ⇒ 单条 declare OK"
+ * 这条契约被打破，前端会基于一份错的预检结论放弃回滚手段。 */
+static lz2_err bad_check_ignores_capacity(uint32_t room)
+{
+    (void)room;                              /* 缺陷：容量这个入参没被问 */
+    return LZ_OK;
+}
+
+/* 错误 B：`room` 只算 `cap - used`，忘了 free-list 上的回收槽。
+ * 三个实参是判据 14a 那一刻的**真实状态**：cap=8、used=8、一个刚被 `unref`
+ * 的槽挂在 free-list 上 —— 实测 `room == 1`。 */
+static uint32_t bad_room_used_only(uint32_t cap, uint32_t used, uint32_t free_count)
+{
+    (void)free_count;                        /* 缺陷：回收槽没被计入 */
+    return (cap > used) ? (cap - used) : 0u;
+}
+
+/* 错误 C：预检不查重名，理由是"真正的 declare 会抓到"——于是预检答 OK、
+ * declare 答 BAD_REF，两份校验逻辑当场分叉（判据 9 钉的正是这个分叉）。 */
+static lz2_err bad_check_skips_duplicate(int cid_taken)
+{
+    (void)cid_taken;                         /* 缺陷：重名没被查 */
+    return LZ_OK;
+}
+
+/* 错误 D：预检在**通过**的那一步顺手把槽位占掉（失败路径不占、也从不归还）。
+ * 判据 1..6 六次预检里只有第 1 条（合法声明）通过 ⇒ 六次之后它会自报 used == 1，
+ * 而判据 7 要求 used 仍是 0。 */
+static uint32_t bad_check_reserves_used(const int *pass_flags, uint32_t n)
+{
+    uint32_t i, used = 0u;
+
+    for (i = 0u; i < n; i += 1u) {
+        if (pass_flags[i] != 0) used += 1u;      /* 缺陷：预检也分配了槽 */
+    }
+    return used;
 }
 
 int main(void)
@@ -178,6 +231,52 @@ int main(void)
        "14b: **and declare_check AGREES on a full pool** (R237/F4: it used to say OK)");
     ck(lz2_obj_room(p) == 0u,
        "14c: **and the frontend could have known BEFORE trying**");
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应判据 14/14b：那一刻的实测状态是 room == 0、declare 答 ARENA_FULL。 */
+        ck(bad_check_ignores_capacity(0u) == LZ_OK,
+           "**违规样例 A：预检漏掉容量条款 ⇒ 满池时答 OK**"
+           "（判据 14b 要求它必须与 declare 同为 ARENA_FULL）");
+        ck(bad_check_ignores_capacity(0u) != e_decl,
+           "违规样例 A：即与实测的 declare 答案不同 ⇒ 判据 14b 能抓出它");
+        printf("  违规样例 A：room=0 ⇒ 错误预检答 %d，declare 实测 %d\n",
+               (int)bad_check_ignores_capacity(0u), (int)e_decl);
+
+        /* B 对应判据 14a：cap=8、used=8、一个槽可回收 ⇒ 实测 room == 1。 */
+        ck(bad_room_used_only(PCAP, PCAP, 1u) == 0u,
+           "**违规样例 B：`room` 漏算 free-list ⇒ 刚释放一个槽时答 0**"
+           "（判据 14a 实测 room == 1）");
+        ck(bad_room_used_only(PCAP, PCAP, 1u) != 1u,
+           "违规样例 B：即与实测的 room == 1 不同 ⇒ 判据 14a 能抓出它");
+        ck(bad_room_used_only(PCAP, 0u, 0u) == PCAP,
+           "违规样例 B 非恒真：空池上两种口径一致（room == cap），这一半是对的");
+
+        /* C 对应判据 9：cid 7 已在池里。 */
+        ck(bad_check_skips_duplicate(1) == LZ_OK,
+           "**违规样例 C：预检不查重名 ⇒ 重复 cid 答 OK**"
+           "（判据 9 要求预检与 declare 都 BAD_REF）");
+        ck(bad_check_skips_duplicate(1) != LZ_E_BAD_REF,
+           "违规样例 C：即与实测的两个 BAD_REF 不同 ⇒ 判据 9 能抓出它");
+        ck(bad_check_skips_duplicate(0) == LZ_OK,
+           "违规样例 C 非恒真：全新的 cid 上答 OK 是对的");
+
+        /* D 对应判据 7：六次预检（1..6）里只有第 1 条合法，其余 5 条被拒。 */
+        {
+            const int pass_flags[6] = {1, 0, 0, 0, 0, 0};
+
+            ck(bad_check_reserves_used(pass_flags, 6u) == 1u,
+               "**违规样例 D：预检在通过的那一步顺手占槽 ⇒ 六次预检后自报 used == 1**"
+               "（判据 7 要求 used 仍为 0）");
+            ck(bad_check_reserves_used(pass_flags, 6u) != used0,
+               "违规样例 D：即与实测的 used0（0）不同 ⇒ 判据 7 能抓出它");
+            printf("  违规样例 D：六次预检（1 次通过）⇒ 错误 used = %u，实测 used = %u\n",
+                   (unsigned)bad_check_reserves_used(pass_flags, 6u), (unsigned)used0);
+        }
+    }
 
     printf("\n===========================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

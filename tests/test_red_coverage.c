@@ -7,6 +7,15 @@
  * 本文件补上能触发这两条路径的用例。
  *
  * **注意**：这不是"改测试期望"，是**加能触发该路径的输入**。
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节里的 `bad_*`）
+ *
+ *   四条被判据钉住的实现各有一个"说得通的错误实现"：
+ *     · lift（`subst.c` 的 `lc.d = offset`）漏掉 offset ⇒ 命中处停在 Var0；
+ *     · 引用完整性（`whnf.c` 的 `ref_missing`）把 MISSING 当 NO_BODY
+ *       ⇒ 未知常量静默通过（GAP-2 的假绿）；
+ *     · R-δ-ONCE 的「记」那一半（`lz2_delta_add`）不生效 ⇒ 自引用常量不终止；
+ *     · 裸常量的 δ 闸门（`whnf.c` 快路径）把"非 App"一律当 whnf ⇒ 裸常量不展开。
  */
 #include "whnf.h"
 
@@ -47,6 +56,67 @@ static lz2_lookup fe_get_body(void *c, uint32_t obj, lz2_term *out) {
 
 static int fe_trans(void *c, uint32_t obj) { (void)c; (void)obj; return 1; }
 static uint32_t fe_h(void *c, uint32_t obj) { (void)c; (void)obj; return 0u; }
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：代入命中时不给插入项做 lift（`offset > 0` 却按 0 位移）。
+ *  文档语义（`subst.c`）：`Var i`（`i >= depth`）⇒ `Var (i + d)`；
+ *  漏掉 `d` ⇒ 插入项里的自由 Var0 仍是 Var0，静默指错一层。 */
+static uint32_t bad_lift_index(uint32_t free_idx, uint32_t offset)
+{
+    (void)offset;
+    return free_idx;                 /* 缺陷：漏加 offset */
+}
+
+static uint32_t good_lift_index(uint32_t free_idx, uint32_t offset)
+{
+    return free_idx + offset;        /* 文档语义 */
+}
+
+/* 错误 B：把"引用不存在的常量"（MISSING）当成"没有体"（NO_BODY）。
+ *  于是 GAP-2 那条路径不报错，未知常量被静默当作合法常量。 */
+static lz2_err bad_lookup_to_err(lz2_lookup lk)
+{
+    (void)lk;
+    return LZ_OK;                    /* 缺陷：MISSING 也当"停在 whnf" */
+}
+
+static lz2_err good_lookup_to_err(lz2_lookup lk)
+{
+    return (lk == LZ2_LOOKUP_MISSING) ? LZ_E_BAD_REF : LZ_OK;
+}
+
+/* 错误 C：δ 展开后不把常量记进 Δ（R-δ-ONCE 的「记」那一半丢了）。
+ *  9003 的体是 `App(9003, X)`（自引用）：
+ *    · 记 Δ 的实现：第二次遇到 9003 时 Δ 命中 ⇒ 终止（2 次访问）；
+ *    · 不记的实现：无限展开，只能被 fuel 截断（`bound` 次访问仍未停）。
+ *  用有界计数把两者的步数钉住。 */
+static unsigned bad_delta_visits(int remembers_delta, unsigned bound)
+{
+    unsigned n = 0u;
+
+    while (n < bound) {
+        n += 1u;
+        if (remembers_delta != 0 && n > 1u) break;   /* 第二次遇到：Δ 命中 ⇒ 停 */
+    }
+    return n;
+}
+
+/* 错误 D：快路径把"非 App"一律当 whnf（裸常量不展开）。
+ *  `whnf.c` 的注释点名过这个写法：它让 conv 的 δ 永不触发（系统性假 NO）。 */
+static int bad_should_expand_bare_const(int is_app, int allow_delta, int transparent)
+{
+    (void)allow_delta;
+    (void)transparent;
+    return is_app != 0;              /* 缺陷：裸常量永远不展开 */
+}
+
+static int good_should_expand_bare_const(int is_app, int allow_delta, int transparent)
+{
+    return (is_app != 0 || (allow_delta != 0 && transparent != 0)) ? 1 : 0;
+}
 
 int main(void) {
     lz2_arena ar, *a = &ar;
@@ -297,6 +367,93 @@ int main(void) {
         ck(lz2_v_is_yes(va) && lz2_v_is_yes(vb), "用例 6b 两次都终止");
         ck(lz2_struct_eq(a, out_a, out_b),
            "用例 6b **结果不依赖历史**（K-3.5：Δ 调用结束即丢弃）");
+    }
+
+        /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A：lift（用例 1 的判据）。offset = 1 时自由 Var0 必须变成 Var1。 */
+        ck(bad_lift_index(0u, 1u) == 0u,
+           "**违规样例 A：漏掉 lift ⇒ 命中处停在 Var0**（文档语义是 Var1）");
+        ck(good_lift_index(0u, 1u) == 1u,
+           "违规样例 A 的正确侧：`Var i ⇒ Var (i + d)` 给 Var1（用例 1 断言的就是它）");
+        ck(bad_lift_index(0u, 1u) != good_lift_index(0u, 1u),
+           "违规样例 A：错答案 Var0 与正确 Var1 **不同** ⇒ 用例 1 的 `bn->a == 1u` 抓出它");
+        {
+            /* 实测锚：同一形状重跑一次，把"实测的体内变量编号"与两个模型并排比。 */
+            lz2_term fv2 = 0, v12 = 0, inner2 = 0, outer2 = 0, app2 = 0, out2 = 0;
+            lz2_verdict v2;
+            uint32_t measured = 0xFFFFFFFFu;
+
+            lz2_var(a, 0u, &fv2);
+            lz2_var(a, 1u, &v12);
+            lz2_lam(a, s1, v12, 300u, &inner2);      /* λg. f   */
+            lz2_lam(a, s1, inner2, 301u, &outer2);   /* λf. λg. f */
+            lz2_app(a, outer2, fv2, &app2);          /* (λf. λg. f) Var0 */
+            lz2_delta_clear(&d);
+            v2 = lz2_whnf_conv(a, NULL, &d, fuel, app2, &out2, NULL);
+            if (lz2_v_is_yes(v2)) {
+                const struct lz2_tnode *bn2 = lz2_get(a, lz2_binding_bod(a, out2));
+
+                if (bn2 != NULL && bn2->tag == 1u) measured = bn2->a;
+            }
+            ck(measured == good_lift_index(0u, 1u) &&
+               measured != bad_lift_index(0u, 1u),
+               "**违规样例 A 的实测锚：实测体内变量是 Var1（== 文档语义），不是错误实现的 Var0**");
+        }
+
+        /* B：GAP-2（用例 2 的错误码判据）。 */
+        ck(good_lookup_to_err(LZ2_LOOKUP_MISSING) == LZ_E_BAD_REF,
+           "**违规样例 B 的正确侧：MISSING ⇒ E-BAD_REF**（用例 2 的错误码断言）");
+        ck(bad_lookup_to_err(LZ2_LOOKUP_MISSING) == LZ_OK,
+           "**违规样例 B：把 MISSING 当 NO_BODY ⇒ 错误实现不报错**（未知常量静默通过）");
+        ck(bad_lookup_to_err(LZ2_LOOKUP_MISSING) != good_lookup_to_err(LZ2_LOOKUP_MISSING),
+           "违规样例 B：两个答案不同 ⇒ 用例 2 的 `v.err == LZ_E_BAD_REF` 抓出它");
+        ck(good_lookup_to_err(LZ2_LOOKUP_NO_BODY) == LZ_OK,
+           "违规样例 B 非恒真：NO_BODY 确实不报错（用例 3 的语义）");
+        {
+            /* 实测锚：MISSING 的实测错误码 == 正确侧映射，且 != 错误实现的答案。 */
+            fake_env_ctx fe9;
+            lz2_env env9;
+            lz2_term c9 = 0, app9 = 0, out9 = 0;
+            lz2_verdict v9;
+
+            lz2_const(a, 9101u, &c9);
+            lz2_app(a, c9, X, &app9);
+            fe9.mode = 2;                 /* MISSING */
+            fe9.body = LZ2_TERM_NONE;
+            env9.get_type = fe_get_type;
+            env9.get_body = fe_get_body;
+            env9.is_transparent = fe_trans;
+            env9.get_height = fe_h;
+            env9.ctx = &fe9;
+            lz2_delta_clear(&d);
+            v9 = lz2_whnf_conv(a, &env9, &d, fuel, app9, &out9, NULL);
+            ck(lz2_v_has_err(v9) && v9.err == good_lookup_to_err(LZ2_LOOKUP_MISSING) &&
+               bad_lookup_to_err(LZ2_LOOKUP_MISSING) != v9.err,
+               "**违规样例 B 的实测锚：实测报 E-BAD_REF，错误实现会答 LZ_OK**");
+        }
+
+        /* C：R-δ-ONCE 的「记」那一半（用例 6 的终止保护）。 */
+        ck(bad_delta_visits(1, 64u) == 2u,
+           "**违规样例 C 的正确侧：记 Δ ⇒ 第二次遇到 9003 就停（2 次访问）**");
+        ck(bad_delta_visits(0, 64u) == 64u,
+           "**违规样例 C：不记 Δ（`lz2_delta_add` 不生效）⇒ 展开停不下来**（有界计数跑到界）");
+        ck(bad_delta_visits(0, 64u) != bad_delta_visits(1, 64u),
+           "违规样例 C：终止与不终止不同 ⇒ 用例 6 的 `lz2_v_is_yes` 抓出它");
+
+        /* D：裸常量的 δ 闸门（用例 5a / 5c）。 */
+        ck(good_should_expand_bare_const(0, 1, 1) == 1,
+           "**违规样例 D 的正确侧：开 δ 的裸常量必须展开**（用例 5a）");
+        ck(bad_should_expand_bare_const(0, 1, 1) == 0,
+           "**违规样例 D：快路径把非 App 一律当 whnf ⇒ 裸常量不展开**");
+        ck(bad_should_expand_bare_const(0, 1, 1) !=
+           good_should_expand_bare_const(0, 1, 1),
+           "违规样例 D：两个答案不同 ⇒ 用例 5a 的 `lz2_struct_eq(out, X)` 抓出它");
+        ck(good_should_expand_bare_const(0, 0, 1) == 0,
+           "违规样例 D 非恒真：关 δ 时裸常量确实停在原地（用例 5c）");
     }
 
     printf("\n==============================\n");

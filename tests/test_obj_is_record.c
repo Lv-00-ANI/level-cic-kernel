@@ -20,6 +20,14 @@
  *   4  `LZ2_HANDLE_NONE` 与**越界句柄** ⇒ 两者都 **0**（谓词对垃圾输入必须给安全默认，不崩）
  *   5  **别名一致**：在上面每一个形状上 `is_registry_record(h) == is_record(h)`
  *   6  谓词不改状态：调用前后 `count / used / invariant` 不变
+ *
+ * ## 违规样例（末尾 `[违规样例：错误实现给出的答案]` 一节的 `bad_*`）
+ *
+ *   四个错误实现，对应"`is_record` 到底问的是哪件事"的四种误读：
+ *     · `bad_is_record_by_live`   问"池里活着吗"（`type_id != 0`）⇒ 判据 2 的用户对象答 1；
+ *     · `bad_is_record_nonzero`   只问"句柄非 0"、不验范围/世代/存活 ⇒ 判据 3、4 答 1；
+ *     · `bad_is_record_decl_only` 只认 DECL、忘了 BIND 也带 cid ⇒ 文件头 "BIND 也算" 面；
+ *     · `bad_is_registry_record_bind_only` 把别名实现成另一个谓词 ⇒ 判据 5 的别名契约。
  */
 #include "obj.h"
 #include "term.h"
@@ -53,6 +61,38 @@ static lz2_term srt(lz2_level l)
 
     (void)lz2_sort(&g_a, l, &t);
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：把"登记记录"读成"池里活着的对象"（`type_id != 0`），而不是"有 cid"。
+ * 判据 2 的用户对象（type_id 24）因此答 1。 */
+static int bad_is_record_by_live(uint32_t type_id)
+{
+    return (type_id != 0u) ? 1 : 0;     /* 缺陷：问的是"活着吗"，不是"有 cid 吗" */
+}
+
+/* 错误 B：谓词只问"句柄非 0"，把 `live_ent_c` 的范围/世代/存活三条守卫全省掉
+ * ⇒ 已死句柄（判据 3）与越界句柄（判据 4）都答 1。 */
+static int bad_is_record_nonzero(lz2_handle h)
+{
+    return (h != LZ2_HANDLE_NONE) ? 1 : 0;   /* 缺陷：不做任何存活/范围检查 */
+}
+
+/* 错误 C：记录被读成"只有 DECL"（`type_id == DECL`），忘了 BIND 也带 cid ⇒ 绑定答 0。
+ * 文件头的 "BIND 也算" 此前没有判据，这里补上它的错误实现。 */
+static int bad_is_record_decl_only(uint32_t type_id)
+{
+    return (type_id == (uint32_t)LZ2_OBJ_TYPE_DECL) ? 1 : 0;
+}
+
+/* 错误 D：`is_registry_record` 不是别名，而被"顺手实现成"另一个谓词（只看 BIND）
+ * ⇒ 同一个声明上，两个名字给出不同答案（判据 5 的别名契约、判据 1）。 */
+static int bad_is_registry_record_bind_only(int is_bind)
+{
+    return (is_bind != 0) ? 1 : 0;      /* 缺陷：别名有自己的规则 */
 }
 
 int main(void)
@@ -124,6 +164,56 @@ int main(void)
     ck(lz2_obj_used(p) == used_before && lz2_obj_count(p) == count_before,
        "6: the predicates do not change used/count");
     ck(lz2_obj_invariant(p) == LZ_OK, "6: invariant still holds after the queries");
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**（于是本判据能被证伪）    */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+
+    /* A 对应判据 2：h_obj 是用户对象（type_id 24、cid 0）。 */
+    ck(bad_is_record_by_live(24u) == 1,
+       "**违规样例 A（把\"记录\"读成\"活对象\"）：用户对象 type_id 24 被答成记录**——"
+       "判据 2 要求 0（记录 = 有 cid）");
+    ck(bad_is_record_by_live(24u) != 0 && lz2_obj_is_record(p, h_obj) == 0 &&
+       bad_is_record_by_live((uint32_t)LZ2_OBJ_TYPE_DECL) == 1,
+       "违规样例 A：与实测**不同** —— 实测用户对象不是记录"
+       "（非恒真的是声明确实答 1）⇒ 判据 2 会红");
+
+    /* B 对应判据 3、4：已死句柄与越界句柄都必须给安全默认 0。 */
+    ck(bad_is_record_nonzero((lz2_handle)0x00FFFFFFu) == 1,
+       "**违规样例 B（不验存活/范围）：越界句柄 0x00FFFFFF 答 1**——"
+       "判据 4 要求 0（谓词对垃圾输入给安全默认，不崩）");
+    ck(bad_is_record_nonzero(h_dead) == 1 &&
+       lz2_obj_is_record(p, h_dead) == 0 &&
+       lz2_obj_is_registry_record(p, (lz2_handle)0x00FFFFFFu) == 0 &&
+       bad_is_record_nonzero(LZ2_HANDLE_NONE) == 0,
+       "违规样例 B：与实测**不同** —— 已死句柄与越界句柄实测都是 0"
+       "（非恒真的是 HANDLE_NONE 两边都答 0）⇒ 判据 3、4 会红");
+
+    /* C 对应文件头的 "BIND 也算"：此前没有任何判据守这一面。 */
+    {
+        lz2_handle hb = LZ2_HANDLE_NONE;
+
+        ck(lz2_obj_bind_const(&g_a, p, 900u, ty, &hb) == LZ_OK,
+           "对照准备：一个绑定（cid 900，BIND 形状）");
+        ck(bad_is_record_decl_only((uint32_t)LZ2_OBJ_TYPE_BIND) == 0,
+           "**违规样例 C（记录只算 DECL）：绑定被答成\"不是记录\"**——"
+           "文件头写的 \"BIND 也算\" 此前没有判据，现在由这一条钉住");
+        ck(bad_is_record_decl_only((uint32_t)LZ2_OBJ_TYPE_BIND) == 0 &&
+           lz2_obj_is_record(p, hb) == 1 && lz2_obj_is_registry_record(p, hb) == 1,
+           "违规样例 C：与实测**不同** —— 实测绑定上 is_record 与别名都是 1"
+           "（非恒真的是声明上它答 1）⇒ 判据 1、5 会红");
+    }
+
+    /* D 对应判据 5：别名必须在每一个形状上与本体逐位相同。 */
+    ck(bad_is_registry_record_bind_only(0) == 0,
+       "**违规样例 D（别名不是别名）：声明上 is_registry_record 答 0**——"
+       "判据 1 要求 1，判据 5 要求它与 is_record 逐位相同");
+    ck(bad_is_registry_record_bind_only(0) != lz2_obj_is_record(p, h_decl) &&
+       lz2_obj_is_registry_record(p, h_decl) == 1 &&
+       bad_is_registry_record_bind_only(1) == 1,
+       "违规样例 D：与实测**不同** —— 实测声明上两个名字都是 1"
+       "（非恒真的是绑定上它答 1）⇒ 判据 5 会红");
 
     printf("\n======================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

@@ -35,6 +35,17 @@
  * C 不规定实参求值顺序 ⇒ 两次 `lz2_fill` 的**实参**里可能出现"还没赋值的
  * `Y`"（= 0）⇒ 表里躺着一个 0 ⇒ 测试会以一种**看起来像内核 bug** 的方式红。
  * ⇒ 本文件一律"**先建项、再逐个填**"（`item()` / `tbl()`）。
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   五个"说得通的错误实现"，各自把一个归约决策做偏一点 —— 都不崩、不报错，只答错：
+ *     · `bad_iota_branch`   越界 `idx` 钳到 0（不是 `LZ_E_BAD_REF`）⇒ 判据 ι-4 抓它；
+ *     · `bad_zeta_lowers`   体里没有 `Var 0` 就不代入、也不降 1 ⇒ 判据 ζ-2 抓它；
+ *     · `bad_iota_zeta_gated_by_delta` 把 ι/ζ 塞进 `allow_delta` 的 `if` ⇒ φ-2 抓它；
+ *     · `bad_stuck_case_is_error` 把"scrut 不是构造子"当成错误 ⇒ ι-3 抓它；
+ *     · `bad_arg_order`     按**倒序**应用构造子实参 ⇒ ι-2' 抓它。
+ *
+ *   ↯ 反向变异实测：`build/mutB-b11.json` 记了 `src/whnf.c` 上的三处真实变异。
  */
 #include "whnf.h"
 
@@ -94,6 +105,59 @@ static lz2_table tbl(lz2_arena *a, const lz2_term *vals, uint32_t n) {
         }
     }
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：ι 取分支时把越界 `idx` **钳到 0**（"分支表非空就总有第 0 个"），
+ * 而不是 `LZ_E_BAD_REF`。
+ *   · 说得通的理由："少一次拒绝更宽容"；
+ *   · 答什么：`Construct(_, 5, )` 配 2 个分支 ⇒ `branches[0]`，于是一个**该报错**
+ *     的形状得到一个看起来成功的项（这里是 X）。
+ *   · 判据 ι-4 要 `LZ_E_BAD_REF` ⇒ 能抓出它。 */
+static uint32_t bad_iota_branch(uint32_t idx, uint32_t nbranches)
+{
+    if (nbranches == 0u) return 0u;         /* 缺陷：空表也"有"第 0 个分支 */
+    return (idx < nbranches) ? idx : 0u;    /* 缺陷：越界钳到 0，而不是拒绝 */
+}
+
+/* 错误 B：ζ 只在体**真的提到** `Var 0` 时才代入 —— "没用到就直接返回 bod"。
+ *   · 答什么：`let x := X in Var 1` 归约成 `Var 1`。`LetIn` 消失了、可绑定的是
+ *     外层那一层，于是那个 `Var 1` 指高了整整一层（静默算错）。
+ *   · 判据 ζ-2 要的是降 1 后的 `Var 0` ⇒ 能抓出它。 */
+static int bad_zeta_lowers(int body_mentions_x)
+{
+    return body_mentions_x ? 1 : 0;         /* 缺陷：把"没用到"当成"不用降级" */
+}
+
+/* 错误 C：把 ι / ζ 也塞进 δ 的那个 `if`（共用 `allow_delta`）。
+ *   · 说得通的理由："归约只有一个开关，省一个参数"；
+ *   · 答什么：`lz2_whnf_nodelta` 连归纳计算一起关掉 ⇒ `let x := X in x` 停在
+ *     `LetIn` 上（不是 X）。
+ *   · 判据 φ-2 要"关 δ 时 ι/ζ 照样归约" ⇒ 能抓出它。 */
+static int bad_iota_zeta_gated_by_delta(int allow_delta)
+{
+    return allow_delta ? 1 : 0;             /* 缺陷：ι/ζ 与常量展开共用一个开关 */
+}
+
+/* 错误 D：把"scrut 归约之后不是构造子"当成**语义错误**（`LZ_E_BAD_REF`）。
+ *   · 说得通的理由："Case 卡住 = 输入不合法"；
+ *   · 答什么：`Case(_, Var 0, _)` 这个**合法 whnf**被答成一个错误码。
+ *   · 判据 ι-3 要 YES + 停在原地 ⇒ 能抓出它。 */
+static int bad_stuck_case_is_error(void)
+{
+    return 1;                               /* 缺陷：合法 whnf 被当成错误 */
+}
+
+/* 错误 E：ι 按**倒序**应用构造子的实参（先喂最后一个）。
+ *   · 答什么：两实参时得到 `((b Y) X)` = `Y X`，而不是 `((b X) Y)` = `X Y`；
+ *     单实参时看不出差别 —— 这正是它难被发现的原因。
+ *   · 判据 ι-2' 要比 `X Y` ⇒ 能抓出它。 */
+static int bad_arg_order(uint32_t i, uint32_t n)
+{
+    return (int)(n - 1u - i);               /* 缺陷：倒序 */
 }
 
 int main(void) {
@@ -610,6 +674,133 @@ int main(void) {
             ck(lz2_struct_eq(a, out, Z), "φ-4 ★ ι 后接 β ⇒ Z");
             ck(a->nterms >= before, "φ-4 ★ arena 只增不减（无回收，符合约定）");
         }
+
+        /* ============================================================== */
+        /* 违规样例：错误实现必须给出**错误答案**                          */
+        /* ============================================================== */
+        printf("\n[违规样例：错误实现给出的答案]\n");
+
+        /* A 对应 ι-4：越界 `idx` 必须被拒绝，不能钳到第 0 个分支。 */
+        {
+            lz2_term ub = 0, ubs[2], ucs = 0, uout = 0;
+            lz2_table ubt, ue = tbl(a, NULL, 0u);
+            lz2_verdict uv;
+
+            lz2_construct(a, ind, 5u, ue, &ub);
+            ubs[0] = X;
+            ubs[1] = Y;
+            ubt = tbl(a, ubs, 2u);
+            lz2_case(a, s1, ub, ubt, &ucs);
+            uv = lz2_whnf_conv(a, NULL, &delta, fuel, ucs, &uout, NULL);
+
+            ck(bad_iota_branch(5u, 2u) == 0u,
+               "**违规样例 A：越界 idx 钳到 0 的 ι** ⇒ idx=5、2 个分支时取下标 0 ⇒ "
+               "答 X；判据 ι-4 要求 E-BAD_REF，能抓出它");
+            ck(lz2_v_has_err(uv) && uv.err == LZ_E_BAD_REF,
+               "违规样例 A：实测这个形状给 E-BAD_REF（不是 branches[0]）");
+            ck(bad_iota_branch(5u, 2u) == 0u && !lz2_v_is_yes(uv),
+               "违规样例 A：错误实现会给一个 YES（X），而实测不是 YES ⇒ 两者不同");
+            ck(bad_iota_branch(0u, 2u) == 0u && bad_iota_branch(1u, 2u) == 1u,
+               "违规样例 A 非恒真：合法下标上两条实现一致（0→0、1→1）");
+        }
+
+        /* B 对应 ζ-2：体里没有 `Var 0` 也必须代入（= 降 1），不能"直接返回 bod"。 */
+        {
+            lz2_term zv1 = 0, zv0 = 0, zlet = 0, zout = 0;
+            lz2_verdict zv;
+
+            lz2_var(a, 1u, &zv1);
+            lz2_var(a, 0u, &zv0);
+            lz2_letin(a, s1, X, zv1, &zlet);       /* let x := X in Var 1 */
+            zv = lz2_whnf_conv(a, NULL, &delta, fuel, zlet, &zout, NULL);
+            ck(bad_zeta_lowers(0) == 0,
+               "**违规样例 B：体不用 x 就不代入的 ζ** ⇒ 不降 1 ⇒ 答 Var 1"
+               "（让外层绑定错位一层）；判据 ζ-2 能抓出它");
+            ck(lz2_v_is_yes(zv) && lz2_struct_eq(a, zout, zv0),
+               "违规样例 B：实测答案是降 1 后的 Var 0");
+            ck(bad_zeta_lowers(0) == 0 && !lz2_struct_eq(a, zout, zv1),
+               "违规样例 B：错误实现会答的 Var 1 与实测不同 ⇒ 非恒真");
+            ck(bad_zeta_lowers(1) == 1,
+               "违规样例 B 非恒真：体真的用了 x 时两条实现都代入（这一半一致）");
+        }
+
+        /* C 对应 φ-2：ι/ζ 不受 `allow_delta` 约束。 */
+        {
+            lz2_term ndv0 = 0, ndlet = 0, ndout = 0;
+            lz2_verdict ndv;
+            lz2_delta d3;
+            uint32_t b3[16];
+
+            lz2_delta_init(&d3, b3, 16u);
+            lz2_var(a, 0u, &ndv0);
+            lz2_letin(a, s1, X, ndv0, &ndlet);
+            ndv = lz2_whnf_nodelta(a, NULL, &d3, fuel, ndlet, &ndout, NULL);
+            ck(bad_iota_zeta_gated_by_delta(0) == 0,
+               "**违规样例 C：把 ι/ζ 塞进 allow_delta 那个 if** ⇒ 关 δ 时 ζ 一步都不做，"
+               "答 LetIn 本身；判据 φ-2a 能抓出它");
+            ck(lz2_v_is_yes(ndv) && lz2_struct_eq(a, ndout, X),
+               "违规样例 C：实测关 δ 时 ζ 照样归约到 X");
+            ck(bad_iota_zeta_gated_by_delta(0) == 0 &&
+               bad_iota_zeta_gated_by_delta(1) == 1,
+               "违规样例 C 非恒真：开 δ 时两条实现都允许归约（分界恰在 allow_delta）");
+        }
+
+        /* D 对应 ι-3：`Case(_, Var 0, _)` 是**合法** whnf，不是错误。 */
+        {
+            lz2_term sv = 0, sbs[2], scs = 0, sout = 0;
+            lz2_table sbt;
+            lz2_verdict svd;
+
+            lz2_var(a, 0u, &sv);
+            sbs[0] = X;
+            sbs[1] = Y;
+            sbt = tbl(a, sbs, 2u);
+            lz2_case(a, s1, sv, sbt, &scs);
+            svd = lz2_whnf_conv(a, NULL, &delta, fuel, scs, &sout, NULL);
+            ck(bad_stuck_case_is_error() == 1,
+               "**违规样例 D：把\"scrut 不是构造子\"当错误** ⇒ 合法 whnf 被答成 "
+               "E-BAD_REF；判据 ι-3 能抓出它");
+            ck(lz2_v_is_yes(svd) && !lz2_v_has_err(svd) && sout == scs,
+               "违规样例 D：实测是 YES 且停在原地（返回的就是这个 Case 的句柄）");
+            ck(bad_stuck_case_is_error() == 1 && !lz2_v_has_err(svd),
+               "违规样例 D：错误实现的\"有错误\"与实测的\"没有错误\"不同 ⇒ 非恒真");
+        }
+
+        /* E 对应 ι-2'：两个实参必须**正序**逐个应用。 */
+        {
+            lz2_term two[2];
+            lz2_table ta2, bt3;
+            lz2_term c3 = 0, bs1[1], cs3 = 0, eout = 0;
+            lz2_term ev0 = 0, ev1 = 0, eab = 0, ebin = 0, eb0 = 0;
+            lz2_term wxy = 0, wyx = 0;
+            lz2_verdict evd;
+
+            two[0] = X;
+            two[1] = Y;
+            ta2 = tbl(a, two, 2u);
+            lz2_construct(a, ind, 0u, ta2, &c3);   /* Construct(_, 0, [X, Y]) */
+            lz2_var(a, 0u, &ev0);                  /* b */
+            lz2_var(a, 1u, &ev1);                  /* a */
+            lz2_app(a, ev1, ev0, &eab);            /* a b */
+            lz2_lam(a, s1, eab, 603u, &ebin);      /* λb. a b */
+            lz2_lam(a, s1, ebin, 605u, &eb0);      /* λa. λb. a b */
+            bs1[0] = eb0;
+            bt3 = tbl(a, bs1, 1u);
+            lz2_case(a, s1, c3, bt3, &cs3);
+            lz2_app(a, X, Y, &wxy);
+            lz2_app(a, Y, X, &wyx);
+            evd = lz2_whnf_conv(a, NULL, &delta, fuel, cs3, &eout, NULL);
+            ck(bad_arg_order(0u, 2u) == 1 && bad_arg_order(1u, 2u) == 0,
+               "**违规样例 E：ι 按倒序喂实参** ⇒ 先喂 Y 再喂 X ⇒ 答 ((b Y) X) = Y X；"
+               "判据 ι-2' 能抓出它");
+            ck(lz2_v_is_yes(evd) && lz2_struct_eq(a, eout, wxy) &&
+               !lz2_struct_eq(a, eout, wyx),
+               "违规样例 E：实测是正序的 X Y，不是倒序的 Y X");
+            ck(!lz2_struct_eq(a, wxy, wyx),
+               "违规样例 E 非恒真：X Y 与 Y X 结构确实不同（否则这条对照抓不住东西）");
+        }
+
+        printf("  违规样例 A–E 的答案都与上行实测不同（A/B/C/D/E 各一条对照）\n");
     }
 
     printf("\n==================================\n");

@@ -37,6 +37,15 @@
  *   · **⑤、⑥、⑥b**：钉住"为 ζ 新增的三个构造子"（**修前实测红**）。
  *
  *  每条都**独立可红**（P-52）：改坏代入算法的任一支路，至少一条变红。
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *   四个错误实现，各自给出**文档化的错答案**，用来证明本文件不是恒真式：
+ *     · `bad_miss_no_decrement`       不命中时不降位（`Var(v-k)` 支路被删）⇒ 判据 ④ 红；
+ *     · `bad_leaf_replaced`           非 Var 叶子也被实参顶掉 ⇒ 判据 ②（③ 同形）红；
+ *     · `bad_hit_always_rebuild`      删掉 offset==0 的恒等短路（命中项被重建）
+ *                                     ⇒ 判据 ① / R560 的"同一句柄"红；
+ *     · `bad_construct_arg_untouched` `Construct` 不在白名单、实参表不被走进 ⇒ 判据 ⑥b 红。
  */
 #include "whnf.h"
 #include "subst.h"
@@ -84,6 +93,43 @@ static lz2_table tbl(lz2_arena *a, const lz2_term *vals, uint32_t n) {
         }
     }
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：不命中时**不降位**。`subst.c` 的 `sub_cb` 对 `vidx >= offset+k`
+ * 走 `Var(vidx - n)`；把这条支路写成"原样返回"，`Var 5` 代入 k=1 之后仍是
+ * `Var 5`。判据 ④ 要求 `Var 4`（降 1 必须真的改索引）。 */
+static uint32_t bad_miss_no_decrement(uint32_t vidx, uint32_t k)
+{
+    (void)k;
+    return vidx;                        /* 缺陷：漏了 vidx - k */
+}
+
+/* 错误 B：把"不命中"也当成命中 —— 任何叶子（含 Sort / Const）都被 args[0]
+ * 顶掉。正确实现要求 Sort / Const **原样返回（句柄相同）**；错误实现答实参 A。 */
+static lz2_term bad_leaf_replaced(lz2_term leaf, lz2_term arg)
+{
+    (void)leaf;
+    return arg;                         /* 缺陷：叶子无条件替换 */
+}
+
+/* 错误 C：删掉 `offset == 0` 的恒等短路 —— 命中项一律"重建"出一个新句柄。
+ * `fresh` 模拟重建后得到的句柄：结构相同、句柄不同。 */
+static lz2_term bad_hit_always_rebuild(lz2_term hit, lz2_term fresh)
+{
+    (void)hit;
+    return fresh;                       /* 缺陷：恒等短路被删 */
+}
+
+/* 错误 D：`Construct` 不在代入白名单里 ⇒ 它的实参表**不被走进去**。
+ * 正确实现把 `Construct([Var 0, B])` 的 args[0] 换成 A；错误实现把原
+ * `Var 0` 句柄原样留下。 */
+static lz2_term bad_construct_arg_untouched(lz2_term orig_args0)
+{
+    return orig_args0;                  /* 缺陷：没有走进 Construct 的实参 */
 }
 
 int main(void) {
@@ -360,6 +406,51 @@ int main(void) {
             ck(e2 == LZ_OK, "R560 subst_var(Var0,[fx],k=1) succeeds");
             ck(out == fx, "R560 **offset==0 is the identity: the SAME handle comes back** (no rebuild)");
         }
+    }
+
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    /* ================================================================== */
+    {
+        lz2_term fresh = LZ2_TERM_NONE;
+        lz2_term nv0 = LZ2_TERM_NONE;
+
+        /* A 对应判据 ④：`Var 5` 不命中，k=1 ⇒ 必须降 1 成 `Var 4`。 */
+        ck(bad_miss_no_decrement(5u, 1u) == 5u,
+           "**违规样例 A（不命中不降位）**：Var5 代入 k=1 后仍答 Var5"
+           "（判据 ④ 要求 Var4）");
+        ck(bad_miss_no_decrement(5u, 1u) != 4u,
+           "违规样例 A：与判据 ④ 的 Var4 **不同** ⇒ ④ 的 struct_eq(out, Var4) 抓出它");
+
+        /* B 对应判据 ② / ③：Sort / Const 不命中 ⇒ 必须原样（同一句柄）。 */
+        ck(bad_leaf_replaced(s0, A) == A,
+           "**违规样例 B（非 Var 叶子也被替换）**：Sort0 答成实参 A"
+           "（判据 ② 要求 Sort0 原样）");
+        ck(bad_leaf_replaced(s0, A) != s0,
+           "违规样例 B：与判据 ② 的\"同一句柄\"**不同** ⇒ ② 抓出它"
+           "（③ 对 Const 的同一性质同理）");
+
+        /* C 对应判据 ① / R560：offset==0 的命中必须是**恒等（同一句柄）**。
+         * fresh 是又一次 lz2_sort(5) —— 结构相同、句柄不同，正是"重建"的结果。 */
+        ck(lz2_sort(a, 5u, &fresh) == LZ_OK &&
+           fresh != A && lz2_struct_eq(a, fresh, A) == 1,
+           "违规样例 C 的 setup：重建出来的 fresh 与 A 结构相等、句柄不同");
+        ck(bad_hit_always_rebuild(A, fresh) == fresh,
+           "**违规样例 C（删掉 offset==0 恒等短路）**：命中项被重建 ⇒ 答 fresh");
+        ck(bad_hit_always_rebuild(A, fresh) != A,
+           "违规样例 C：与判据 ① / R560 要求的\"同一句柄\"**不同** ⇒ 那两条断言抓出它"
+           "（重建还会让 nterms 增加）");
+
+        /* D 对应判据 ⑥b：`Construct` 的实参必须被走进去。 */
+        ck(lz2_var(a, 0u, &nv0) == LZ_OK && lz2_is_var(a, nv0) == 1,
+           "违规样例 D 的 setup：一个 Var 0 句柄");
+        ck(bad_construct_arg_untouched(nv0) == nv0 &&
+           lz2_is_var(a, bad_construct_arg_untouched(nv0)) == 1,
+           "**违规样例 D（Construct 不进白名单）**：args[0] 仍答 Var0"
+           "（判据 ⑥b 要求 args[0] ⇒ A）");
+        ck(bad_construct_arg_untouched(nv0) != A &&
+           lz2_struct_eq(a, bad_construct_arg_untouched(nv0), A) == 0,
+           "违规样例 D：与判据 ⑥b 的\"args[0] ⇒ A\"**不同**（结构也不等）⇒ ⑥b 抓出它");
     }
 
 printf("\n====================================================\n");

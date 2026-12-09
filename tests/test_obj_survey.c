@@ -9,6 +9,15 @@
  *   3  a pool with a dead object does not report it
  *   4  the anomaly flag is 0 on a healthy pool, and `out_anomalies` agrees
  *   5  the callback receives slots in ASCENDING order (so a dump is reproducible)
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   · `bad_survey_counts_used` —— 遍历不跳过空槽、live 报成 `used` ⇒ 已死对象也被转储，
+ *     判据 1/3 抓它；
+ *   · `bad_anomalous_from_handle` —— 把"被 open 过"当异常 ⇒ 健康池上 anomalies ≠ 0，
+ *     判据 4 抓它；
+ *   · `bad_record_handle_from_ref` —— 记录里的 handle_count 读成 refcount ⇒ 判据 2 抓它；
+ *   · `bad_survey_slot_desc` —— 从表尾向前遍历 ⇒ 判据 5 的升序抓它。
  */
 #include "obj.h"
 #include "term.h"
@@ -62,6 +71,34 @@ static void on_rec(void *ctx, const lz2_obj_survey_rec *r)
     if (r->anomalous != 0) c->any_anomaly = 1;
 }
 
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：把 live 报成 `used`（历史槽数），遍历也不跳过空槽。 */
+static uint32_t bad_survey_counts_used(uint32_t used)
+{
+    return used;                     /* 缺陷：读错了字段，空槽被当成对象 */
+}
+
+/* 错误 B：把"被 open 过"当成异常（`refcount == 0` 那一半被丢了）。 */
+static int bad_anomalous_from_handle(uint32_t handle_count)
+{
+    return (handle_count > 0u) ? 1 : 0;
+}
+
+/* 错误 C：记录里的 handle_count 读成 refcount（字段错位）。 */
+static uint32_t bad_record_handle_from_ref(uint32_t refcount)
+{
+    return refcount;
+}
+
+/* 错误 D：从表尾向前遍历（槽号递减）。 */
+static uint32_t bad_survey_slot_desc(uint32_t i, uint32_t cap)
+{
+    return cap + 1u - i;
+}
+
 int main(void)
 {
     lz2_obj_pool *p;
@@ -107,6 +144,43 @@ int main(void)
     ck(lz2_obj_invariant(p) == LZ_OK, "the pool still satisfies the invariant");
 
     printf("\n  live=%u anomalies=%u\n", (unsigned)live, (unsigned)anomalies);
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A：判据 1/3 —— 建了 3 个槽、释放了第 3 个，只剩 2 个活对象。 */
+        ck(bad_survey_counts_used(3u) == 3u,
+           "**违规样例 A：不跳过空槽的 survey 把 live 答成 3**"
+           "（判据 1 要求 live == lz2_obj_count == 2）");
+        ck(live == 2u && lz2_obj_count(p) == 2u && bad_survey_counts_used(3u) != live,
+           "违规样例 A：实测 live 是 2，错误实现答 3 ⇒ 判据 1 与判据 3 能抓出它");
+
+        /* B：判据 4 —— obj 2 被 open 过一次，仍不是异常。 */
+        ck(bad_anomalous_from_handle(1u) == 1,
+           "**违规样例 B：把\"被 open 过\"当异常的实现把健康对象报成 anomalous(1)**"
+           "（判据 4 要求 0）");
+        ck(anomalies == 0u && c.any_anomaly == 0 &&
+           bad_anomalous_from_handle(1u) != 0,
+           "违规样例 B：实测异常数是 0，错误实现答 1 ⇒ 判据 4 能抓出它");
+
+        /* C：判据 2 —— 第一条活记录是 obj 1（ref=1, handle=0）。 */
+        ck(bad_record_handle_from_ref(1u) == 1u,
+           "**违规样例 C：把 refcount 当 handle_count 的记录答 1**（判据 2 要求 0）");
+        ck(c.first_ref == 1u && c.first_hc == 0u &&
+           bad_record_handle_from_ref(1u) != c.first_hc,
+           "违规样例 C：实测第一条记录 ref=1 handle=0，错误实现把 handle 答成 1 ⇒ "
+           "判据 2 能抓出它");
+
+        /* D：判据 5 —— 两个活槽是 1、2（升序）；倒序实现给出 16、15。 */
+        ck(c.ascending == 1 && c.first_slot == 1u && c.last_slot == 2u,
+           "违规样例 D 的对照：实测头两个活槽是 1、2（升序）");
+        ck(bad_survey_slot_desc(1u, S_CAP) == 16u &&
+           !(bad_survey_slot_desc(1u, S_CAP) < bad_survey_slot_desc(2u, S_CAP)),
+           "**违规样例 D：从表尾向前遍历给出 16、15（递减）**"
+           "⇒ 判据 5 的 ascending 会置 0；实测 c.ascending == 1");
+    }
+
     printf("\n==============================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
     return g_fail == 0 ? 0 : 1;

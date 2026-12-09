@@ -13,6 +13,12 @@
  *   3  重复 cid 的流 ⇒ 拒绝（不许静默覆盖）
  *   4  term id 译不回来 ⇒ 拒绝
  *   5  载入后写入（新 declare / set_name）仍然工作
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *   七个错误实现，覆盖本文件钉住的七类决定：魔数只比高 16 位、版本用 `<=`、计数用
+ *   有符号比较、退役位不取证、term id 翻译失败当成功、save 静默跳过非声明、失败
+ *   load 不作废池。每条都断言"它答什么（错误值）+ 该值与正解不同"。
  */
 #include "obj.h"
 #include "term.h"
@@ -105,6 +111,65 @@ static int t_of(void *ctx, uint32_t id, lz2_term *out)
     if (id == 0u || id > g_nterms) return -1;
     *out = g_terms[id - 1u];
     return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：魔数只比高 16 位（"LZ2O" 的前两个字符）。5a 只把低字节改坏，
+ * 高 16 位仍然对得上 ⇒ 这个实现会放行一条魔数已损坏的流。 */
+static int bad_magic_ok(uint32_t magic)
+{
+    return ((magic >> 16) == 0x4F32u) ? 1 : 0;
+}
+
+/* 错误 B：版本检查用 `<=` 而不是 `==`：5f 的 version=1 旧流被当成可读。
+ * `obj.h` 的契约是"旧版本由版本比对具名拒绝、不是被误读"。 */
+static int bad_version_ok(uint32_t version)
+{
+    return (version <= 4u) ? 1 : 0;       /* 4 = LZ2_OBJ_IO_VERSION（obj.c 私有） */
+}
+
+/* 错误 C：计数守卫用有符号比较 ⇒ n_entries=0xFFFFFFFF 读成 -1，5b 的膨胀流被放行。 */
+static int bad_count_ok(uint32_t cap, uint32_t n_entries)
+{
+    return ((int32_t)n_entries > (int32_t)cap) ? 0 : 1;
+}
+
+/* 错误 D：退役集完全不取证 ⇒ 5g 那条"越界位是损坏的流"被漏掉。
+ * `good_retired_ok` 是同一决定的正确版本，用来把两边答案并排写出。 */
+static int bad_retired_ok(uint32_t retired)
+{
+    (void)retired;
+    return 1;
+}
+
+static int good_retired_ok(uint32_t retired)
+{
+    uint32_t legal = (1u << ((uint32_t)LZ2_KIND_LAST + 1u)) - 1u;
+
+    return ((retired & ~legal) == 0u) ? 1 : 0;
+}
+
+/* 错误 E：term id 翻译失败（或译回 NONE）被当成成功 ⇒ 5e 的不可解析 id 被装进表。 */
+static int bad_term_resolved(int term_of_rc, int term_is_none)
+{
+    (void)term_of_rc;
+    (void)term_is_none;
+    return 1;
+}
+
+/* 错误 F：save 把非声明"静默跳过"而不是拒绝整池 ⇒ 判据 6 的 BAD_REF 变成 OK。 */
+static lz2_err bad_save_non_decl_result(void)
+{
+    return LZ_OK;
+}
+
+/* 错误 G：失败的 load 不作废池 ⇒ 判据 7 的 capacity==0 变成仍报原容量。 */
+static uint32_t bad_capacity_after_failure(uint32_t cap)
+{
+    return cap;
 }
 
 int main(void)
@@ -401,6 +466,73 @@ int main(void)
             ck(lz2_obj_invariant(pl) == LZ_OK && lz2_obj_count(pl) == 1u,
                "R402: the loaded pool is consistent and holds the declaration");
         }
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A：5a 把魔数的低字节改坏（0x4C ^ 0xFF = 0xB3），高 16 位不变。 */
+        uint32_t corrupt_magic = 0x4F325A4Cu ^ 0xFFu;
+
+        ck(bad_magic_ok(corrupt_magic) == 1,
+           "**违规样例 A：只比高 16 位的魔数检查把 5a 的坏流答成\"接受\"**"
+           "（判据 5a 要求 BAD_REF）");
+        ck(bad_magic_ok(corrupt_magic) != 0,
+           "违规样例 A：与正解的 0（拒绝）不同 ⇒ 5a 那条断言能抓出它");
+        ck(bad_magic_ok(0x4F325A4Cu) == 1,
+           "违规样例 A 非恒真：未损坏的魔数仍被接受（这一半是对的）");
+        printf("  违规样例 A：magic=0x%08X ⇒ %d（正解 0）\n",
+               (unsigned)corrupt_magic, bad_magic_ok(corrupt_magic));
+
+        /* B：5f 把 version 改成 1，`<=` 的实现会接受它。 */
+        ck(bad_version_ok(1u) == 1,
+           "**违规样例 B：`<=` 的版本检查把 5f 的 version=1 旧流答成\"可读\"**"
+           "（判据 5f 要求 BAD_REF）");
+        ck(bad_version_ok(1u) != 0,
+           "违规样例 B：与正解的 0（拒绝）不同 ⇒ 5f 能抓出它");
+        ck(bad_version_ok(4u) == 1,
+           "违规样例 B 非恒真：当前版本 4 仍被接受");
+
+        /* C：5b 把 n_entries 写成 0xFFFFFFFF，有符号比较会把它读成 -1。 */
+        ck(bad_count_ok(ICAP, 0xFFFFFFFFu) == 1,
+           "**违规样例 C：有符号比较的计数守卫把 5b 的 n_entries=0xFFFFFFFF 答成"
+           "\"未越界\"**（判据 5b 要求 BAD_REF）");
+        ck(bad_count_ok(ICAP, 0xFFFFFFFFu) != 0,
+           "违规样例 C：与正解的 0（拒绝）不同 ⇒ 5b 能抓出它");
+        ck(bad_count_ok(ICAP, ICAP + 1u) == 0,
+           "违规样例 C 非恒真：一个真越界的计数（17）仍被拒");
+
+        /* D：5g 把 retired_mask 的每一位都置 1。 */
+        ck(bad_retired_ok(0xFFFFFFFFu) == 1,
+           "**违规样例 D：不取证的退役集把 5g 的全 1 位答成\"合法\"**"
+           "（判据 5g 要求 BAD_REF）");
+        ck(good_retired_ok(0xFFFFFFFFu) == 0,
+           "违规样例 D：正确检查对同一输入答 0（拒绝）⇒ 5g 能抓出它");
+        ck(good_retired_ok(0u) == 1 && bad_retired_ok(0u) == 1,
+           "违规样例 D 非恒真：空退役集两边都答合法（这一半是对的）");
+
+        /* E：5e 把最后一条记录的 term id 改成 9999（翻译必然失败）。 */
+        ck(bad_term_resolved(-1, 1) == 1,
+           "**违规样例 E：忽略 term_of 返回值的实现把 5e 的不可解析 term id 答成"
+           "\"已翻译\"**（判据 5e 要求 BAD_REF）");
+        ck(bad_term_resolved(-1, 1) != 0,
+           "违规样例 E：与正解的 0（拒绝）不同 ⇒ 5e 能抓出它");
+
+        /* F：判据 6 的池里有一个 type 对象，正确实现拒绝整池。 */
+        ck(bad_save_non_decl_result() == LZ_OK,
+           "**违规样例 F：save 静默跳过 type 对象 ⇒ 判据 6 的 BAD_REF 变成 OK**"
+           "（读回的表少活对象而调用者无从得知）");
+        ck(bad_save_non_decl_result() != LZ_E_BAD_REF,
+           "违规样例 F：与判据 6 要求 / 实测的 LZ_E_BAD_REF 不同");
+
+        /* G：判据 7 的坏流让 load 失败，正确实现把池作废。 */
+        ck(bad_capacity_after_failure(ICAP) == ICAP,
+           "**违规样例 G：失败的 load 不作废池 ⇒ 判据 7 的 capacity==0 变成仍报 16**，"
+           "半载入的表继续被当作可用");
+        ck(bad_capacity_after_failure(ICAP) != 0u,
+           "违规样例 G：与判据 7 要求 / 实测的 0 不同");
     }
 
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

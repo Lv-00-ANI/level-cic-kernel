@@ -33,6 +33,18 @@
  *   12 a released object is not reported
  *   13 name == NONE => BAD_REF ; p == NULL => OK and 0 ; out == NULL => INTERNAL
  *   14 the pool invariant holds after all value writes
+ *
+ * ## 违规样例（末尾 `[违规样例：错误实现给出的答案]` 一节的 `bad_*`）
+ *
+ *   六个"说得通的错误实现"，每个给出一个有据可查的错答案；它们的正确值正是上面
+ *   这些判据断言的实测值，所以判据不是恒真式：
+ *     · `bad_scalar_pos_shared`   六个标量头共用一个槽（文件头记的失败形态）
+ *                                 ⇒ 判据 1 读到 CREATOR == 1048576（写的是 42）；
+ *     · `bad_term_pos_shared`     NAME/EXTENDED 共用一个槽 ⇒ 判据 2 读 NAME 得 nm3；
+ *     · `bad_get_scalar_absent_default` 把"缺头"答成"值 0 且 OK" ⇒ 判据 3；
+ *     · `bad_is_single_bit`       只查"非 0" ⇒ 判据 4 的复合掩码被放行；
+ *     · `bad_locate_handle_eq`    用句柄相等代替结构相等 ⇒ 判据 9（R178 的教训）；
+ *     · `bad_locate_sees_extended` 把两个项槽都当名字 ⇒ 判据 10（EXTENDED 不仲裁）。
  */
 #include "obj.h"
 #include "term.h"
@@ -61,6 +73,58 @@ static lz2_term srt(lz2_level l)
     lz2_term t = 0;
     (void)lz2_sort(&g_a, l, &t);
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：标量头**共用一个槽**（`scalar_pos` 退化成 0）。文件头记的正是这一形态：
+ * "共用槽立刻失败 —— set NAME = nm1 ; set EXTENDED = nm3 => nm1 被覆盖"。
+ * 判据 1 要求两个标量同时存活（"get CREATOR still 42"），所以它能抓出它。 */
+static uint32_t bad_scalar_pos_shared(uint8_t bit)
+{
+    (void)bit;                          /* 缺陷：所有标量落到同一个位置 */
+    return 0u;
+}
+
+/* 错误 B：项头**共用一个槽**（`term_pos` 退化成 0）⇒ NAME 与 EXTENDED 互相覆盖。
+ * 判据 2 要求 "get NAME still nm1"（EXTENDED 没有覆盖它）。 */
+static uint32_t bad_term_pos_shared(uint8_t bit)
+{
+    (void)bit;                          /* 缺陷：两个项头落到同一个位置 */
+    return 0u;
+}
+
+/* 错误 C：把"对象没有这个头"当成"值为 0"——给默认值比报错更"友好"。
+ * 判据 3 要求 OBJ_NOT_FOUND：缺头与值 0 是两件事。 */
+static lz2_err bad_get_scalar_absent_default(int present, uint64_t stored, uint64_t *out)
+{
+    if (out == NULL) return LZ_E_INTERNAL;
+    *out = (present != 0) ? stored : (uint64_t)0u;
+    return LZ_OK;                       /* 缺陷：缺头也报成功 */
+}
+
+/* 错误 D：`is_single_bit` 只要求"非 0"（把复合掩码当成"多选"顺手支持）。
+ * 判据 4 要求复合掩码 => BAD_REF：8 个位各有含义，任何组合都不是"一个头"。 */
+static int bad_is_single_bit(uint8_t bit)
+{
+    return (bit != 0u) ? 1 : 0;         /* 缺陷：复合掩码也被接受 */
+}
+
+/* 错误 E：`locate` 用**句柄相等**代替结构相等。R178 的教训是：结构相同的两个名字
+ * （不同的项句柄）必须冲突；判据 9 把它钉住。 */
+static int bad_locate_handle_eq(int is_self, uint32_t stored, uint32_t query)
+{
+    if (is_self != 0) return 0;
+    return (stored == query) ? 1 : 0;   /* 缺陷：比句柄，不比结构 */
+}
+
+/* 错误 F：`locate` 把**两个项槽都**当成名字来比对 ⇒ 只存在 EXTENDED 里的值也被判为
+ * 重名冲突。判据 10：EXTENDED 不是名字，不参与仲裁。 */
+static int bad_locate_sees_extended(uint32_t name_slot, uint32_t ext_slot, uint32_t query)
+{
+    return (name_slot == query || ext_slot == query) ? 1 : 0;
 }
 
 int main(void)
@@ -341,6 +405,116 @@ int main(void)
         ck(lz2_obj_locate(&g_a, p, deep, hdeep, &conf) == LZ_OK,
            "R198: **locate completes on a 900-deep name** (iterative, no stack risk)");
         ck(lz2_obj_unref(p, hdeep) == LZ_OK, "R198: cleanup");
+    }
+
+/* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**（于是本判据能被证伪）    */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+
+    /* A 对应判据 1：CREATOR 与 QUOTA 都是标量头。正确实现两个值同时存活；
+     * "共用一个槽"的实现让后写的 QUOTA 覆盖 CREATOR。 */
+    {
+        uint32_t shared_slots[6];
+        uint64_t bad_creator;
+        uint32_t i;
+
+        for (i = 0u; i < 6u; i += 1u) shared_slots[i] = 0u;
+        shared_slots[bad_scalar_pos_shared((uint8_t)LZ2_OBJ_INFO_CREATOR)] = 42u;
+        shared_slots[bad_scalar_pos_shared((uint8_t)LZ2_OBJ_INFO_QUOTA)] = 1048576u;
+        bad_creator =
+            (uint64_t)shared_slots[bad_scalar_pos_shared((uint8_t)LZ2_OBJ_INFO_CREATOR)];
+        ck(bad_creator == 1048576u,
+           "**违规样例 A（共用标量槽）：读 CREATOR 得到 1048576**（写进去的是 42）——"
+           "判据 1 的 \"get CREATOR still 42\" 抓它");
+        v = 0u;
+        ck(bad_creator != 42u &&
+           lz2_obj_get_info_scalar(p, h, (uint8_t)LZ2_OBJ_INFO_CREATOR, &v) == LZ_OK &&
+           v == (uint64_t)0xFFFFFFFFu,
+           "违规样例 A：与实测**不同** —— 实测 CREATOR 仍是 3c 写入的 0xFFFFFFFF"
+           "（QUOTA 没有覆盖它）⇒ 判据 1 会红");
+        printf("  违规样例 A：CREATOR 读到 %llu（42 被 QUOTA 覆盖）\n",
+               (unsigned long long)bad_creator);
+    }
+
+    /* B 对应判据 2：NAME 与 EXTENDED 都是项头。 */
+    {
+        uint32_t tv[2];
+        uint32_t bad_name;
+        uint32_t bi;
+
+        for (bi = 0u; bi < 2u; bi += 1u) tv[bi] = 0u;
+        tv[bad_term_pos_shared((uint8_t)LZ2_OBJ_INFO_NAME)] = (uint32_t)nm1;
+        tv[bad_term_pos_shared((uint8_t)LZ2_OBJ_INFO_EXTENDED)] = (uint32_t)nm3;
+        bad_name = tv[bad_term_pos_shared((uint8_t)LZ2_OBJ_INFO_NAME)];
+        ck(bad_name == (uint32_t)nm3,
+           "**违规样例 B（共用项槽）：读 NAME 得到 nm3 的句柄**（写进去的是 nm1）——"
+           "判据 2 的 \"get NAME still nm1\" 抓它");
+        got = 0;
+        ck(bad_name != (uint32_t)nm1 &&
+           lz2_obj_get_info_term(&g_a, p, h, (uint8_t)LZ2_OBJ_INFO_NAME, &got) == LZ_OK &&
+           got == nm1,
+           "违规样例 B：与实测**不同** —— 实测 NAME 仍是 nm1（EXTENDED 没有覆盖它）"
+           "⇒ 判据 2 会红");
+        printf("  违规样例 B：NAME 读到 %u（nm1 被 EXTENDED 覆盖）\n", (unsigned)bad_name);
+    }
+
+    /* C 对应判据 3：这个对象的 mask 是 C|N|Q|E，没有 HANDLE 位。 */
+    {
+        uint64_t bad_default = 12345u;
+        lz2_err e_bad = bad_get_scalar_absent_default(0, 0u, &bad_default);
+
+        ck(e_bad == LZ_OK && bad_default == 0u,
+           "**违规样例 C（缺头当 0）：没有 HANDLE 头的对象被答成 OK 且值 0**——"
+           "判据 3 要求 OBJ_NOT_FOUND（读到 0 会让调用者以为头存在）");
+        v = 12345u;
+        ck(e_bad != LZ_E_OBJ_NOT_FOUND &&
+           lz2_obj_get_info_scalar(p, h, (uint8_t)LZ2_OBJ_INFO_HANDLE, &v) ==
+           LZ_E_OBJ_NOT_FOUND && v == 12345u,
+           "违规样例 C：与实测**不同** —— 实测返回 OBJ_NOT_FOUND 且不改写 *out"
+           "（12345 原样保留）⇒ 判据 3 会红");
+    }
+
+    /* D 对应判据 4：复合掩码不是"多选"，它是用法错误。 */
+    {
+        uint8_t comp = (uint8_t)(LZ2_OBJ_INFO_CREATOR | LZ2_OBJ_INFO_QUOTA);
+
+        ck(bad_is_single_bit(comp) == 1,
+           "**违规样例 D（只查非 0）：复合掩码 CREATOR|QUOTA 被放行**——"
+           "判据 4 要求 BAD_REF（位的位置不是位图容器）");
+        ck(bad_is_single_bit(comp) == 1 &&
+           lz2_obj_get_info_scalar(p, h, comp, &v) == LZ_E_BAD_REF &&
+           bad_is_single_bit(0u) == 0,
+           "违规样例 D：与实测**不同** —— 实测复合掩码是 BAD_REF；"
+           "非恒真的是 bit == 0 两边都拒 ⇒ 判据 4 会红");
+    }
+
+    /* E 对应判据 9：nm1 与 nm2 结构相同、句柄不同。 */
+    {
+        conf = 0;
+        ck(bad_locate_handle_eq(0, (uint32_t)nm1, (uint32_t)nm2) == 0,
+           "**违规样例 E（句柄相等）：nm1/nm2 结构相同、句柄不同 ⇒ 答\"无冲突\"**——"
+           "判据 9（R178 的教训）抓它");
+        ck(lz2_obj_locate(&g_a, p, nm2, LZ2_HANDLE_NONE, &conf) == LZ_OK &&
+           conf != LZ2_HANDLE_NONE && bad_locate_handle_eq(0, (uint32_t)nm1,
+                                                           (uint32_t)nm1) == 1,
+           "违规样例 E：与实测**不同** —— 实测 locate(nm2) 与 h 的 nm1 结构相等，"
+           "报冲突；非恒真的是同句柄仍判冲突 ⇒ 判据 9 会红");
+    }
+
+    /* F 对应判据 10：h.EXTENDED == nm3，但 EXTENDED 不是名字。 */
+    {
+        conf = 0;
+        got = 0;
+        ck(lz2_obj_get_info_term(&g_a, p, h, (uint8_t)LZ2_OBJ_INFO_EXTENDED, &got) ==
+           LZ_OK && got == nm3 &&
+           bad_locate_sees_extended((uint32_t)nm1, (uint32_t)nm3, (uint32_t)nm3) == 1,
+           "**违规样例 F（两个项槽都当名字）：把 h 报成 nm3 的重名冲突**——"
+           "前提是 h.EXTENDED == nm3；判据 10（EXTENDED 不参与仲裁）抓它");
+        ck(lz2_obj_locate(&g_a, p, nm3, LZ2_HANDLE_NONE, &conf) == LZ_OK &&
+           conf == LZ2_HANDLE_NONE,
+           "违规样例 F：与实测**不同** —— 实测 locate(nm3) 无冲突"
+           "（没有任何活对象的 NAME 是 Sort 1）⇒ 判据 10 会红");
     }
 
 printf("\n===========================================================\n");

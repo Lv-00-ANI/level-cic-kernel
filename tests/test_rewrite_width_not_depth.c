@@ -20,6 +20,17 @@
  *   4  \u5bf9\u7167\uff1a**129 \u5206\u652f** `Case`\uff1a`lift` \u21d2 `LZ_OK`\uff08\u5b83\u672c\u6765\u5c31\u6ca1\u95f8 \u2014\u2014 \u73b0\u5728\u4e09\u8005**\u4e00\u81f4**\uff09
  *   5  \u8fb9\u754c\u4ecd\u5728\uff1a\u5bbd\u8868\u4e0d\u80fd\u7ed5\u8fc7**\u771f\u6b63\u7684**\u6df1\u5ea6\u95f8 \u2014\u2014 \u4e00\u4e2a\u8d85\u6df1\uff08\u8d85 `LZ2_MAX_STRUCT_DEPTH`\uff09
  *      \u7684 `Pi` \u94fe\u4ecd\u5fc5\u987b\u5177\u540d\u62d2\u7edd\uff08\u5426\u5219"\u53bb\u6389\u5bbd\u5ea6\u95f8"\u53d8\u6210\u4e86"\u53bb\u6389\u4e00\u5207\u95f8"\uff09
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *  四个错误实现：前三个是同一类"**看错了量**"（宽度被当成深度），第四个是它的逆错误
+ *  （修宽度时把真正的深度闸也一起删了）：
+ *    · `bad_ind_width_gated`     `Ind` 三张表各一道宽度闸（R705 之前的样子）⇒ 判据 1/2 抓它；
+ *    · `bad_ctor_args_gated`     同一道闸套到 `Construct` 的实参个数上 ⇒ 判据 3 抓它；
+ *    · `bad_case_branches_gated` 把闸"统一"到 `Case` 的分支表（这道闸从来不存在）⇒ 判据 4 抓它；
+ *    · `bad_depth_gate_refuses`  任何深度都放行（真深度闸被删）⇒ 判据 5 抓它。
+ *
+ *  ↯ 反向变异实测：`build/mutB-b11.json` 记了 `src/rewrite.c` 上加回两道宽度闸的变异。
  */
 #include "rewrite.h"
 #include "subst.h"
@@ -89,6 +100,45 @@ static lz2_term wide_ind(uint32_t n)
         return 0;
     }
     return h;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：表宽被当成结构深度 —— `Ind` 的三张表各一道 `> LZ2_MAX_STRUCT_DEPTH` 闸
+ * （R705 之前的样子）。
+ *   · 说得通的理由："这么大的表，遍历会太深/太慢"；
+ *   · 答什么：129 元 `Ind`（结构深度才 2）被答成 `LZ_E_DEPTH_EXCEEDED`；
+ *     2000 元那个更糟 —— 连"2 就够"的形状都被拒。 */
+static int bad_ind_width_gated(uint32_t params_len, uint32_t ctors_len)
+{
+    return (params_len > (uint32_t)LZ2_MAX_STRUCT_DEPTH ||
+            ctors_len > (uint32_t)LZ2_MAX_STRUCT_DEPTH) ? 1 : 0;
+}
+
+/* 错误 B：同一道闸套到 `Construct` 的实参个数上（"实参多 = 深"）。
+ *   · 答什么：129 个实参的构造子被拒；判据 3 要 `LZ_OK` ⇒ 抓它。 */
+static int bad_ctor_args_gated(uint32_t nargs)
+{
+    return (nargs > (uint32_t)LZ2_MAX_STRUCT_DEPTH) ? 1 : 0;
+}
+
+/* 错误 C：把宽度闸"统一"到 `Case` 的分支表上 —— 而这道闸从来不存在。
+ *   · 说得通的理由："三处应该一致"（对，但一致的方向是**去掉闸**，不是加给 Case）；
+ *   · 答什么：129 分支 `Case` 被拒；判据 4（对照组）要 `LZ_OK` ⇒ 抓它。 */
+static int bad_case_branches_gated(uint32_t nbranches)
+{
+    return (nbranches > (uint32_t)LZ2_MAX_STRUCT_DEPTH) ? 1 : 0;
+}
+
+/* 错误 D：修 R705 时把**真正的**深度闸也一起删掉（"宽度都不是深度，深度就更不是"）。
+ *   · 答什么：超深 `Pi` 链（比 `LZ2_MAX_STRUCT_DEPTH` 还深）被答成 OK ——
+ *     "去掉宽度闸"于是变成了"去掉一切闸"。判据 5 要 `DEPTH_EXCEEDED` ⇒ 抓它。 */
+static int bad_depth_gate_refuses(uint32_t depth)
+{
+    (void)depth;
+    return 0;                                /* 缺陷：任何深度都放行 */
 }
 
 int main(void)
@@ -187,6 +237,97 @@ int main(void)
                lz2_err_name(e));
         ck(e == LZ_E_DEPTH_EXCEEDED,
            "**5: the REAL depth gate still refuses an over-deep term** (width gates gone, depth gate intact)");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+
+    /* A 对应判据 1/2：表宽被当成结构深度。 */
+    {
+        lz2_term h1 = wide_ind(129u);
+        lz2_term h2 = wide_ind(2000u);
+        lz2_term o1 = 0, o2 = 0;
+        lz2_err e1 = LZ_E_INTERNAL, e2 = LZ_E_INTERNAL;
+
+        if (h1 != 0) e1 = lz2_lift(g_a, h1, 1u, &o1);
+        if (h2 != 0) e2 = lz2_lift(g_a, h2, 1u, &o2);
+        ck(h1 != 0 && h2 != 0, "违规样例 A 的 setup：129 元与 2000 元的 Ind 都建出来了");
+        ck(bad_ind_width_gated(129u, 1u) == 1,
+           "**违规样例 A：把表宽当结构深度的 Ind 闸** ⇒ 129 元 Ind（真实深度 2）被答成 "
+           "DEPTH_EXCEEDED；而判据 1 实测是 LZ_OK ⇒ 抓它");
+        ck(e1 == LZ_OK && bad_ind_width_gated(129u, 1u) == 1,
+           "违规样例 A：129 元 Ind 的 lift 实测确实是 LZ_OK");
+        ck(e2 == LZ_OK && bad_ind_width_gated(2000u, 1u) == 1,
+           "违规样例 A：2000 元 Ind 也实测 LZ_OK，而宽度闸仍然答拒绝 ⇒ 判据 2 抓它");
+        ck(bad_ind_width_gated(128u, 1u) == 0 && bad_ind_width_gated(129u, 1u) == 1,
+           "违规样例 A 非恒真：分界恰在 128/129（在 128 那一侧两条实现一致）");
+        printf("  违规样例 A：129 元 lift err=%d，2000 元 lift err=%d；宽度闸答 1 / 1\n",
+               (int)e1, (int)e2);
+    }
+
+    /* B 对应判据 3：同一道闸套到 `Construct` 的实参个数上。 */
+    {
+        lz2_term hi = wide_ind(1u);
+        lz2_term c = 0, o3 = 0;
+        lz2_err e3 = LZ_E_INTERNAL;
+
+        if (hi != 0) {
+            e3 = lz2_construct(g_a, hi, 0u, wide_table(129u, s0), &c);
+            if (e3 == LZ_OK) e3 = lz2_lift(g_a, c, 1u, &o3);
+        }
+        ck(bad_ctor_args_gated(129u) == 1,
+           "**违规样例 B：同一道宽度闸套到 Construct 的实参个数上** ⇒ 129 个实参被拒；"
+           "判据 3 要 LZ_OK ⇒ 抓它");
+        ck(e3 == LZ_OK && bad_ctor_args_gated(129u) == 1,
+           "违规样例 B：实测 129 实参 Construct 的 lift 是 LZ_OK");
+        ck(bad_ctor_args_gated(128u) == 0,
+           "违规样例 B 非恒真：128 个实参上旧闸门也放行（差一在 128/129 之间）");
+        printf("  违规样例 B：129 实参 Construct 的 lift err=%d；宽度闸答 1\n", (int)e3);
+    }
+
+    /* C 对应判据 4：把闸"统一"到 `Case` 的分支表（这道闸从来不存在）。 */
+    {
+        lz2_table br = wide_table(129u, s0);
+        lz2_term motive = 0, cse = 0, o4 = 0;
+        lz2_err e4;
+
+        (void)lz2_lam(g_a, s0, s0, 0u, &motive);
+        e4 = lz2_case(g_a, s0, motive, br, &cse);
+        if (e4 == LZ_OK) e4 = lz2_lift(g_a, cse, 1u, &o4);
+        ck(bad_case_branches_gated(129u) == 1,
+           "**违规样例 C：把宽度闸\"统一\"到 Case 的分支表** ⇒ 129 分支被拒；"
+           "判据 4（对照组）要 LZ_OK ⇒ 抓它");
+        ck(e4 == LZ_OK && bad_case_branches_gated(129u) == 1,
+           "违规样例 C：实测 129 分支 Case 的 lift 是 LZ_OK（它本来就没闸）");
+        printf("  违规样例 C：129 分支 Case 的 lift err=%d；宽度闸答 1\n", (int)e4);
+    }
+
+    /* D 对应判据 5：真正的深度闸被一起删掉。 */
+    {
+        lz2_term t = s0, o5 = 0;
+        uint32_t i;
+        uint32_t levels = 0u;
+        lz2_err e5;
+
+        for (i = 0u; i < (uint32_t)LZ2_MAX_STRUCT_DEPTH * 3u; i += 1u) {
+            lz2_term nx = 0;
+
+            if (lz2_pi(g_a, s0, t, 0u, &nx) != LZ_OK) break;
+            t = nx;
+            levels += 1u;
+        }
+        e5 = lz2_lift(g_a, t, 1u, &o5);
+        printf("  违规样例 D：%u 层 Pi 链 lift err=%d；\"任何深度都放行\"的实现答 0\n",
+               (unsigned)levels, (int)e5);
+        ck(bad_depth_gate_refuses(levels) == 0,
+           "**违规样例 D：连真正的深度闸一起删掉** ⇒ 超深 Pi 链被答成 OK，"
+           "而不是 DEPTH_EXCEEDED");
+        ck(e5 == LZ_E_DEPTH_EXCEEDED && bad_depth_gate_refuses(levels) == 0,
+           "违规样例 D：实测超深 Pi 链是 E-DEPTH_EXCEEDED ⇒ 判据 5 抓它");
+        ck(levels >= (uint32_t)LZ2_MAX_STRUCT_DEPTH && levels > 0u,
+           "违规样例 D 非恒真：链确实建到超过文档上限（否则\"放行\"与实测会重合）");
     }
 
     printf("\n======================================================================\n");

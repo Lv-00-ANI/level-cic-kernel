@@ -33,6 +33,18 @@
  *     header: magic(0) version(4) cap(8) used(12) live(16) n_entries(20) retired(24)
  *     entry : cid(0) type_id(4) ty(8) payload(12) height(16) flags|mask(20) epoch(24) meta(28)
  *             info_scalar[6](32..55) info_termv[2](56..63)
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   ↯ `bad_header_used`   `load` 不把 `header.used` 归为载入条目数、把源的 used 原样带回
+ *                         ⇒ 有回收槽的源上 S0 与 S1 逐字节相同，判据 2 的 "S0 与 S1 必然不同" 红。
+ *   ↯ `bad_loaded_live`   `load` 把 `live` 读成源的 `used`（读错字段）
+ *                         ⇒ S1 的偏移 16 落在 "不许变" 的字节上，判据 2 的 unexpected==0 红。
+ *   ↯ `bad_fixpoint_single_trip` 固定点只看一遍往返（把 S0/S1 相同当成固定点）
+ *                         ⇒ 把本题必然不同的 S0/S1 判成 "没有固定点"，判据 3 的 S1==S2 抓它。
+ *
+ *   ↯ 反向变异实测：`src/obj.c:save` 把 `io_put(io, p->used)` 改成 `io_put(io, p->live)`
+ *     （save 侧也做归一化）⇒ S0 与 S1 相同 ⇒ 判据 2 的 differs==1 变红，退出码 1。
  */
 #include "obj.h"
 #include "term.h"
@@ -137,6 +149,43 @@ static int known_first_trip_field(size_t off, size_t len)
     e = off - HDR;
     if ((e % NENT) == OFF_EPOCH) return 1;          /* per-entry epoch */
     return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+static uint32_t rd32(const unsigned char *b)
+{
+    return (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) |
+           ((uint32_t)b[3] << 24);
+}
+
+/*  错误 A：`load` 没有把 `header.used` 归为**载入条目数**，而是把流里的 used
+ *  原样带回。紧凑源上 used == live，看不出差别；本题的源有回收槽（used > live）
+ *  ⇒ S1 的 used 会仍是源的值，S0 与 S1 于是逐字节相同 —— 判据 2 的
+ *  "S0 与 S1 必然不同" 正是用来抓它的。 */
+static uint32_t bad_header_used(uint32_t stream_used, uint32_t n_entries)
+{
+    (void)n_entries;
+    return stream_used;
+}
+
+/*  错误 B：`load` 把 `live` 读成源的 `used`（读错字段）。载入后的表会声称
+ *  比实际条目多出回收槽数；`header.live` 不在一张"首次往返允许变化"的名单里
+ *  ⇒ 它会落在判据 2 的 unexpected 计数里。 */
+static uint32_t bad_loaded_live(uint32_t stream_used, uint32_t n_entries)
+{
+    (void)n_entries;
+    return stream_used;
+}
+
+/*  错误 C：固定点判定只看**一遍**往返（把 "S0 与 S1 逐字节相同" 当成固定点）。
+ *  本题的首次往返必然不同（源 used 被归一化）⇒ 它会把一个正确的流格式
+ *  判成 "没有固定点"，而判据 3 比的是 S1 与 S2。 */
+static int bad_fixpoint_single_trip(int first_trip_differs)
+{
+    return (first_trip_differs != 0) ? 0 : 1;
 }
 
 int main(void)
@@ -287,6 +336,51 @@ int main(void)
             }
         }
         ck(same, "4: **P1 and P2 expose the same table** (cid / type / body / height / name)");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        uint32_t u0 = lz2_obj_used(p0);
+        uint32_t c1 = lz2_obj_count(p1);
+        uint32_t s0_used = rd32(g_s0 + OFF_USED);
+        uint32_t s1_used = rd32(g_s1 + OFF_USED);
+
+        printf("  违规样例 A：S0.used=%u（源的 used=%u），载入条目数=%u；不归一化的实现会答 %u\n",
+               (unsigned)s0_used, (unsigned)u0, (unsigned)s1_used,
+               (unsigned)bad_header_used(s0_used, c1));
+
+        /* A 对应判据 2：源有回收槽时，load 必须把 used 归为条目数。 */
+        ck(bad_header_used(s0_used, c1) == u0 && s0_used == u0,
+           "**违规样例 A：不把 used 归为条目数的 load 把源 used 原样带回**"
+           "（正确实现应写载入条目数）");
+        ck(bad_header_used(s0_used, c1) != s1_used,
+           "违规样例 A：即与实测的 S1.used（已归为条目数）不同 ⇒ 判据 2 的 differs==1 会红");
+        ck(bad_header_used(s1_used, s1_used) == s1_used,
+           "违规样例 A 非恒真：紧凑源（used == 条目数）上它恰好正确 —— 判据 1 的 used>live 前提才有区分力");
+
+        /* B 对应判据 2 的第二半：不许变的字节上出现了差异。 */
+        ck(bad_loaded_live(s0_used, c1) == u0,
+           "**违规样例 B：把 live 读成源 used 的 load 声称的活条目数比实际多**");
+        ck(bad_loaded_live(s0_used, c1) != rd32(g_s1 + 16u) &&
+           known_first_trip_field(16u, len0) == 0,
+           "违规样例 B：与实测 S1.live 不同，且偏移 16 不在一张可解释差异的名单里"
+           " ⇒ 判据 2 的 unexpected==0 会红");
+
+        /* C 对应判据 3：固定点是 S1/S2 而不是 S0/S1。 */
+        {
+            int first_trip_differs = (len0 == len1 && memcmp(g_s0, g_s1, len0) == 0) ? 0 : 1;
+            int fixed_point = (len1 == len2 && memcmp(g_s1, g_s2, len1) == 0) ? 1 : 0;
+
+            ck(first_trip_differs == 1 && fixed_point == 1,
+               "实测锚点：首次往返必然不同、S1==S2 才是固定点（判据 2 与判据 3 各钉一半）");
+            ck(bad_fixpoint_single_trip(first_trip_differs) == 0,
+               "**违规样例 C：固定点只看一遍往返的实现把本题的流判成 \"没有固定点\"（答 0）**");
+            ck(bad_fixpoint_single_trip(first_trip_differs) != fixed_point,
+               "违规样例 C：它与实测 S1==S2（答 1）相反 ⇒ 判据 3 用第二遍往返比较才抓得出它");
+        }
     }
 
     printf("\n======================================================================\n");

@@ -614,14 +614,42 @@ static int obj_name_hash(const lz2_arena *a, lz2_term root, uint32_t *out)
             }
             break;
         }
-        case LZ2_T_FIX:
-        case LZ2_T_CONSTRUCT: {
-            /* Construct 的 c = ctor index、b = type、a = args table；Fix 的 a = 5 元表 */
+        case LZ2_T_FIX: {
+            /* `Fix` 的 `a` 是那个 5 元引用表（`lz2_fix(a, refs, out)`）⇒ 与 Construct 不同形。
+             * 两者曾经共用一个分支，而那一共用正是 Construct 字段读错的来源。 */
             lz2_table tb;
             uint32_t tl = 0u, ti;
 
-            h += (uint32_t)n->c * 0x27D4EB2Fu;
             tb.mark = 0u; tb.head = (uint32_t)n->a; tb.owner = a;
+            if (tb.head != 0u) {
+                if (lz2_table_len_ex(a, tb, &tl) != LZ_OK) return 0;
+                h ^= tl * 0x9E3779B1u;
+                if (sp + tl > LZ2_OBJ_NAME_HASH_NODES) return 0;
+                for (ti = 0u; ti < tl; ti += 1u) {
+                    uint32_t v = 0u;
+                    if (lz2_table_get(a, tb, ti, &v) != LZ_OK) return 0;
+                    stack[sp] = (lz2_term)v;
+                    sp += 1u;
+                }
+            }
+            goto two_children;
+        }
+        case LZ2_T_CONSTRUCT: {
+            /* ⚠ 字段顺序由 `term.c` 的 `lz2_construct` 决定，不是这里能选的：
+             *   `mk_hdr(a, LZ2_T_CONSTRUCT, ind, idx, args.head, out)`
+             *   ⇒ `a = ind`（属于哪个归纳类型）、`b = idx`（构造子下标）、
+             *     `c = args`（实参表头）。
+             *
+             * 此段曾经按 `a = args 表、b = type、c = ctor index` 读，与实际写入**正好相反**。
+             * 后果不是崩溃，而是取不到名字键：`tb.head` 被赋成一个项句柄（`ind`），
+             * `lz2_table_len_ex` 对它失败 ⇒ 本函数返回 0 ⇒
+             * `locate` 对 Construct 假否定、`set_name` 静默接受重名。 */
+            lz2_table tb;
+            uint32_t tl = 0u, ti;
+
+            h += (uint32_t)n->b * 0x27D4EB2Fu;          /* 构造子下标 */
+            tb.mark = 0u; tb.head = (uint32_t)n->c;     /* 实参表头 */
+            tb.owner = a;
             if (tb.head != 0u) {
                 if (lz2_table_len_ex(a, tb, &tl) != LZ_OK) return 0;
                 h ^= tl * 0x9E3779B1u;

@@ -40,6 +40,26 @@
  *       terms with no unfoldable constant and differs otherwise.
  *   (X) Static properties of the entry points themselves: the header declares exactly
  *       three named entries, and none of them takes a bit-set argument.
+ *
+ * ## 违规样例（末尾 `[违规样例：错误实现给出的答案]` 一节）
+ *
+ *   五个"说得通的错误实现"，每个只在本文件内部模拟一处写错的**决策**，然后
+ *   并排断言「它答什么」与「实测答什么」—— 于是每条相关判据都被证明能判红，
+ *   而不是恒真式：
+ *
+ *     · `bad_delta_gate_entry_blind`  δ 闸门忘掉入口的 allow_delta
+ *                                    ⇒ (E2)/(D3)/(B4)/(P2) 的 reduct 侧变红；
+ *     · `bad_ref_inside_delta_gate`   引用完整性被关进 δ 闸门
+ *                                    ⇒ (D5d) 变红（(D5c) 抓不出它）；
+ *     · `bad_whnf_fastpath`           快路径「非 App 就停住」
+ *                                    ⇒ (B1)/(B2)/(X1) 变红；
+ *     · `bad_typing_gate`             typing 关 δ 而 conv 开 δ ⇒ (E1) 变红；
+ *     · `bad_lookup_is_error`         NO_BODY 当成 MISSING ⇒ (D5a)/(D5f) 变红。
+ *
+ *   没有违规样例的性质与理由见报告：Δ 记账（(D2')/(D3')）的错误实现只在
+ *   「Δ 长度」这一侧可观测，其可观测面已由 A 的「Δ 未增长」断言覆盖；
+ *   而「is_transparent 闸门」在本夹具里与 get_body 的 NO_BODY 双重保护
+ *   （t_get_body 对 opaque 就答 NO_BODY）⇒ 单独删闸门观测不到，不硬凑。
  */
 
 #include "conv.h"
@@ -176,6 +196,54 @@ static lz2_verdict run_entry(lz2_arena *a, const lz2_env *env, entry_kind e,
     }
     /* 不可达：三个 case 覆盖了枚举（-Wswitch 要求穷尽） */
     return lz2_v_err(LZ_E_INTERNAL, t);
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾 `[违规样例]` 一节里实例化）          */
+/* ------------------------------------------------------------------ */
+/*  每个函数只模拟**一处**写错的决策，而且都是这个内核里说得通的写错法
+ *  （漏掉一个因子、把检查放进闸门里、快路径少一个例外、把入口写保守、
+ *  把三态当两态）。它们不替代实现，只用来回答一个问题：
+ *     "如果实现这样写错，本文件会红吗？"
+ *  ⇒ 末尾把「它答什么」与「实测答什么」并排断言。 */
+
+/* 错误 A：δ 闸门只看对象层，忘掉入口的 `allow_delta`。
+ *  真实闸门（whnf.c 的 ②）是 `allow_delta ∧ is_transparent(env, c) ∧ ¬在Δ`。
+ *  漏掉第一个因子 ⇒ `nodelta` 成了 `conv` 的副本；漏掉第三个 ⇒ δ 能重复展开。 */
+static int bad_delta_gate_entry_blind(int allow_delta, int obj_transparent) {
+    (void)allow_delta;                       /* 缺陷：入口那一因子没被看 */
+    return (obj_transparent != 0) ? 1 : 0;
+}
+
+/* 错误 B：引用完整性被写在「开 δ」闸门**里面** —— 关 δ 时不再问常量存不存在。
+ *  这正是 (D5d) 修前的那一版：同一棵项在 conv 下报 E-BAD_REF，在 nodelta 下答 YES，
+ *  因为 `get_body` 一次都没被调用。 */
+static int bad_ref_inside_delta_gate(int allow_delta, int lookup_missing) {
+    if (!allow_delta) return 0;              /* 缺陷：关 δ ⇒ 连引用完整性一起关 */
+    return (lookup_missing != 0) ? 1 : 0;
+}
+
+/* 错误 C：快路径写成 `if (tag != APP) break;`，δ 闸门于是只在 App 形态下可达。
+ *  ⇒ 裸 Const 的 whnf 永远是它自己（body 一次都没被读）。这是 XA2-01 的原始缺陷：
+ *  `ap` 形态能展开、`c1` 裸形态不能，而"展开真的发生了"只有 (B1) 单独用裸常量钉。 */
+static lz2_term bad_whnf_fastpath(lz2_term input, int tag_is_app, int allow_delta,
+                                  lz2_term body_if_unfolded) {
+    if (!tag_is_app) return input;           /* 缺陷：裸 Const 也在这里被 break 掉 */
+    return (allow_delta != 0) ? body_if_unfolded : input;
+}
+
+/* 错误 D：typing 关 δ、conv 开 δ —— "检查类型时保守一点，不展开定义"。
+ *  听起来像一条安全策略，实际让 (E1) 失效：同一个项在 typing 下停在常量上，
+ *  在 conv 下展开到它的体 ⇒ 两个"开 δ 入口"给出不同的 reduct 与不同的 Δ。 */
+static int bad_typing_gate(int is_typing_entry) {
+    return (is_typing_entry != 0) ? 0 : 1;   /* 缺陷：typing 应与 conv 同样开 δ */
+}
+
+/* 错误 E：三态坍缩成两态 —— 除 OK 以外一律当错误，于是 NO_BODY 也被拒绝。
+ *  (D5a)/(D5f) 钉的是"NO_BODY 合法、只是不可展开"；这正是它防的过度修正：
+ *  opaque / assume / 只有签名的常量会被静默判成坏引用。 */
+static int bad_lookup_is_error(int lookup_kind) {
+    return (lookup_kind != LZ2_LOOKUP_OK) ? 1 : 0;   /* 缺陷：NO_BODY 也被当错 */
 }
 
 /* ------------------------------------------------------------------ */
@@ -800,6 +868,130 @@ int main(void) {
             v = fns[1](a, &env, &d, fuel, c1, &out, NULL);
             ck(lz2_v_is_yes(v) && d.n > 0u,
                "(X3) ★ 三个入口签名逐一相同（同一个函数指针类型可容纳三者）");
+        }
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    /*  每条先算出**实测**答案，再并排断言错误实现的答案：
+     *    (a) 错误实现给出什么**错答案**（写死它答的值，只说"它不同"不算数）；
+     *    (b) 它与实测不同 ⇒ 点名的那条判据**能抓出它**；
+     *    (c) 非恒真对照：它在另一格上答对，限制的是具体一处决策。
+     *  为什么需要这一节：上面 35 条断言全是"实现与其自身的一致性"（typing≡conv、
+     *  三个入口的关系、Δ 的长度）。若实现把某条决策写错**且两边一致地错**，
+     *  一致性断言会全部通过。⇒ 必须把"错答案"写出来，判据才是可被证伪的。 */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* ---- 错误 A：(E2)/(D3)/(P2)/(B4) —— 关 δ 时不得展开 --------------- */
+        lz2_term o = LZ2_TERM_NONE;
+        lz2_delta d;
+        uint32_t b[DBUF];
+        lz2_verdict v;
+
+        lz2_delta_init(&d, b, DBUF);
+        v = lz2_whnf_nodelta(a, &env, &d, fuel, c1, &o, NULL);
+        printf("  实测 nodelta(c1)：YES=%d，Δ 长度 %u，reduct %s c1\n",
+               lz2_v_is_yes(v), d.n, lz2_struct_eq(a, o, c1) ? "==" : "!=");
+        ck(bad_delta_gate_entry_blind(0, 1) == 1,
+           "**违规样例 A：忘掉 allow_delta 的 δ 闸门把「关 δ ∧ 可展开」答成「要展开」**"
+           "（(B4)/(D3)/(P2) 要求停在 c1 上、Δ 不增长）");
+        ck(bad_delta_gate_entry_blind(0, 1) != ((d.n > 0u) ? 1 : 0),
+           "违规样例 A：与实测「nodelta 的 Δ 长度仍是 0 ⇒ 一步都没展开」不同"
+           " ⇒ (D3')/(B4) 抓出它（B4 同时看 reduct 与 Δ 长度）");
+        ck(bad_delta_gate_entry_blind(1, 1) == 1 && bad_delta_gate_entry_blind(0, 0) == 0,
+           "违规样例 A 非恒真：开 δ ∧ 可展开、关 δ ∧ opaque 两格它都答对，"
+           "错只在「关 δ ∧ 可展开」这一格");
+
+        /* ---- 错误 B：(D5c)/(D5d)/(D5e) —— 引用完整性必须与 δ 无关 ---------- */
+        {
+            lz2_term cx = 0;
+            lz2_term ob = LZ2_TERM_NONE;
+            lz2_delta db;
+            uint32_t bb[DBUF];
+            lz2_verdict vb;
+            int measured;
+
+            lz2_const(a, TOBJ_N + 3u, &cx);   /* 对象层对它答 MISSING */
+            lz2_delta_init(&db, bb, DBUF);
+            vb = lz2_whnf_nodelta(a, &env, &db, fuel, cx, &ob, NULL);
+            measured = (lz2_v_has_err(vb) && vb.err == LZ_E_BAD_REF) ? 1 : 0;
+            printf("  实测 nodelta(越界常量)：报 E-BAD_REF=%d\n", measured);
+            ck(bad_ref_inside_delta_gate(0, 1) == 0,
+               "**违规样例 B：把引用完整性关进 δ 闸门的实现，在关 δ 时答「不报错」**"
+               "（(D5d) 要求同一棵项仍然 E-BAD_REF）");
+            ck(bad_ref_inside_delta_gate(0, 1) != measured &&
+               bad_ref_inside_delta_gate(1, 1) == 1,
+               "违规样例 B：与实测「nodelta 下也报 BAD_REF」不同 ⇒ (D5d) 抓出它；"
+               "且开 δ 那一侧它答对（1）⇒ (D5c) 抓不出它，只有 (D5d) 能");
+        }
+
+        /* ---- 错误 C：(B1)/(B2)/(X1) —— 裸 Const 在开 δ 时必须展开 ---------- */
+        {
+            lz2_term oc = LZ2_TERM_NONE;
+            lz2_term bad_r;
+            lz2_delta dc;
+            uint32_t bc[DBUF];
+            lz2_verdict vc;
+
+            lz2_delta_init(&dc, bc, DBUF);
+            vc = lz2_whnf_conv(a, &env, &dc, fuel, c1, &oc, NULL);
+            /* 裸 Const 形态：tag_is_app = 0，入口允许 δ */
+            bad_r = bad_whnf_fastpath(c1, 0, 1, lam);
+            printf("  实测 conv(c1)：reduct 是 lam=%d，Δ 长度 %u\n",
+                   lz2_struct_eq(a, oc, lam), dc.n);
+            ck(lz2_struct_eq(a, bad_r, c1),
+               "**违规样例 C：「非 App 就 break」的快路径把裸 Const 的 whnf 答成 c1 本身**"
+               "（(B1) 要求在开 δ 时展开成它的体 lam）");
+            ck(!lz2_struct_eq(a, bad_r, oc) && lz2_v_is_yes(vc) &&
+               lz2_struct_eq(a, oc, lam) && dc.n == 1u &&
+               lz2_struct_eq(a, bad_whnf_fastpath(c1, 0, 0, lam), c1),
+               "违规样例 C：与实测 reduct（lam，Δ 恰进 1 条）不同 ⇒ (B1)/(B2)/(X1) 抓出它；"
+               "而它在关 δ 那一格答对（停在 c1）⇒ 这是一条说得通的缺陷，不是永远答错");
+        }
+
+        /* ---- 错误 D：(E1) —— typing 与 conv 逐位相同 ------------------------ */
+        {
+            lz2_term ot = LZ2_TERM_NONE;
+            lz2_term ocn = LZ2_TERM_NONE;
+            lz2_delta dt, dcn;
+            uint32_t bt[DBUF], bcn[DBUF];
+            lz2_verdict vt, vcn;
+
+            lz2_delta_init(&dt, bt, DBUF);
+            vt = lz2_whnf_typing(a, &env, &dt, fuel, c1, &ot, NULL);
+            lz2_delta_init(&dcn, bcn, DBUF);
+            vcn = lz2_whnf_conv(a, &env, &dcn, fuel, c1, &ocn, NULL);
+            ck(bad_typing_gate(1) == 0,
+               "**违规样例 D：「typing 保守地关 δ」把 typing 的答案写成「不展开」**"
+               "（(E1) 要求 typing ≡ conv，两者都展开）");
+            ck(bad_typing_gate(1) != ((dt.n > 0u) ? 1 : 0) && bad_typing_gate(0) == 1 &&
+               lz2_v_is_yes(vt) && lz2_v_is_yes(vcn) &&
+               dt.n == dcn.n && lz2_struct_eq(a, ot, ocn),
+               "违规样例 D：与实测「typing 的 Δ 也进 1 条、reduct 与 conv 逐位相同」不同"
+               " ⇒ (E1) 抓出它；它只在 typing 一侧写错，conv 一侧答对");
+        }
+
+        /* ---- 错误 E：(D5a)/(D5f) —— NO_BODY 不是 MISSING -------------------- */
+        {
+            lz2_term c5 = 0;
+            lz2_term o5 = LZ2_TERM_NONE;
+            lz2_delta d5;
+            uint32_t b5[DBUF];
+            lz2_verdict v5;
+            int measured;
+
+            lz2_const(a, 5u, &c5);   /* g_tab[5] 无体、不透明 ⇒ 对象层答 NO_BODY */
+            lz2_delta_init(&d5, b5, DBUF);
+            v5 = lz2_whnf_conv(a, &env, &d5, fuel, c5, &o5, NULL);
+            measured = lz2_v_has_err(v5) ? 1 : 0;
+            ck(bad_lookup_is_error(LZ2_LOOKUP_NO_BODY) == 1,
+               "**违规样例 E：三态坍缩成两态的实现把 NO_BODY 也答成「错误」**"
+               "（(D5a)/(D5f) 要求合法项不报错、停在常量上）");
+            ck(bad_lookup_is_error(LZ2_LOOKUP_NO_BODY) != measured &&
+               bad_lookup_is_error(LZ2_LOOKUP_MISSING) == 1,
+               "违规样例 E：与实测「NO_BODY 常量在开 δ 的 conv 下不报错」不同"
+               " ⇒ (D5a)/(D5f) 抓出它；而 MISSING 那一格它答对（1）⇒ 错只在 NO_BODY 这一格");
         }
     }
 

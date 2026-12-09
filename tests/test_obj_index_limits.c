@@ -16,6 +16,12 @@
  * level 0xCCF4AD79 hashes to exactly that, so `locate` treated a LIVE name as a tombstone, skipped
  * it, and reported "free" -- accepting a duplicate. The criterion: that crafted name is still an
  * effective duplicate.
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *   三种索引写坏的样子：cid 键从不摘除（D1）、摘除用了已清零的 cid（D1 的第一现场）、
+ *   把哈希 0xFFFFFFFF 当墓碑（D2）。每条都断言它给出的**错答案**，并点明原判据里的
+ *   哪条断言能抓出它；D1/D2 还各重跑一个小型实测场景作对照。
  */
 #include "obj.h"
 #include "term.h"
@@ -36,6 +42,32 @@ static void ck(int c, const char *w)
         printf("  FAIL  %s\n", w);
         g_fail += 1;
     }
+}
+
+/* ---- 违规样例的错误实现（只在本文件末尾使用） ---- */
+
+/* A：释放时摘除是空操作 ⇒ 每个声明过的 cid 都留下一个键，键数只增不减。
+ *    D1 的表格容量是 2*cap，历史超过它之后新键被静默丢弃。 */
+static uint32_t bad_live_keys_after_churn(uint32_t declared)
+{
+    return declared;
+}
+
+static int bad_index_saturated(uint32_t keys, uint32_t cap)
+{
+    return (keys >= 2u * cap) ? 1 : 0;
+}
+
+/* C：摘除用的是"清零之后的 cid"（audit #24 的第一现场）。 */
+static uint32_t bad_remove_arg(uint32_t cid_after_clear)
+{
+    return cid_after_clear;
+}
+
+/* B：把任意 32 位名字哈希都当键，不把 0xFFFFFFFF（墓碑哨兵）从键空间挪开。 */
+static int bad_sentinel_is_free(uint32_t name_hash)
+{
+    return (name_hash == 0xFFFFFFFFu) ? 1 : 0;
 }
 
 static lz2_term srt(lz2_level l)
@@ -127,6 +159,74 @@ int main(void)
     ck(lz2_arena_init(&g_a, g_abuf, sizeof g_abuf, 40000u) == LZ_OK, "setup: arena");
     churn_limits();
     sentinel_alias();
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        const uint32_t CAP2 = 8u;
+        lz2_obj_pool *pq = lz2_obj_pool_placement_new(g_ctl);
+        lz2_term ty2 = srt(1u);
+        lz2_handle hq = LZ2_HANDLE_NONE;
+        uint32_t i;
+        int fresh_visible;
+
+        /* A 对应 D1：先用一个同形状的小池把实测答案取下来 —— cap=8，32 个不同 cid
+         * 各声明一次并释放，然后一个新的 cid 必须仍然可见。 */
+        ck(pq != NULL && lz2_obj_pool_init(pq, g_slots, sizeof g_slots, CAP2) == LZ_OK,
+           "违规样例 A 的实测前提：另造一个 cap=8 的池");
+        for (i = 0u; i < 4u * CAP2; i += 1u) {
+            (void)lz2_obj_declare(&g_a, pq, 3000u + i, ty2, LZ2_TERM_NONE, 0, 0u, 0u, &hq);
+            (void)lz2_obj_undeclare(pq, 3000u + i);
+        }
+        (void)lz2_obj_declare(&g_a, pq, 7u, ty2, LZ2_TERM_NONE, 0, 0u, 0u, &hq);
+        fresh_visible = (lz2_obj_find(pq, 7u, &hq) == LZ_OK);
+        ck(bad_index_saturated(bad_live_keys_after_churn(4u * CAP2), CAP2) == 1,
+           "**违规样例 A：cid 键从不摘除 ⇒ 32 条历史把 2*cap=16 槽的索引塞满**"
+           "（D1 要求新 cid 仍可见）");
+        ck(fresh_visible == 1 &&
+           bad_index_saturated(bad_live_keys_after_churn(4u * CAP2), CAP2) != 0,
+           "违规样例 A：实测同一个池里新 cid 仍然可见 ⇒ D1 的三条读者断言能抓出它");
+        ck(bad_index_saturated(bad_live_keys_after_churn(0u), CAP2) == 0,
+           "违规样例 A 非恒真：没有历史时它也不报饱和");
+
+        /* C 对应 D1 的第一现场：摘除键必须先取出、再清零。 */
+        ck(bad_remove_arg(0u) == 0u,
+           "**违规样例 C：摘除传的是清零后的 cid ⇒ 键参数为 0**（真实 cid 非 0，永远摘不掉）");
+        ck(bad_remove_arg(0u) != 3007u,
+           "违规样例 C：0 与真实键 3007 不同 ⇒ 摘除是空操作，D1 的历史饱和断言能抓出它");
+        ck(bad_remove_arg(3007u) == 3007u,
+           "违规样例 C 非恒真：先取 cid 再清零（正确顺序）时它拿到真键");
+
+        /* B 对应 D2：另造一个池，把审计 #24 的碰撞名字真写进去。 */
+        {
+            const uint32_t CAP3 = 16u;
+            lz2_obj_pool *pr = lz2_obj_pool_placement_new(g_ctl);
+            lz2_term crafted = srt((lz2_level)0xCCF4AD79u);
+            lz2_handle a1 = LZ2_HANDLE_NONE, a2 = LZ2_HANDLE_NONE;
+            lz2_err e2;
+
+            ck(pr != NULL && lz2_obj_pool_init(pr, g_slots, sizeof g_slots, CAP3) == LZ_OK,
+               "违规样例 B 的实测前提：另造一个 cap=16 的池");
+            (void)lz2_obj_declare(&g_a, pr, 4000u, ty2, LZ2_TERM_NONE, 0, 0u,
+                                  (uint8_t)LZ2_OBJ_INFO_NAME, &a1);
+            (void)lz2_obj_declare(&g_a, pr, 4001u, ty2, LZ2_TERM_NONE, 0, 0u,
+                                  (uint8_t)LZ2_OBJ_INFO_NAME, &a2);
+            ck(lz2_obj_set_name(&g_a, pr, a1, crafted) == LZ_OK,
+               "违规样例 B 的实测前提：这个手工名第一次被接受");
+            e2 = lz2_obj_set_name(&g_a, pr, a2, crafted);
+            ck(bad_sentinel_is_free(0xFFFFFFFFu) == 1,
+               "**违规样例 B：把哈希 0xFFFFFFFF 当墓碑 ⇒ 该名字被判为\"可用\"**"
+               "（D2 要求它是有效重名）");
+            ck(e2 == LZ_E_OBJ_BAD_NAME && bad_sentinel_is_free(0xFFFFFFFFu) != 0,
+               "违规样例 B：实测第二次同名被拒（BAD_NAME）⇒ D2 那条断言能抓出它");
+            ck(bad_sentinel_is_free(0x12345678u) == 0,
+               "违规样例 B 非恒真：普通哈希时它不报\"空闲\"，这一半是对的");
+        }
+        printf("  违规样例 A：33 个键 / 16 槽 ⇒ 饱和=%d，实测新 cid 可见=%d\n",
+               bad_index_saturated(bad_live_keys_after_churn(33u), CAP2), fresh_visible);
+    }
 
     printf("\n=================================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

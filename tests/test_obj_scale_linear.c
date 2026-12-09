@@ -47,6 +47,15 @@
  *
  *     probe_1m.c   报告 100 万规模的**数字**（人看）
  *     本文件       在 20 万规模上**断言**（机器看），因为 100 万逐次跑很贵
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节，属"规模/时间/内存预算"类）
+ *
+ *   四个**越界的错误模型**（不是"答案不同"而是"越过预算"），每个都与**实测值**并排断言：
+ *     · `bad_bytes_per_obj`      条目多一个 64 B 字段 ⇒ 越过总量锚 170 B/对象；
+ *     · `bad_declare_ms`         写入退化成二次 ⇒ 越过 5000 ms 的 declare 预算；
+ *     · `bad_find_hits`          索引几何按 cap 而非 2*cap ⇒ 2000 次查找只命中一半；
+ *     · `bad_marginal_entry`     条目再加 8 B ⇒ 越过只剩 3.67 B 余量的边际锚 150 B。
+ *   每个都断言"错误模型 > 预算"且"实测 <= 预算"，因此判据的预算**有牙**而不是恒真。
  */
 #include "obj.h"
 #include "term.h"
@@ -88,6 +97,41 @@ static void ck(int c, const char *w)
 static double ms_since(clock_t t0)
 {
     return 1000.0 * (double)(clock() - t0) / (double)CLOCKS_PER_SEC;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* 这四个都是"越界的错误模型"：它们不改变某个答案，而是**越过预算**。 */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：条目里多一个 64 字节的字段（比如每槽一张名字清理表）⇒ 200k 池的
+ * **总量锚**（<= 170 B/对象）被越过。判据 1 钉的就是这个锚。 */
+static double bad_bytes_per_obj(double measured_per_obj, double extra_bytes)
+{
+    return measured_per_obj + extra_bytes;   /* 缺陷：每对象多算 extra_bytes */
+}
+
+/* 错误 B：元数据护位小于 `2*cap` ⇒ 负载 0.95 ⇒ declare 退化成**二次**。
+ * 以实测的线性单价乘 n 估出二次代价，判据 2 的预算是 5000 ms。 */
+static double bad_declare_ms(double linear_total_ms, uint32_t n)
+{
+    double per = linear_total_ms / (double)n;
+
+    return per * (double)n * (double)n / 2.0;   /* 缺陷：多了一个因子 n */
+}
+
+/* 错误 C：索引几何按 `cap` 而不是 `2*cap` ⇒ 负载 1.0 ⇒ 探测链被截断，
+ * 于是 2000 次查找只命中约一半。判据 3 要求 2000/2000 全命中。 */
+static uint32_t bad_find_hits(uint32_t lookups)
+{
+    return lookups / 2u;                     /* 缺陷：一半的查找落空 */
+}
+
+/* 错误 D：条目再加 8 字节（链式名字索引之后又多一个指针 + 对齐）⇒ 越过只剩
+ * 3.67 B 余量的**边际锚**（<= 150 B/条目）。这条锚才有牙。 */
+static double bad_marginal_entry(double measured_marg, double extra_bytes)
+{
+    return measured_marg + extra_bytes;      /* 缺陷：条目变胖仍按原预算记账 */
 }
 
 int main(void)
@@ -187,6 +231,55 @@ int main(void)
     ck(inv_ms <= BUDGET_INVARIANT_MS, "invariant over 200k stays bounded");
 
     ck(lz2_obj_room(p) == 0u, "room == 0 when the pool is full (honest exhaustion report)");
+
+    /* ================================================================== */
+    /* 违规样例：越界的错误模型必须**越过预算**                            */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应"悬崖 2"的总量锚：per_obj 是上面实测的每对象字节数。 */
+        ck(bad_bytes_per_obj(per_obj, 64.0) > MAX_BYTES_PER_OBJ_TOTAL,
+           "**违规样例 A：条目多 64 B ⇒ 越过总量锚 170 B/对象**"
+           "（判据 1 要求 per_obj <= 170）");
+        ck(per_obj <= MAX_BYTES_PER_OBJ_TOTAL,
+           "违规样例 A：而实测值没有越过这个锚 ⇒ 判据 1 能抓出该错误模型");
+        printf("  违规样例 A：错误模型 %.2f B/对象，实测 %.2f（上限 %.1f）\n",
+               bad_bytes_per_obj(per_obj, 64.0), per_obj, MAX_BYTES_PER_OBJ_TOTAL);
+
+        /* B 对应"悬崖 1"：二次写入路径以实测的线性单价为基线放大。 */
+        ck(bad_declare_ms(dcl_ms, SCALE_CAP) > BUDGET_DECLARE_MS,
+           "**违规样例 B：写入退化成二次 ⇒ 越过 5000 ms 的 declare 预算**"
+           "（判据 2 用的是实测的线性耗时）");
+        ck(dcl_ms <= BUDGET_DECLARE_MS && dcl_ms < bad_declare_ms(dcl_ms, SCALE_CAP),
+           "违规样例 B：实测是线性且没有越过预算 ⇒ 判据 2 能抓出它");
+        printf("  违规样例 B：二次模型 %.0f ms，实测 %.1f ms（预算 %.0f）\n",
+               bad_declare_ms(dcl_ms, SCALE_CAP), dcl_ms, BUDGET_DECLARE_MS);
+
+        /* C 对应"悬崖 3"的命中率：hits / LOOKUPS 是上面实测的（应全命中）。 */
+        ck(bad_find_hits(LOOKUPS) == LOOKUPS / 2u,
+           "**违规样例 C：索引几何退化 ⇒ 2000 次查找只命中一半（1000 次落空）**"
+           "（判据 3 要求 hits == LOOKUPS）");
+        ck(bad_find_hits(LOOKUPS) != hits,
+           "违规样例 C：而实测全命中 ⇒ 判据 3 能抓出它");
+        printf("  违规样例 C：错误模型命中 %u/%u，实测命中 %u/%u\n",
+               (unsigned)bad_find_hits(LOOKUPS), (unsigned)LOOKUPS,
+               (unsigned)hits, (unsigned)LOOKUPS);
+
+        /* D 对应"悬崖 2"的边际锚：从 pool_bytes 重算（与上面那次是同一个式子）。 */
+        {
+            size_t b1 = lz2_obj_pool_bytes(MID_CAP);
+            size_t b2 = lz2_obj_pool_bytes(BIG_CAP);
+            double marg = (double)(b2 - b1) / (double)(BIG_CAP - MID_CAP);
+
+            ck(bad_marginal_entry(marg, 8.0) > MAX_BYTES_PER_OBJ_MARGINAL,
+               "**违规样例 D：条目再加 8 B ⇒ 越过边际锚 150 B/条目**"
+               "（这条锚只剩约 3.7 B 余量，判据 4 靠它抓条目膨胀）");
+            ck(marg <= MAX_BYTES_PER_OBJ_MARGINAL,
+               "违规样例 D：而实测的边际值没有越过 ⇒ 判据 4 能抓出该错误模型");
+            printf("  违规样例 D：错误模型 %.2f B/条目，实测 %.2f（上限 %.1f）\n",
+                   bad_marginal_entry(marg, 8.0), marg, MAX_BYTES_PER_OBJ_MARGINAL);
+        }
+    }
 
     printf("\n======================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

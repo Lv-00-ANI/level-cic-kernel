@@ -16,6 +16,14 @@
  *   4  投影：`mod` 只削弱**可见性**（delta_vis/conv），不动 conv/prop/trust 的其余部分
  *   5  **加第 13 个 kind 不需要改任何内核代码** —— 注册即可
  *   6  `kind_at` 对非 KIND 对象（声明）⇒ BAD_REF
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节，文件作用域的 `bad_*`）
+ *
+ *   六个"说得通的"错误实现：kind 表只有 12 行（漏掉第 13 类 component）、
+ *   校验漏掉 C-e（elim 只许归纳型）、sig 投影丢掉 mod、把 mod 当成 kind 属性
+ *   （opaque 连 prop 一起削弱）、trust 视图漏掉 down 列、`kind_at` 不查对象类型。
+ *   每条都断言"错误实现答什么、它与实测答案不同、原判据的哪一条能抓出它"，
+ *   并各配一条非恒真对照（错误实现在某一侧仍然答对）。
  */
 #include "obj.h"
 #include "term.h"
@@ -59,6 +67,61 @@ static lz2_kind_type mk(lz2_kind k, int body, int sig, lz2_kind_delta_vis dv,
     kt.trust = tr;
     kt.elim = el;
     return kt;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：kind 表只有 12 行 —— 漏掉第 13 个 kind（component）。
+ * 判据 5 要求"加一个 kind 只需注册、不改内核"；漏一行就等于把它从类型里删掉。 */
+static int bad_kind_table_has(uint32_t k)
+{
+    return (k >= 1u && k <= 12u) ? 1 : 0;
+}
+
+/* 错误 B：校验只抄了 C-a..C-d，漏掉 C-e（elim 只对归纳型有意义）。
+ * 一条"字段各自合法、组合起来没有意义"的记录会被它放行。 */
+static lz2_err bad_kind_validate_no_elim(const lz2_kind_type *kt)
+{
+    if (kt == NULL) return LZ_E_INTERNAL;
+    if (!kt->has_body && !kt->sig_visible) return LZ_E_OM_KIND_CONSTRAINT;      /* C-a */
+    if ((kt->prop == LZ2_PROP_NA) != (kt->has_body == 0)) {
+        return LZ_E_OM_KIND_CONSTRAINT;                                        /* C-b */
+    }
+    if (kt->trust == LZ2_TRUST_EVIDENCE && kt->down != LZ2_DOWN_NO_ALL) {
+        return LZ_E_OM_KIND_CONSTRAINT;                                        /* C-c */
+    }
+    if (kt->delta_vis == LZ2_DVIS_NONE && kt->conv == LZ2_KCONV_YES) {
+        return LZ_E_OM_KIND_CONSTRAINT;                                        /* C-d */
+    }
+    return LZ_OK;                                                              /* 漏 C-e */
+}
+
+/* 错误 C：sig 投影把 mod 丢掉 —— `sig_change` 直接读 `sig_visible`。 */
+static int bad_sig_change_ignores_mod(int sig_visible, lz2_kind_mod mod)
+{
+    (void)mod;                         /* 缺陷：opaque 也必须隐藏签名 */
+    return sig_visible;
+}
+
+/* 错误 D：把 mod 当成 kind 属性 —— opaque 连 `prop` 一起削弱。 */
+static lz2_kind_prop bad_view_341_prop(lz2_kind_prop prop, lz2_kind_mod mod)
+{
+    return (mod == LZ2_MOD_NONE) ? prop : LZ2_PROP_NA;   /* 缺陷：prop 不随 mod 变 */
+}
+
+/* 错误 E：trust 视图把 `opaque_like` 写成常量 0（漏掉 down 字段）。 */
+static int bad_opaque_like_ignores_down(lz2_kind_down down)
+{
+    (void)down;
+    return 0;                          /* 缺陷：应为 (down != LZ2_DOWN_YES) */
+}
+
+/* 错误 F：`kind_at` 不查对象类型 —— 只要条目存在就把它当 KIND。 */
+static lz2_err bad_kind_at_accepts_any(int entry_exists)
+{
+    return (entry_exists != 0) ? LZ_OK : LZ_E_BAD_REF;
 }
 
 int main(void)
@@ -386,6 +449,92 @@ int main(void)
         } else {
             ck(0, "10 setup: a legal (EVIDENCE, NO_ALL) record must register");
         }
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        lz2_kind_type c13, ctor, def, thm;
+        lz2_kind_type elim_def, ca_bad;
+        lz2_kind_row_sig sg_none, sg_opa;
+        lz2_kind_row_341 r_def_opa;
+        lz2_kind_row_trust tq_ev, tq_thm;
+        lz2_handle h = LZ2_HANDLE_NONE;
+        lz2_handle d900 = LZ2_HANDLE_NONE;
+
+        memset(&c13, 0, sizeof c13);
+        memset(&ctor, 0, sizeof ctor);
+        memset(&def, 0, sizeof def);
+        memset(&thm, 0, sizeof thm);
+        {
+            lz2_err g13, gc, gd, gt;
+
+            g13 = lz2_obj_kind_get(p, (lz2_kind)13, &c13);
+            gc = lz2_obj_kind_get(p, LZ2_KIND_CTOR, &ctor);
+            gd = lz2_obj_kind_get(p, LZ2_KIND_DEF, &def);
+            gt = lz2_obj_kind_get(p, LZ2_KIND_THEOREM, &thm);
+            ck(g13 == LZ_OK && gc == LZ_OK && gd == LZ_OK && gt == LZ_OK,
+               "违规样例 setup：component(13)/ctor/def/theorem 四条记录都可读");
+        }
+
+        /* A 对应判据 1/5：第 13 个 kind 是池里的对象，12 行的表却说它不存在。 */
+        ck(bad_kind_table_has(13u) == 0,
+           "**违规样例 A：12 行的 kind 表把第 13 类（component）答成\"不存在\"**"
+           "（判据 5 \"every k in 1..LZ2_KIND_LAST is an object\" 抓它）");
+        ck((uint32_t)c13.k == 13u && bad_kind_table_has(12u) == 1,
+           "违规样例 A：实测池里确有 k=13；而 12 行表仍覆盖前 12 类（非恒真）");
+
+        /* B 对应判据 2 的 C-e。 */
+        elim_def = mk(LZ2_KIND_DEF, 1, 0, LZ2_DVIS_FULL, LZ2_KCONV_NO,
+                      LZ2_PROP_NO, LZ2_DOWN_YES, LZ2_TRUST_NONE, LZ2_ELIM_PRESENT);
+        ca_bad = mk(LZ2_KIND_DEF, 0, 0, LZ2_DVIS_FULL, LZ2_KCONV_NO,
+                    LZ2_PROP_NA, LZ2_DOWN_YES, LZ2_TRUST_NONE, LZ2_ELIM_NA);
+        ck(bad_kind_validate_no_elim(&elim_def) == LZ_OK,
+           "**违规样例 B：漏掉 C-e 的校验把\"elim 出现在非归纳型上\"答成合法**"
+           "（判据 2 的 C-e 断言抓它）");
+        ck(lz2_obj_kind_register(p, &elim_def, &h) == LZ_E_OM_KIND_CONSTRAINT &&
+           bad_kind_validate_no_elim(&ca_bad) == LZ_E_OM_KIND_CONSTRAINT,
+           "违规样例 B：真实校验拒绝它（与\"合法\"不同）；且该漏项实现仍拒绝 C-a（非恒真）");
+
+        /* C 对应判据 4：投影是 (KindType, mod) 的函数。 */
+        lz2_obj_kind_view_sig(&ctor, LZ2_MOD_NONE, &sg_none);
+        lz2_obj_kind_view_sig(&ctor, LZ2_MOD_OPAQUE, &sg_opa);
+        ck(bad_sig_change_ignores_mod(ctor.sig_visible, LZ2_MOD_OPAQUE) == 1 &&
+           sg_opa.sig_change == 0 && sg_none.sig_change == 1,
+           "**违规样例 C：丢掉 mod 的 sig 投影把 opaque 下的 sig_change 答成 1，"
+           "实测是 0**；无 mod 时实测 1（非恒真）⇒ 判据 4 抓它");
+
+        /* D 对应判据 4/7：mod 只削弱可见性，不是 kind 属性。 */
+        lz2_obj_kind_view_341(&def, LZ2_MOD_OPAQUE, &r_def_opa);
+        ck(bad_view_341_prop(LZ2_PROP_YES, LZ2_MOD_OPAQUE) == LZ2_PROP_NA &&
+           r_def_opa.prop == LZ2_PROP_YES &&
+           bad_view_341_prop(LZ2_PROP_YES, LZ2_MOD_NONE) == LZ2_PROP_YES,
+           "**违规样例 D：把 mod 当 kind 属性的实现把 opaque 下的 prop 答成 NA，"
+           "实测仍是 YES**；无 mod 时两者都为 YES（非恒真）⇒ 判据 4/7 抓它");
+
+        /* E 对应判据 9/10：三列是派生量，opaque_like 由 down 派生。 */
+        {
+            lz2_kind_type ev = thm;
+
+            ev.trust = LZ2_TRUST_EVIDENCE;
+            ev.down = LZ2_DOWN_NO_ALL;
+            lz2_obj_kind_view_trust(&ev, LZ2_MOD_NONE, &tq_ev);
+            lz2_obj_kind_view_trust(&thm, LZ2_MOD_NONE, &tq_thm);
+            ck(bad_opaque_like_ignores_down(ev.down) == 0 && tq_ev.opaque_like == 1 &&
+               tq_ev.trusted_base == 1 && bad_opaque_like_ignores_down(thm.down) == 0 &&
+               tq_thm.opaque_like == 0,
+               "**违规样例 E：漏掉 down 的 trust 视图把 EVIDENCE/NO_ALL 的 opaque_like "
+               "答成 0，实测是 1**；DOWN_YES 时两者都为 0（非恒真）⇒ 判据 10 抓它");
+        }
+
+        /* F 对应判据 6：kind_at 必须先看对象是不是 KIND。 */
+        ck(lz2_obj_find(p, 900u, &d900) == LZ_OK &&
+           lz2_obj_kind_at(p, d900, &c13) == LZ_E_BAD_REF &&
+           bad_kind_at_accepts_any(1) == LZ_OK,
+           "**违规样例 F：不查类型的 kind_at 只要条目存在就答 OK，实测对声明答 "
+           "BAD_REF** ⇒ 判据 6 抓它");
     }
 
     printf("\n================================================================\n");

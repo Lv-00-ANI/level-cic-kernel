@@ -33,6 +33,14 @@
  *   10 two types / two instances pair up correctly
  *   11 invalid handles: is_* => 0, instance_type => BAD_REF / NOT_FOUND
  *   12 the pool invariant holds at every step
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   四个错误实现，对应"二分读错了字段 / 漏了一条守卫"这一类缺陷：
+ *     · `bad_is_instance_by_type` 只看 `type_id != META` ⇒ 有 cid 的登记记录也成了实例；
+ *     · `bad_instance_type_verdict` 只查"绑没绑"，不验类型是否还活着（判据 9 红）；
+ *     · `bad_bind_allowed` 只验目标是不是类型 ⇒ 判据 6/7 的两条拒绝都被放行；
+ *     · `bad_type_refcount` 不把实例的引用记到类型上 ⇒ 判据 8/12 的 2 变成 1。
  */
 #include "obj.h"
 #include "term.h"
@@ -52,6 +60,43 @@ static void ck(int cond, const char *what)
         printf("  FAIL  %s\n", what);
         g_fail += 1;
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：二分只看 `type_id != META` ⇒ 有 cid 的登记/声明记录（DECL/BIND）也被当成
+ * "可绑定的实例"。判据 1 的"类型不是实例"它答对，判据 2/10 的二分那一半错。 */
+static int bad_is_instance_by_type(uint32_t type_id, uint32_t cid)
+{
+    (void)cid;                                   /* 缺陷：cid 那条规则丢了 */
+    return (type_id != LZ2_OBJ_TYPE_META) ? 1 : 0;
+}
+
+/* 错误 B：`instance_type` 只查"绑没绑"，不验 `meta` 是否还指向一个活着的类型对象
+ * ⇒ 判据 9 的"已释放实例 ⇒ BAD_REF"与判据 5 的"死类型 ⇒ BAD_REF"都答 OK。 */
+static lz2_err bad_instance_type_verdict(int bound, int type_alive)
+{
+    (void)type_alive;                            /* 缺陷：不做活性检查 */
+    return (bound != 0) ? LZ_OK : LZ_E_OBJ_NOT_FOUND;
+}
+
+/* 错误 C：`bind_instance` 只验"目标是不是类型"，漏掉"实例自己不能是类型"与
+ * "不能重复绑定" ⇒ 判据 6/7 的两条拒绝都被放行。 */
+static int bad_bind_allowed(int target_is_type, int inst_is_type, int already_bound)
+{
+    (void)inst_is_type;                          /* 缺陷：漏了一条守卫 */
+    (void)already_bound;                         /* 缺陷：又漏了一条 */
+    return (target_is_type != 0) ? 1 : 0;
+}
+
+/* 错误 D：每个实例一份的类型引用被记在实例上，没有记到类型对象上 ⇒ 类型的
+ * refcount 永远是 1。判据 8/12 要求 2。 */
+static uint32_t bad_type_refcount(uint32_t creator_refs, uint32_t instances)
+{
+    (void)instances;                             /* 缺陷：实例的引用没记到类型上 */
+    return creator_refs;
 }
 
 int main(void)
@@ -156,6 +201,50 @@ int main(void)
     ck(lz2_obj_unref(p, ty) == LZ_OK, "12: creator releases ty");
     ck(lz2_obj_is_type(p, ty) == 0, "12: **ty is gone once nothing holds it**");
     ck(lz2_obj_invariant(p) == LZ_OK, "12: invariant after type death");
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A：判据 2 —— 有 cid 的记录不是实例。 */
+        ck(bad_is_instance_by_type(LZ2_OBJ_TYPE_DECL, 100u) == 1,
+           "**违规样例 A：丢掉 cid 规则后，一条声明记录被答成\"实例\"**"
+           "（判据 2/10 的二分要求 0）");
+        ck(bad_is_instance_by_type(LZ2_OBJ_TYPE_DECL, 100u) != 0,
+           "违规样例 A：即与 `lz2_obj_is_instance(声明记录) == 0` 不同");
+        ck(bad_is_instance_by_type(LZ2_OBJ_TYPE_META, 0u) == 0,
+           "违规样例 A 非恒真：类型对象仍不是实例（判据 1 那一半是对的）");
+
+        /* B：判据 9 —— 死类型上的实例必须 BAD_REF。 */
+        ck(bad_instance_type_verdict(1, 0) == LZ_OK,
+           "**违规样例 B：绑在死类型上的实例仍答 OK**"
+           "（判据 9 要求 BAD_REF，且得返回一个活句柄）");
+        ck(bad_instance_type_verdict(1, 0) != LZ_E_BAD_REF,
+           "违规样例 B：即与判据 9 的拒绝不同 ⇒ 调用者会拿到一个已死的类型句柄");
+        ck(bad_instance_type_verdict(0, 1) == LZ_E_OBJ_NOT_FOUND,
+           "违规样例 B 非恒真：未绑定对象仍答 OBJ_NOT_FOUND（判据 2 那一半是对的）");
+
+        /* C：判据 6/7 —— 两条拒绝。 */
+        ck(bad_bind_allowed(1, 1, 0) == 1,
+           "**违规样例 C：一个类型对象被绑成另一个类型的实例，放行**（判据 6 要求 BAD_REF）");
+        ck(bad_bind_allowed(1, 1, 0) != 0,
+           "违规样例 C：即与判据 6 的拒绝不同");
+        ck(bad_bind_allowed(1, 0, 1) == 1,
+           "**违规样例 C：重复绑定被放行（静默重新分类）**（判据 7 要求 BAD_REF）");
+        ck(bad_bind_allowed(1, 0, 1) != 0,
+           "违规样例 C：即与判据 7 的拒绝不同");
+        ck(bad_bind_allowed(0, 0, 0) == 0,
+           "违规样例 C 非恒真：绑到非类型对象仍被拒（判据 4 那一半是对的）");
+
+        /* D：判据 8/12 —— 类型的引用计数包含每个实例一份。 */
+        ck(bad_type_refcount(1u, 1u) == 1u,
+           "**违规样例 D：有 1 个实例时类型的 refcount 仍是 1**（判据 8 要求 2）");
+        ck(bad_type_refcount(1u, 1u) != 2u,
+           "违规样例 D：即与实测的 2 不同 ⇒ \"实例活着 ⇒ 类型活着\"失效");
+        ck(bad_type_refcount(1u, 0u) == 1u,
+           "违规样例 D 非恒真：没有实例时答 1（这一半是对的）");
+    }
 
     printf("\n====================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

@@ -17,6 +17,14 @@
  *   4  `mark == SIZE_MAX`\uff08\u4ece\u672a\u5efa\u8868 / \u5df2 discard\uff09\u4ecd\u62d2
  *   5  \u89c6\u56fe\uff08`lz2_table_view`\uff09\u5e26\u7740\u5b83\u81ea\u5df1\u7684\u8eab\u4efd\uff1a\u540c arena \u53ef\u586b\uff0c\u8de8 arena \u62d2
  *   6  \u8de8 arena \u62d2\u7edd\u540e\uff0c**\u76ee\u6807 arena \u4e00\u5b57\u672a\u52a8**\uff08`ntbl` \u4e0d\u53d8\uff09\u2014\u2014 \u62d2\u7edd\u5fc5\u987b\u53d1\u751f\u5728**\u5199\u4e4b\u524d**
+ *
+ * ## 违规样例（末尾 `[违规样例：错误实现给出的答案]` 一节）
+ *
+ * 四个错误实现，对应 `owner` / `mark` 两道闸分开之后的四种写错法：
+ *   · A 只比 `mark`（R706 之前的样子）⇒ 判据 1 变红；
+ *   · B 先写后判 ⇒ 判据 6 的 `ntbl` 不变变红；
+ *   · C 只比 `owner`、不查陈旧 `mark` ⇒ 判据 3 变红；
+ *   · D `lz2_table_view` 漏写 `owner` ⇒ 判据 5 的视图身份变红。
  */
 #include "term.h"
 
@@ -41,6 +49,41 @@ static void ck(int cond, const char *what)
         printf("  FAIL  %s\n", what);
         g_fail += 1;
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A（R706 之前的 `lz2_fill`）：守卫只比 `mark`、不比 `owner`。
+ * 两个新建 arena 的 `mark` 都是 0 ⇒ 跨 arena 填表被当成合法。 */
+static lz2_err bad_fill_mark_only(int owner_matches, int mark_ok)
+{
+    (void)owner_matches;                        /* 缺陷：身份没被比 */
+    return (mark_ok != 0) ? LZ_OK : LZ_E_BAD_REF;
+}
+
+/* 错误 B：先写后判 —— 拒绝发生在写之后，于是被拒的那次调用仍改动了目标
+ * arena 的 `ntbl`（判据 6 要求"拒绝在写之前"）。 */
+static uint32_t bad_ntbl_after_refusal(uint32_t ntbl_before)
+{
+    return ntbl_before + 1u;                    /* 缺陷：写没被推迟到检查之后 */
+}
+
+/* 错误 C：只比 `owner`、不查陈旧 `mark` —— 目标 arena 在建表之后回退过
+ * 的陈旧表被接受（判据 3）。 */
+static lz2_err bad_fill_owner_only(int owner_matches, int mark_stale)
+{
+    (void)mark_stale;                           /* 缺陷：陈旧没被判 */
+    return (owner_matches != 0) ? LZ_OK : LZ_E_BAD_REF;
+}
+
+/* 错误 D：`lz2_table_view` 忘了写 `owner`（留空）。身份未知时该实现回落到
+ * 旧的两道闸，于是"从 Y 开出的视图"能被填进 X（判据 5）。 */
+static lz2_err bad_view_owner_unset(int owner_known, int mark_ok)
+{
+    if (owner_known == 0) return (mark_ok != 0) ? LZ_OK : LZ_E_BAD_REF;
+    return LZ_E_BAD_REF;
 }
 
 int main(void)
@@ -116,6 +159,51 @@ int main(void)
             ck(lz2_fill(&x, &vy, (uint32_t)s1x) == LZ_E_BAD_REF,
                "5: **a view from Y cannot be filled on X** (identity travels with the view)");
         }
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        lz2_table t2;
+        uint32_t nb;
+        lz2_err e2;
+
+        /* 在 X 上再演一遍判据 1 的跨 arena 填表（并顺带量判据 6 的 ntbl）。 */
+        memset(&t2, 0, sizeof t2);
+        ck(lz2_table_new(&y, &t2) == LZ_OK && lz2_fill(&y, &t2, (uint32_t)s0y) == LZ_OK,
+           "违规样例前置：Y 上再开一张表并填一元");
+        nb = x.ntbl;
+        e2 = lz2_fill(&x, &t2, (uint32_t)s0x);
+
+        /* A 对应判据 1：正确答 BAD_REF，"只比 mark"答 LZ_OK。 */
+        ck(bad_fill_mark_only(0, 1) == LZ_OK,
+           "**违规样例 A：只比 mark 的守卫让跨 arena 填表答 LZ_OK**（判据 1 要求 BAD_REF）");
+        ck(bad_fill_mark_only(0, 1) != e2,
+           "违规样例 A：它与实测答案 BAD_REF **不同** ⇒ 判据 1 能抓出它");
+        ck(bad_fill_mark_only(1, 0) == LZ_E_BAD_REF,
+           "违规样例 A 非恒真：陈旧 mark 它仍拒（判据 3 那一半是对的）");
+
+        /* B 对应判据 6：拒绝之后目标 arena 的 ntbl 必须一字未动。 */
+        ck(x.ntbl == nb,
+           "违规样例 B 前置：实测拒绝之后 X 的 ntbl 一字未动（判据 6）");
+        ck(bad_ntbl_after_refusal(nb) == nb + 1u,
+           "**违规样例 B：先写后判的实现在拒绝时仍把 ntbl 加 1**（判据 6 要求不变）");
+        ck(bad_ntbl_after_refusal(nb) != x.ntbl,
+           "违规样例 B：它与实测的 ntbl **不同** ⇒ 判据 6 能抓出它");
+
+        /* C 对应判据 3：陈旧 mark（mark > ntbl）。 */
+        ck(bad_fill_owner_only(1, 1) == LZ_OK,
+           "**违规样例 C：只比 owner 的守卫让陈旧 mark 通过**（判据 3 要求 BAD_REF）");
+        ck(bad_fill_owner_only(1, 1) != LZ_E_BAD_REF,
+           "违规样例 C：它与实测答案 BAD_REF **不同** ⇒ 判据 3 能抓出它");
+
+        /* D 对应判据 5：视图必须自带身份；不带时该实现按旧闸放行。 */
+        ck(bad_view_owner_unset(0, 1) == LZ_OK,
+           "**违规样例 D：视图不带身份的实现在跨 arena 视图上答 LZ_OK**（判据 5 要求 BAD_REF）");
+        ck(bad_view_owner_unset(0, 1) != LZ_E_BAD_REF,
+           "违规样例 D：它与实测答案 BAD_REF **不同** ⇒ 判据 5 能抓出它");
     }
 
     printf("\n======================================================================\n");

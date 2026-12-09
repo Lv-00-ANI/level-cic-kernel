@@ -21,6 +21,12 @@
  *   4  close 到 0 之后再来一次 ⇒ BAD_REF
  *   5  死句柄上的 open/close ⇒ BAD_REF；`handle_count` 对死句柄读 0
  *   6  不开句柄就 unref（旧用法）照旧工作 —— 没有把既有契约改坏
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *   四种"两个计数器写坏"的实现：漏掉孤儿句柄守卫、open 不记账、close 在 0 上
+ *   无符号回绕、把 handle_count 读成 refcount。每条都断言它给出的**错答案**，
+ *   并点明原判据里的哪条断言能抓出它。
  */
 #include "obj.h"
 #include "term.h"
@@ -45,6 +51,35 @@ static void ck(int c, const char *w)
         printf("  FAIL  %s\n", w);
         g_fail += 1;
     }
+}
+
+/* ---- 违规样例的错误实现（只在本文件末尾使用） ---- */
+
+/* A：漏掉"还有 open 时拒绝 unref"的守卫 ⇒ refcount 降到 0 而句柄还开着。 */
+static lz2_err bad_unref_guard(uint32_t refcount, uint32_t handle_count)
+{
+    (void)refcount;
+    (void)handle_count;
+    return LZ_OK;
+}
+
+/* B：open 只做存在性检查、不记账（"句柄是布尔量"的错误模型）。 */
+static uint32_t bad_open_ignores_count(uint32_t cur)
+{
+    return cur;
+}
+
+/* C：close 在 0 上减一 —— 无符号回绕，于是空关闭被接受。 */
+static lz2_err bad_close_underflow(uint32_t cur, uint32_t *after)
+{
+    *after = cur - 1u;
+    return LZ_OK;
+}
+
+/* D：把两个计数器合成一个（handle_count 读成 refcount）。 */
+static uint32_t bad_single_counter(uint32_t refcount)
+{
+    return refcount;
 }
 
 int main(void)
@@ -113,6 +148,56 @@ int main(void)
            "6: declare");
         ck(lz2_obj_unref(p, g) == LZ_OK, "6: **unref without any open still works**");
         ck(lz2_obj_find(p, 12u, &f) == LZ_OK, "6: and the other object is untouched");
+    }
+
+        /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应判据 2：实测 refcount==1 且 handle_count==2 时 unref 被拒
+         * （E-OM-ORPHAN-HANDLE），refcount 与句柄数都不动。 */
+        ck(bad_unref_guard(1u, 2u) == LZ_OK,
+           "**违规样例 A：漏掉孤儿句柄守卫 ⇒ 还有 2 个 open 时 unref 答 OK**"
+           "（判据 2 要求 E-OM-ORPHAN-HANDLE）");
+        ck(bad_unref_guard(1u, 2u) != LZ_E_OM_ORPHAN_HANDLE,
+           "违规样例 A：即与判据 2 实测的错误码不同 ⇒ 那条断言能抓出它");
+        ck(bad_unref_guard(1u, 0u) == LZ_OK,
+           "违规样例 A 非恒真：没有 open 时答 OK 是对的（判据 6）");
+
+        /* B 对应判据 1：open 可嵌套，两次 open 之后实测 count == 2。 */
+        ck(bad_open_ignores_count(0u) == 0u,
+           "**违规样例 B：不记账的 open 让\"两次 open 后 count\"仍然答 0**（判据 1 要求 2）");
+        ck(bad_open_ignores_count(0u) != 2u,
+           "违规样例 B：即与判据 1 实测的 2 不同 ⇒ 那条断言能抓出它");
+        ck(bad_open_ignores_count(2u) == 2u,
+           "违规样例 B 非恒真：已经记到 2 时它原样返回 2（与正确值相同）");
+
+        /* C 对应判据 4b：在 0 上 close 必须被拒。 */
+        {
+            uint32_t after = 0u;
+            lz2_err ec = bad_close_underflow(0u, &after);
+            lz2_handle g2 = LZ2_HANDLE_NONE;
+
+            ck(ec == LZ_OK,
+               "**违规样例 C：在 0 上 close 仍答 OK ⇒ 空关闭被接受**（判据 4b 要求 BAD_REF）");
+            ck(after == 0xFFFFFFFFu,
+               "违规样例 C：而且计数回绕到 0xFFFFFFFF（实测 close 后仍是 0）");
+            ck(lz2_obj_declare(&g_a, p, 14u, ty, LZ2_TERM_NONE, 0, 0u, 0u, &g2) == LZ_OK,
+               "违规样例 C：另取一个活对象来实测");
+            ck(lz2_obj_close(p, g2) == LZ_E_BAD_REF && lz2_obj_handle_count(p, g2) == 0u,
+               "违规样例 C：实测空关闭被拒且计数保持 0 ⇒ 判据 4b 能抓出它");
+            (void)lz2_obj_unref(p, g2);
+        }
+
+        /* D 对应判据 1 / INV-OM-4：两个计数器独立。实测两次 open 后
+         * handle_count==2 而 refcount==1。 */
+        ck(bad_single_counter(1u) == 1u,
+           "**违规样例 D：把 handle_count 读成 refcount ⇒ 两次 open 之后答 1**（判据 1 要求 2）");
+        ck(bad_single_counter(1u) != 2u,
+           "违规样例 D：即与判据 1 实测的 2 不同 ⇒ 那条断言能抓出它");
+        ck(bad_single_counter(0u) == 0u,
+           "违规样例 D 非恒真：refcount 为 0 时它答 0，与正确值相同");
     }
 
     printf("\n=============================================================\n");

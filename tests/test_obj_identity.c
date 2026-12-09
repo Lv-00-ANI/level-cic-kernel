@@ -21,6 +21,12 @@
  *   5  （文档化的危险语义）旧句柄在新身份下会解析到新对象 —— 断言它**确实如此**，
  *      这样"危险"是被**钉住**的，而不是被含糊带过
  *   6  对照：若前端在重建后比较 `used`，它能区分"同一身份重入"与"新身份"
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *   四种"两扇门语义混淆"的错误实现：pool_init 不查活对象、pool_init 清零 used、
+ *   placement_new 保留 used、重入后旧 cid 仍然可见。每条都断言它给出的**错答案**，
+ *   并点明原判据里的哪条断言能抓出它。
  */
 #include "obj.h"
 #include "term.h"
@@ -44,6 +50,34 @@ static void ck(int cond, const char *what)
         printf("  FAIL  %s\n", what);
         g_fail += 1;
     }
+}
+
+/* ---- 违规样例的错误实现（只在本文件末尾使用） ---- */
+
+/* A：pool_init 不检查活对象 —— 静默孤儿化。对应判据 1。 */
+static lz2_err bad_pool_init_reuse(uint32_t live)
+{
+    (void)live;
+    return LZ_OK;
+}
+
+/* B：pool_init 把 used 清零 —— 把它当成"新身份"，于是旧句柄会被重新发出。 */
+static uint32_t bad_used_after_pool_init(uint32_t used_before)
+{
+    (void)used_before;
+    return 0u;
+}
+
+/* C：placement_new 保留 used —— 两扇门被当成同一语义。 */
+static uint32_t bad_used_after_placement_new(uint32_t used_before)
+{
+    return used_before;
+}
+
+/* D：重新 init 之后旧 cid 仍然"查得到" —— 索引没有跟着身份换代。 */
+static int bad_old_cid_still_found(int old_cid_existed)
+{
+    return old_cid_existed;
 }
 
 static lz2_term srt(lz2_level l)
@@ -143,6 +177,45 @@ int main(void)
 
     /* 7: the mitigation rests on `used` -- pin that it really moves */
     ck(lz2_obj_used(p) == 1u, "7: and `used` is 1 in the new identity");
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应判据 1：实测在 2 个活对象之上 pool_init 被拒（BAD_REF），不孤儿化。 */
+        ck(bad_pool_init_reuse(2u) == LZ_OK,
+           "**违规样例 A：不查活对象的 pool_init 在 2 个活对象时答 OK**（判据 1 要求 BAD_REF）");
+        ck(bad_pool_init_reuse(2u) != LZ_E_BAD_REF,
+           "违规样例 A：即与判据 1 实测的 BAD_REF 不同 ⇒ 那条断言能抓出它");
+        ck(bad_pool_init_reuse(0u) == LZ_OK,
+           "违规样例 A 非恒真：没有活对象时答 OK 是对的（判据 2）");
+
+        /* B 对应判据 2：used 必须跨 pool_init 保留（S-24）。 */
+        ck(bad_used_after_pool_init(2u) == 0u,
+           "**违规样例 B：pool_init 把 used 清零 ⇒ 答 0**（判据 2 实测保留 2）");
+        ck(bad_used_after_pool_init(2u) != used_live,
+           "违规样例 B：即与实测的 used 不同 ⇒ 判据 2 的 `used == used_live` 能抓出它");
+        ck(bad_used_after_pool_init(0u) == 0u,
+           "违规样例 B 非恒真：本来 used 就是 0 时答 0 与正确值相同");
+
+        /* C 对应判据 5：placement_new 是**新身份**，used 归零。 */
+        ck(bad_used_after_placement_new(2u) == 2u,
+           "**违规样例 C：placement_new 保留 used ⇒ 答 2**（判据 5 实测归零）");
+        ck(bad_used_after_placement_new(2u) != 0u,
+           "违规样例 C：即与\"used == 0\"的实测不同 ⇒ 判据 5 能抓出它");
+        ck(bad_used_after_placement_new(0u) == 0u,
+           "违规样例 C 非恒真：used 本来就是 0 时它答 0");
+
+        /* D 对应判据 3/6：旧 cid 不得在重入后继续可见。 */
+        ck(bad_old_cid_still_found(1) == 1,
+           "**违规样例 D：重入后仍认旧 cid 的索引答\"查得到\"**（判据 3 要求 NOT_FOUND）");
+        ck(lz2_obj_find(p, 50u, &h3) != LZ_OK,
+           "违规样例 D：实测旧 cid 50 在换过身份的池里查不到 ⇒ 判据 3 能抓出它");
+        printf("  违规样例 B/C：used_before=2 ⇒ %u / %u，实测 %u / 0\n",
+               (unsigned)bad_used_after_pool_init(2u),
+               (unsigned)bad_used_after_placement_new(2u), (unsigned)used_live);
+    }
 
     printf("\n=====================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

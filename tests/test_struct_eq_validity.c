@@ -21,6 +21,14 @@
  *   4  `struct_eq(a, t, t) == 1` \u2014\u2014 **\u5408\u6cd5\u53e5\u67c4\u7684 identity \u7167\u65e7\u6210\u7acb**\uff08\u4fee\u6cd5\u4e0d\u80fd\u628a\u6b63\u5e38\u8def\u5f84\u4e5f\u7834\u574f\uff09
  *   5  **\u5bf9\u62cd**\uff1a\u4e0a\u9762\u6bcf\u4e00\u683c\uff0c`lz2_struct_eq` \u4e0e `lz2_struct_eq_slow` **\u7b54\u6848\u76f8\u540c**\uff08\u542b NULL+\u76f8\u7b49\u90a3\u4e00\u683c\uff09
  *   6  \u6709\u6548\u4f46\u4e0d\u540c\u7684\u9879 \u21d2 0\uff0c\u4e14\u4e24\u7248\u4e00\u81f4
+ *
+ * ## 违规样例（末尾 `[违规样例：错误实现给出的答案]` 一节）
+ *
+ * 四个错误实现，对应 R707 修法的四种写错法：编号前置序列里少一条
+ * （identity 在前 / 漏 NULL）、把闸门收得过紧（identity 全关）、
+ * 两版前置序列不一致（快版漏 NULL、慢版 NULL 在前）。
+ * 它们分别让判据 1、3、4、5 变红；每条都写出错答案并断言它与实测不同，
+ * 另有非恒真对照（合法 identity 那一半仍是对的）。
  */
 #include "term.h"
 
@@ -43,6 +51,48 @@ static void ck(int cond, const char *what)
         printf("  FAIL  %s\n", what);
         g_fail += 1;
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A（R707 修法前的快版）：identity 判断排在最前面，先于 NULL 与有效性
+ * 检查。于是"两个无效句柄相等"——`NONE/NONE`、越界/越界——被判为相等。 */
+static int bad_identity_first(int x_is_y, int x_valid)
+{
+    (void)x_valid;                              /* 缺陷：有效性没被查 */
+    return (x_is_y != 0) ? 1 : 0;
+}
+
+/* 错误 B：查了有效性、也查了 identity，但**漏了 `a == NULL`** 这一条。
+ * 于是一个空 arena 上"两个相等的句柄"被判相等（判据 3）。 */
+static int bad_null_unchecked(int arena_is_null, int handles_equal)
+{
+    (void)arena_is_null;                        /* 缺陷：NULL arena 没被查 */
+    return (handles_equal != 0) ? 1 : 0;
+}
+
+/* 错误 C：为了堵住假相等，把 identity 快路径**整条关掉** —— 方向过保守，
+ * 合法句柄不再等于自己（判据 4）。 */
+static int bad_no_identity(int x_is_y)
+{
+    (void)x_is_y;
+    return 0;                                   /* 缺陷：正常路径也被破坏 */
+}
+
+/* 错误 D：只修好快版的一半 —— 快版漏了 NULL 闸，慢版仍把 NULL 放在最前
+ * ⇒ 两版对 `(NULL, 5, 5)` 给出相反答案（判据 5 的对拍）。 */
+static int bad_fast_null_missing(int arena_is_null, int handles_equal)
+{
+    (void)arena_is_null;
+    return (handles_equal != 0) ? 1 : 0;
+}
+
+static int bad_slow_null_first(int arena_is_null, int handles_equal)
+{
+    if (arena_is_null != 0) return 0;
+    return (handles_equal != 0) ? 1 : 0;
 }
 
 int main(void)
@@ -100,6 +150,38 @@ int main(void)
     /* ---- 6: valid but different => 0 in both ---- */
     ck(lz2_struct_eq(&a, s0, s1) == 0 && lz2_struct_eq_slow(&a, s0, s1) == 0,
        "6: two valid, different terms are unequal in both versions");
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应判据 1/2：无效句柄相等时正确答 0，"identity 在前"答 1。 */
+        ck(bad_identity_first(1, 0) == 1,
+           "**违规样例 A：identity 在前的实现把 (NONE, NONE) 答 1**（判据 1 要求 0）");
+        ck(bad_identity_first(1, 0) != lz2_struct_eq(&a, LZ2_TERM_NONE, LZ2_TERM_NONE),
+           "违规样例 A：它与实测答案 0 **不同** ⇒ 判据 1 能抓出它");
+        ck(bad_identity_first(1, 1) == 1,
+           "违规样例 A 非恒真：合法句柄的 identity 这一半仍是对的（判据 4）");
+
+        /* B 对应判据 3：NULL arena + 相等句柄。 */
+        ck(bad_null_unchecked(1, 1) == 1,
+           "**违规样例 B：漏 NULL 闸的实现对 (NULL, 5, 5) 答 1**（判据 3 要求 0）");
+        ck(bad_null_unchecked(1, 1) != lz2_struct_eq(NULL, 5u, 5u),
+           "违规样例 B：它与实测答案 0 **不同** ⇒ 判据 3 能抓出它");
+
+        /* C 对应判据 4：合法 identity 必须照旧成立。 */
+        ck(bad_no_identity(1) == 0,
+           "**违规样例 C：把 identity 整条关掉的实现把 (pi, pi) 答 0**（判据 4 要求 1）");
+        ck(bad_no_identity(1) != lz2_struct_eq(&a, pi, pi),
+           "违规样例 C：它与实测答案 1 **不同** ⇒ 判据 4 能抓出它");
+
+        /* D 对应判据 5：两版对 (NULL, 5, 5) 必须同答；D 让快版答 1、慢版答 0。 */
+        ck(bad_fast_null_missing(1, 1) == 1 && bad_slow_null_first(1, 1) == 0,
+           "**违规样例 D：对 (NULL, 5, 5) 快版答 1、慢版答 0**（判据 5 的对拍会变红）");
+        ck(bad_fast_null_missing(1, 1) != lz2_struct_eq(NULL, 5u, 5u),
+           "违规样例 D：快版的答案与实测答案 0 **不同** ⇒ 判据 5 与判据 3 都能抓出它");
+    }
 
     printf("\n======================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

@@ -26,6 +26,12 @@
  *
  * `mod` 本测试**不覆盖**：它是 kind 记录的字段，而 `save` 对含 kind 的池另有约束
  * （审核已登记"当前近乎死代码"）。这里只钉"`declare` 的六个入参 + 两个派生字段"。
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *   六个错误实现，覆盖本文件钉住的字段：透明度从 info_mask 读、body 读成 type、
+ *   transparent 槽的高度被清零、live 只数不透明项、所有槽共用第 0 槽的字段、
+ *   has_info 从 flags 读。每条都把"错误实现答什么"与实测值并排写出。
  */
 #include "obj.h"
 #include "term.h"
@@ -107,6 +113,53 @@ static void survey_cb(void *ctx, const lz2_obj_survey_rec *r)
 {
     (void)ctx;
     if (r->cid < 64u) g_flag_by_cid[r->cid] = r->flags;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：透明度从 `info_mask` 读（字段混淆），而不是 `flags` 的 bit0。
+ * 判据 5 的 cid7（transparent=1、info_mask=NAME=0x02）会被答成 0。 */
+static int bad_transparent_from_mask(uint8_t info_mask)
+{
+    return ((info_mask & (uint8_t)LZ2_OBJ_FLAG_TRANSPARENT) != 0u) ? 1 : 0;
+}
+
+/* 错误 B：body 从 `type` 字段读（读错字段），而不是从流里的 payload 读。
+ * 判据 3 要求读回的 body 与原 body 结构相等。 */
+static uint32_t bad_body_from_type(uint32_t type_word)
+{
+    return type_word;
+}
+
+/* 错误 C：transparent 声明的高度被清零（把"可展开"当成"高度无意义"）。
+ * 判据 6 要求 cid7 的高度 5 原样往返。 */
+static uint32_t bad_height_for_transparent(int transparent, uint32_t height)
+{
+    return (transparent != 0) ? 0u : height;
+}
+
+/* 错误 D：live 只数不透明项（把有体/透明的声明当成"不算活对象"）。
+ * 判据 10 要求 load 之后 live == 2。 */
+static uint32_t bad_live_count(uint32_t n_entries, uint32_t n_transparent)
+{
+    return n_entries - n_transparent;
+}
+
+/* 错误 E：每个槽都拿第 0 槽的字段（循环变量用错/表只写了第一行）。
+ * 判据 9 要求两槽不串味：cid9 的高度必须还是 0，而不是 cid7 的 5。 */
+static uint32_t bad_slot_bleed(uint32_t first_slot_value, uint32_t this_slot)
+{
+    (void)this_slot;
+    return first_slot_value;
+}
+
+/* 错误 F：`has_info` 从 flags 读，而不是 info_mask（字段混淆）。cid7 的 flags 只有
+ * transparent（0x01），NAME 位在 info_mask（0x02）里 ⇒ 答"没有 NAME"。 */
+static int bad_has_info_from_flags(uint8_t flags, uint8_t bit)
+{
+    return ((flags & bit) != 0u) ? 1 : 0;
 }
 
 int main(void)
@@ -213,6 +266,58 @@ int main(void)
 
         ck(lz2_obj_decl_body(dst, 9u, &bt, &has) == LZ_OK && has == 0,
            "**9: 有体槽的体没有串到无体槽上**");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        lz2_handle hh = LZ2_HANDLE_NONE;
+
+        /* A 对应判据 5/8：cid7 声明为 transparent=1，但 info_mask 里没有 bit0。 */
+        ck(bad_transparent_from_mask((uint8_t)LZ2_OBJ_INFO_NAME) == 0,
+           "**违规样例 A：从 info_mask 读透明度的实现把 cid7 答成 transparent=0**"
+           "（判据 5 要求 1）");
+        ck(bad_transparent_from_mask((uint8_t)LZ2_OBJ_INFO_NAME) != 1,
+           "违规样例 A：与正解 1 不同 ⇒ 判据 5 与 8 的 flags 断言都能抓出它");
+
+        /* B 对应判据 3：拿 type 项冒充 body 项。 */
+        ck(bad_body_from_type((uint32_t)ty) == (uint32_t)ty,
+           "**违规样例 B：把 type 当 body 的实现答出类型项**");
+        ck((uint32_t)ty != (uint32_t)body &&
+           bad_body_from_type((uint32_t)ty) != (uint32_t)body,
+           "违规样例 B：类型项与真实 body 不同 ⇒ 判据 3 的结构相等断言能抓出它");
+
+        /* C 对应判据 6：transparent 槽的高度被清零。 */
+        ck(bad_height_for_transparent(1, lz2_obj_decl_height(dst, 7u)) == 0,
+           "**违规样例 C：把 transparent 槽的高度清零 ⇒ cid7 答 0**（判据 6 要求 5）");
+        ck(bad_height_for_transparent(1, 5u) != lz2_obj_decl_height(dst, 7u),
+           "违规样例 C：与实测的 5 不同 ⇒ 判据 6 能抓出它");
+
+        /* D 对应判据 10：live 只数不透明项。 */
+        ck(bad_live_count(2u, 1u) == 1u,
+           "**违规样例 D：只数不透明项的 live 把 2 条答成 1**（判据 10 要求 2）");
+        ck(bad_live_count(2u, 1u) != live,
+           "违规样例 D：与实测的 live==2 不同 ⇒ 判据 10 能抓出它");
+
+        /* E 对应判据 9：所有槽共用第 0 槽的字段（cid7 高度 5 串到 cid9 上）。 */
+        ck(bad_slot_bleed(5u, 0u) == 5u,
+           "**违规样例 E：所有槽共用第 0 槽的字段 ⇒ 无体槽的高度答 5**"
+           "（判据 9/6 要求 cid9 的高度是 0）");
+        ck(bad_slot_bleed(5u, 0u) != lz2_obj_decl_height(dst, 9u),
+           "违规样例 E：与实测的 0 不同 ⇒ 判据 9 的\"不串味\"断言能抓出它");
+
+        /* F 对应判据 7：has_info 从 flags 读。 */
+        ck(lz2_obj_find(dst, 7u, &hh) == LZ_OK &&
+           bad_has_info_from_flags((uint8_t)LZ2_OBJ_FLAG_TRANSPARENT,
+                                   (uint8_t)LZ2_OBJ_INFO_NAME) == 0,
+           "**违规样例 F：从 flags 读 has_info 的实现把 NAME 答成\"不存在\"**"
+           "（判据 7 要求 has_info==1）");
+        ck(bad_has_info_from_flags((uint8_t)LZ2_OBJ_FLAG_TRANSPARENT,
+                                   (uint8_t)LZ2_OBJ_INFO_NAME) !=
+           lz2_obj_has_info(dst, hh, (uint8_t)LZ2_OBJ_INFO_NAME),
+           "违规样例 F：与实测的 has_info==1 不同 ⇒ 判据 7 能抓出它");
     }
 
 done:

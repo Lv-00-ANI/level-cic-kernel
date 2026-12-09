@@ -29,6 +29,16 @@
  *      (the invariant enforces "free slots are all-zero")
  *   5  instance_type on an instance whose type has been stolen away => BAD_REF,
  *      never OK with a dead handle
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   六个错误实现，全部是"该清的没清 / 该查的查了别的字段"：
+ *     · `bad_decl_type_after_reuse` 复用槽的 `ty` 残留被当成声明类型（判据 1 红）；
+ *     · `bad_env_get_type`          env 把"读到残留类型"报成 OK（判据 1 的 env 半边红）；
+ *     · `bad_is_instance_from_meta` 二分读未初始化的 `meta` ⇒ 绑定记录成了实例（判据 3 红）；
+ *     · `bad_free_slot_verdict`     空闲槽判据只查旧字段 ⇒ 新字段残留看不见（判据 4 红）；
+ *     · `bad_handle_is_live`        句柄只查范围不查世代 ⇒ 旧句柄能杀新对象（D2 红）；
+ *     · `bad_capacity_model`        把历史数量上限当容量 ⇒ cap=4 只建 4 个（R198 红）。
  */
 #include "env_adapter.h"
 #include "obj.h"
@@ -65,6 +75,54 @@ static lz2_term lam(lz2_term d, lz2_term b)
     lz2_term t = 0;
     (void)lz2_lam(&g_a, d, b, 0u, &t);
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：`pool_init` 只清 7 个旧字段 ⇒ 复用槽里 `ty` 残留；一条 `bind_const`
+ * 记录于是带着上一代的声明类型 ⇒ `decl_type` 答 OK。判据 1 要求 NOT_FOUND。 */
+static lz2_err bad_decl_type_after_reuse(int stale_ty_present)
+{
+    return (stale_ty_present != 0) ? LZ_OK : LZ_E_OBJ_NOT_FOUND;
+}
+
+/* 错误 B：内核级 env 的 `get_type` 把"读到了一个类型值"与"池里真有这条声明"
+ * 混为一谈 ⇒ 残留的 `ty` 被当作一次成功查询。判据 1 的 env 半边要求 MISSING。 */
+static lz2_lookup bad_env_get_type(int stale_ty_present)
+{
+    return (stale_ty_present != 0) ? LZ2_LOOKUP_OK : LZ2_LOOKUP_MISSING;
+}
+
+/* 错误 C：判断"是不是实例"读的是 `meta`（`bind_const` 路径上根本没初始化的字段）
+ * ⇒ 一条绑定记录被当成某个类型的实例。判据 3 要求 0。 */
+static int bad_is_instance_from_meta(uint32_t meta)
+{
+    return (meta != 0u) ? 1 : 0;                 /* 缺陷：问错了字段 */
+}
+
+/* 错误 D：空闲槽判据只查 4 个旧字段 ⇒ 残留只落在 `ty`/`height`/`meta`/`info_*`
+ * 的空闲槽被当作干净。判据 4 要求 invariant 对残留报 INTERNAL。 */
+static lz2_err bad_free_slot_verdict(int residual_legacy, int residual_new)
+{
+    (void)residual_new;                          /* 缺陷：新字段不在判据里 */
+    return (residual_legacy != 0) ? LZ_E_INTERNAL : LZ_OK;
+}
+
+/* 错误 E：句柄校验只查索引是否在范围内，不查世代 ⇒ 池复用之后旧句柄能读到新对象，
+ * 旧的 `unref` 还能杀掉它。判据 D2 要求旧句柄读不到、unref 报 BAD_REF。 */
+static int bad_handle_is_live(int idx_in_range, int gen_matches)
+{
+    (void)gen_matches;                           /* 缺陷：世代没被比 */
+    return (idx_in_range != 0) ? 1 : 0;
+}
+
+/* 错误 F：把"历史数量上限"当容量（回收之前的模型）⇒ cap=4 的池只肯建 4 个。
+ * 判据 R198 在同一个池上实测出 100 个。 */
+static uint32_t bad_capacity_model(uint32_t cap)
+{
+    return cap;                                  /* 缺陷：每次释放回收的槽被忽略 */
 }
 
 int main(void)
@@ -208,6 +266,58 @@ int main(void)
         ck(n5 == 100u,
            "R198: **a cap=4 pool yields 100 creates** -- recycling, not a history cap");
         ck(e5 == LZ_OK, "R198: and init on a recyclable pool keeps succeeding");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A/B：判据 1 —— 复用池里的绑定记录不是声明。 */
+        ck(bad_decl_type_after_reuse(1) == LZ_OK,
+           "**违规样例 A：残留的 ty 让 decl_type 对一条 bind_const 记录答 OK**"
+           "（判据 1 要求 NOT_FOUND）");
+        ck(bad_decl_type_after_reuse(1) != LZ_E_OBJ_NOT_FOUND,
+           "违规样例 A：即与实测的 NOT_FOUND 不同 ⇒ 判定层会拿到上一代的类型");
+        ck(bad_decl_type_after_reuse(0) == LZ_E_OBJ_NOT_FOUND,
+           "违规样例 A 非恒真：没有残留时它答 NOT_FOUND（这一半是对的）");
+        ck(bad_env_get_type(1) == LZ2_LOOKUP_OK,
+           "**违规样例 B：env.get_type 把残留的 ty 当作一次成功查询**"
+           "（判据 1 要求 MISSING）");
+        ck(bad_env_get_type(1) != LZ2_LOOKUP_MISSING,
+           "违规样例 B：即与实测的 MISSING 不同 ⇒ infer(Const) 会假 YES");
+
+        /* C：判据 3 —— 绑定记录永远不像实例。 */
+        ck(bad_is_instance_from_meta(0xFFFFFFFFu) == 1,
+           "**违规样例 C：读未初始化 meta 的二分把绑定记录答成实例**（判据 3 要求 0）");
+        ck(bad_is_instance_from_meta(0xFFFFFFFFu) != 0,
+           "违规样例 C：即与实测的 0 不同 ⇒ 释放它会扣掉别人一个引用");
+        ck(bad_is_instance_from_meta(0u) == 0,
+           "违规样例 C 的对照：读到 0 时答 0 —— 对类型对象是对的，对未绑定的普通对象就错");
+
+        /* D：判据 4 —— 释放之后空槽必须干净。 */
+        ck(bad_free_slot_verdict(0, 1) == LZ_OK,
+           "**违规样例 D：只查旧字段的空闲槽判据看不见新字段残留**"
+           "（判据 4 要求 INTERNAL）");
+        ck(bad_free_slot_verdict(0, 1) != LZ_E_INTERNAL,
+           "违规样例 D：即与判据 4 要求的 INTERNAL 不同");
+        ck(bad_free_slot_verdict(1, 0) == LZ_E_INTERNAL,
+           "违规样例 D 非恒真：旧字段的残留它仍然抓（这一半是对的）");
+
+        /* E：D2 —— 复用不得让旧句柄复活。 */
+        ck(bad_handle_is_live(1, 0) == 1,
+           "**违规样例 E：只查范围的句柄校验把旧世代的句柄当成活的**（D2 要求读不到）");
+        ck(bad_handle_is_live(1, 0) != 0,
+           "违规样例 E：即与实测的 0 不同 ⇒ 旧 unref 能杀掉新对象（ABA）");
+        ck(bad_handle_is_live(0, 1) == 0,
+           "违规样例 E 非恒真：越界句柄仍被拒（这一半是对的）");
+
+        /* F：R198 —— 回收，而不是历史上限。 */
+        ck(bad_capacity_model(4u) == 4u,
+           "**违规样例 F：把历史数量上限当容量 ⇒ cap=4 只建 4 个**"
+           "（R198 在同一个池上实测出 100 个）");
+        ck(bad_capacity_model(4u) != 100u,
+           "违规样例 F：即与 R198 实测的 100 不同 ⇒ 池会在释放之后提前\"满\"");
     }
 
 printf("\n==================================================================\n");

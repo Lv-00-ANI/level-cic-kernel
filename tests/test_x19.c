@@ -29,6 +29,25 @@
  * ============================================================================
  *   把 `lz2_try_*` 改回"直接调旧访问器再检查值"（即丢掉 tag 检查）⇒
  *   组 A 的 bvar_idx(Sort 0) 会返回 OK + 0 ⇒ **红**。
+ *
+ * ============================================================================
+ * 违规样例（末尾 `[违规样例]` 一节）
+ * ============================================================================
+ *   六个错误实现，各对应 X-19 的一处"替修补法"；末尾逐条断言它们给出
+ *   **可写下来的错误答案**：
+ *     · `bad_try_bvar_idx_no_tag`   丢掉构造子检查（修之前的样子）
+ *                                   ⇒ `bvar_idx(Sort 0)` 答 OK + 0
+ *     · `bad_try_bvar_idx_keep_out` 失败分支不写默认值
+ *                                   ⇒ 调用者读到自己的初值 0xDEADBEEF
+ *     · `bad_try_always_bad_ref`    恒失败 ⇒ 合法的 `Var 0` 被拒
+ *     · `bad_binding_dom_any_tag`   binding 一侧只判句柄
+ *                                   ⇒ `binding_dom(Var 0)` 答 OK + 0
+ *     · `bad_handle_check_skipped`  跳过句柄有效性
+ *                                   ⇒ `t == 0` / `t > nterms` 答 OK
+ *     · `bad_null_out_bad_ref`      把 `out == NULL` 折成 BAD_REF（应为 INTERNAL）
+ *   ↯ 反向变异实测：`src/term.c:node_of_tag` 删掉 tag 检查 ⇒ 组 A a 变红；
+ *     删掉 `lz2_try_bvar_idx` 的 `*out = 0u;` ⇒ 组 B a 变红；
+ *     `node_of_binding` 只认 PI ⇒ 组 A b / 组 D 的 Lam 那几格变红。
  */
 #include <stdio.h>
 #include <string.h>
@@ -53,6 +72,92 @@ static void bad(const char *what, const char *detail) {
 }
 
 static unsigned char g_buf[1u << 20];
+
+/* ------------------------------------------------------------------ */
+/* 违规样例：错误实现（只被末尾 `[违规样例]` 一节调用）                 */
+/* ------------------------------------------------------------------ */
+/* 每个 `bad_*` 只把 X-19 的一处判断做错，因此它给出一个**可以写下来的
+ * 错误答案**；末尾的断言写清："这个错误实现答什么"与"它与正确实现不同"。
+ * 没有这层对照，本文件的断言仍可能被一个错误实现蒙混过去 —— 例如一个
+ * 恒返回 BAD_REF 的实现能过组 A 的 a 半边。 */
+
+/* A：**丢掉构造子检查** —— 这正是 X-19 修之前的样子：只取节点、直接读字段。
+ * `bvar_idx(Sort 0)` 因此答 LZ_OK + 0，与 `bvar_idx(Var 0)` 不可区分。
+ * 组 A 的 a 半边 / 组 B 的 a 半边抓它。 */
+static lz2_err bad_try_bvar_idx_no_tag(const lz2_arena *a, lz2_term t,
+                                       uint32_t *out)
+{
+    const struct lz2_tnode *n;
+
+    if (out == NULL) return LZ_E_INTERNAL;
+    *out = 0u;
+    n = lz2_get(a, t);
+    if (n == NULL) return LZ_E_BAD_REF;
+    *out = n->a;                        /* 缺陷：没有看 n->tag */
+    return LZ_OK;
+}
+
+/* B：**失败分支不写默认值** —— 组 B 的 a 半边还有第二条断言，要求失败时
+ * `out` 被写成默认值。这个实现直接 return BAD_REF，把调用者的初值留在 out 里。 */
+static lz2_err bad_try_bvar_idx_keep_out(const lz2_arena *a, lz2_term t,
+                                         uint32_t *out)
+{
+    const struct lz2_tnode *n;
+
+    if (out == NULL) return LZ_E_INTERNAL;
+    n = lz2_get(a, t);
+    if (n == NULL || n->tag != (uint8_t)LZ2_T_VAR) return LZ_E_BAD_REF;
+    *out = n->a;
+    return LZ_OK;
+}
+
+/* C：**恒失败** —— 把"类型不符要显式失败"做过头。组 A 的 b 半边与组 B 的 b
+ * 半边抓它：`Var 0` 是**合法输入**，必须成功并给出 0。 */
+static lz2_err bad_try_always_bad_ref(const lz2_arena *a, lz2_term t,
+                                      uint32_t *out)
+{
+    (void)a;
+    (void)t;
+    if (out != NULL) *out = 0u;
+    return LZ_E_BAD_REF;                /* 缺陷：合法输入也被拒 */
+}
+
+/* D：**binding 一侧只判句柄、不判 PI/LAM** —— 组 A 的 binding 三格会因此把
+ * `Var 0` 的域答成 OK + 0（Var 节点的 `a` 字段正好是索引 0）。 */
+static lz2_err bad_binding_dom_any_tag(const lz2_arena *a, lz2_term t,
+                                       uint32_t *out)
+{
+    const struct lz2_tnode *n;
+
+    if (out == NULL) return LZ_E_INTERNAL;
+    *out = 0u;
+    n = lz2_get(a, t);
+    if (n == NULL) return LZ_E_BAD_REF;
+    *out = n->a;                        /* 缺陷：PI/LAM 没被要求 */
+    return LZ_OK;
+}
+
+/* E：**跳过句柄有效性检查** —— 组 C 的前两条（`t == 0` / `t > nterms`）抓它：
+ * 无效句柄必须 BAD_REF，不能"读不到就算了、还是答成功"。 */
+static lz2_err bad_handle_check_skipped(const lz2_arena *a, lz2_term t,
+                                        uint32_t *out)
+{
+    const struct lz2_tnode *n;
+
+    if (out == NULL) return LZ_E_INTERNAL;
+    *out = 0u;
+    n = lz2_get(a, t);                  /* 缺陷：NULL 也当成"调用成功" */
+    if (n != NULL) *out = n->a;
+    return LZ_OK;
+}
+
+/* F：**把 `out == NULL` 折进 BAD_REF** —— 组 C 的第三条抓它：`out == NULL` 是
+ * 调用者的编码错误，契约要求 INTERNAL；两种错误共用一个哨兵正是 X-19 反对的。 */
+static lz2_err bad_null_out_bad_ref(uint32_t *out)
+{
+    if (out != NULL) *out = 0u;
+    return LZ_E_BAD_REF;                /* 缺陷：编码错误被当成引用错误 */
+}
 
 /* ------------------------------------------------------------------ */
 /* 组 A：八个访问器 × 五个构造子（**类型不符必须 BAD_REF**）            */
@@ -404,6 +509,116 @@ static void test_same_on_success(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* 违规样例：错误实现必须给出**错误答案**（证明本判据不是恒真式）       */
+/* ------------------------------------------------------------------ */
+
+/* 违规样例专用的小断言：条件真 ⇒ 记一条 ok，假 ⇒ 记一条 FAIL。
+ * 走的是本文件自己的 ok() / bad() 与 g_pass / g_fail，汇总行照旧。 */
+static void vck(int cond, const char *what, const char *detail)
+{
+    if (cond) {
+        ok(what);
+    } else {
+        bad(what, detail);
+    }
+}
+
+static void test_violation_samples(void)
+{
+    lz2_arena a;
+    lz2_term s0, v0;
+    uint32_t out = 0u;
+    lz2_err e;
+
+    printf("\n[违规样例：错误实现给出的答案]\n");
+
+    if (lz2_arena_init(&a, g_buf, sizeof g_buf, 256u) != LZ_OK ||
+        lz2_sort(&a, 0u, &s0) != LZ_OK ||
+        lz2_var(&a, 0u, &v0) != LZ_OK) {
+        bad("违规样例 夹具", "arena init / 构造失败 ⇒ 对照无法进行");
+        return;
+    }
+
+    /* A 对应组 A a / 组 B a：对**真实的** `Sort 0` 节点，错误实现答 OK + 0。 */
+    out = 0u;
+    e = bad_try_bvar_idx_no_tag(&a, s0, &out);
+    printf("  违规样例 A：bvar_idx(Sort 0) ⇒ %s / out=%u（正确：LZ_E_BAD_REF）\n",
+           lz2_err_name(e), (unsigned)out);
+    vck(e == LZ_OK && out == 0u,
+        "违规样例 A：丢掉 tag 检查的实现把 Sort 0 答成 OK + 0（与 Var 0 不可区分）",
+        "错误实现没有给出预期的错答案 ⇒ 这条对照失效，须重写");
+    vck(e != LZ_E_BAD_REF,
+        "违规样例 A：即与组 A a / 组 B a 要求的 LZ_E_BAD_REF **不同** ⇒ 那两半能抓出它",
+        "错误实现也答了 BAD_REF ⇒ 这条对照失效，须重写");
+
+    /* B 对应组 B a 的第二条断言：失败时 out 必须被写成默认值。 */
+    out = 0xDEADBEEFu;
+    e = bad_try_bvar_idx_keep_out(&a, s0, &out);
+    printf("  违规样例 B：失败但 out 仍是 0x%X（正确实现会写默认值 0）\n",
+           (unsigned)out);
+    vck(e == LZ_E_BAD_REF && out == 0xDEADBEEFu,
+        "违规样例 B：失败分支不写默认值的实现把调用者的初值 0xDEADBEEF 留在 out 里",
+        "错误实现没有留下初值 ⇒ 这条对照失效，须重写");
+    vck(out != 0u,
+        "违规样例 B：即与组 B a 要求的\"失败写默认值 0\"不同 ⇒ 那条断言能抓出它",
+        "错误实现也写了 0 ⇒ 这条对照失效，须重写");
+
+    /* C 对应组 A b / 组 B b：`Var 0` 必须 OK + 0（否则"修法"误伤合法输入）。 */
+    out = 0xFFFFFFFFu;
+    e = bad_try_always_bad_ref(&a, v0, &out);
+    printf("  违规样例 C：bvar_idx(Var 0) ⇒ %s / out=%u（正确：LZ_OK + 0）\n",
+           lz2_err_name(e), (unsigned)out);
+    vck(e == LZ_E_BAD_REF,
+        "违规样例 C：恒失败的实现把合法的 Var 0 也拒了（答 BAD_REF）",
+        "错误实现没有给出预期的错答案 ⇒ 这条对照失效，须重写");
+    vck(e != LZ_OK,
+        "违规样例 C：即与组 A b / 组 B b 要求的 LZ_OK 不同 ⇒ 那两半能抓出它",
+        "错误实现也答了 OK ⇒ 这条对照失效，须重写");
+
+    /* D 对应组 A 的 binding 三格：`binding_dom(Var 0)` 必须 BAD_REF。 */
+    out = 0u;
+    e = bad_binding_dom_any_tag(&a, v0, &out);
+    printf("  违规样例 D：binding_dom(Var 0) ⇒ %s / out=%u（正确：LZ_E_BAD_REF）\n",
+           lz2_err_name(e), (unsigned)out);
+    vck(e == LZ_OK && out == 0u,
+        "违规样例 D：binding 一侧只判句柄的实现把 Var 0 的域答成 OK + 0",
+        "错误实现没有给出预期的错答案 ⇒ 这条对照失效，须重写");
+    vck(e != LZ_E_BAD_REF,
+        "违规样例 D：即与组 A 的 binding 三格要求的 LZ_E_BAD_REF 不同 ⇒ 它们能抓出它",
+        "错误实现也答了 BAD_REF ⇒ 这条对照失效，须重写");
+
+    /* E 对应组 C 的前两条：两种无效句柄都必须 BAD_REF。 */
+    out = 0u;
+    e = bad_handle_check_skipped(&a, LZ2_TERM_NONE, &out);
+    {
+        lz2_err e2;
+
+        out = 0u;
+        e2 = bad_handle_check_skipped(&a, a.nterms + 100u, &out);
+        printf("  违规样例 E：t == 0 ⇒ %s、t > nterms ⇒ %s"
+               "（正确：两者都是 LZ_E_BAD_REF）\n",
+               lz2_err_name(e), lz2_err_name(e2));
+        vck(e == LZ_OK,
+            "违规样例 E：跳过句柄检查的实现把 t == LZ2_TERM_NONE 答成 LZ_OK",
+            "错误实现没有给出预期的错答案 ⇒ 这条对照失效，须重写");
+        vck(e != LZ_E_BAD_REF && e2 == LZ_OK,
+            "违规样例 E：t > nterms 也答 LZ_OK ⇒ 组 C 前两条抓出它（它俩要 BAD_REF）",
+            "错误实现也把其中一种无效句柄答成 BAD_REF ⇒ 这条对照失效，须重写");
+    }
+
+    /* F 对应组 C 的第三条：`out == NULL` 是编码错误 ⇒ INTERNAL，不是 BAD_REF。 */
+    e = bad_null_out_bad_ref(NULL);
+    printf("  违规样例 F：out == NULL ⇒ %s（正确：LZ_E_INTERNAL）\n",
+           lz2_err_name(e));
+    vck(e == LZ_E_BAD_REF,
+        "违规样例 F：把 out == NULL 折成 BAD_REF（引用错误与编码错误共用哨兵）",
+        "错误实现没有给出预期的错答案 ⇒ 这条对照失效，须重写");
+    vck(e != LZ_E_INTERNAL,
+        "违规样例 F：即与组 C 第三条要求的 LZ_E_INTERNAL 不同 ⇒ 那条断言能抓出它",
+        "错误实现也答了 INTERNAL ⇒ 这条对照失效，须重写");
+}
+
+/* ------------------------------------------------------------------ */
 
 int main(void)
 {
@@ -414,6 +629,7 @@ int main(void)
     test_ambiguity();
     test_bad_handle();
     test_same_on_success();
+    test_violation_samples();
 
     printf("\n结果：通过 %d / 失败 %d\n", g_pass, g_fail);
     if (g_fail != 0) {

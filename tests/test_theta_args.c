@@ -89,6 +89,25 @@
  *     · Θ 逐层推入、逐层比较（组 A 的 4 层满串：`used == 4`）
  *     · 失败方向（组 B/D/E）
  *     · 视图一定回来（组 D，本文件重心）
+ *
+ * ##  违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   四个错误实现，各自模拟本文件钉住的一类决策，全部与实测答案并排断言
+ *   （(a) 错误实现答什么、(b) 实测答什么、(c) 两者不同）：
+ *
+ *     · `bad_ck_ext`           扩展 Θ 视角（`§H-B6-CLOSED` 的旧 ②）+ 失败路径提前
+ *                              return ⇒ B-5 的夹具答"假 YES / used==2"（B-5/B-6 抓），
+ *                              且 Θ 停在深处（D-3/D-5/D-10 抓）；
+ *     · `bad_guard_inc_first`  类别守卫 ② 抢在 ① 之前（`§TODO-B4-INC` 登记的变异）
+ *                              ⇒ D-6/E-1 那一格答 INC 而不是 STUCK；
+ *     · `bad_used_reports_nargs` `out_used` 报实参个数 ⇒ A-3/B-6/C-3 的对账失效；
+ *     · `bad_clamp_nargs`      超上限时静默截断而不是 `ARENA_FULL` ⇒ I-1/I-2 失效。
+ *
+ *   ↯ 反向变异实测（都先复制 `src/` 再改坏，仓库 `src/` 未动；见
+ *     `build/mutB-b15.json`）：
+ *     · `argcheck.c` 的 `*out_used = used;` → `= nargs;` ⇒ B-3/B-6/C-3/D-8/F-6 红，exit 1；
+ *     · 守卫 ① 的 `!dom_univ` 取反（E-1 那一格因此由 ② 接手）⇒ D-6/E-1 红（连带 A-5/A-6），exit 1；
+ *     · `nargs > LZ2_SIG_STACK_ARGS` 的边界 +1 ⇒ I-1/I-2 红，exit 1。
  */
 #include "infer.h"
 #include "sig.h"
@@ -245,6 +264,111 @@ static lz2_err build_world(world *w) {
     it = tbl(it_v, 1u);
     ct = tbl(ct_v, 2u);
     return lz2_ind_indexed(g_a, pt, it, ct, &w->vec);
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾 `[违规样例]` 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 违规样例 A：**扩展 Θ 视角**（历史 EXT 方向）+ 失败路径提前 return。
+ *
+ * 这是 `argcheck.c` 修 ② 之前的那一版：第 j 层在 `Θ' = saved + j` 下 infer
+ * `args[j]`（`Θ'` 的第 i<j 层正是刚 push 的 `infer(args[i])`）。两个缺陷各对应
+ * 本文件已登记的判据：
+ *
+ *   · `args[j]` 里的 `Var i` 因此读到**刚 push 的类型**，而不是外部第 i 层
+ *     ⇒ B-5 的夹具被放行成"假 YES"（B-5/B-6 抓；见 `§H-B6-CLOSED` 的 `[P-a]`）；
+ *   · 不进唯一出口的 `pop_to(saved)`，成功与失败都从循环里直接 `return`
+ *     ⇒ Θ 停在比入口深的位置（D-3/D-5/D-10 抓）。
+ *
+ * 与本节其它 `bad_*` 不同，这一个跑**真实项**：`lz2_try_binding_dom`、`lz2_infer`、
+ * `lz2_is_pi`、`lz2_struct_eq` 都是被钉设施实际用的那几件。两处简化，都只对本节
+ * 的夹具成立（两个夹具的域都是闭的 `Sort 0`）：
+ *   · 判等用 `lz2_struct_eq` 而不是转换 —— 两边的类型都是 `Sort n`，没有 redex；
+ *   · 不做 `ac_subst_prefix` —— 域不引用链上绑定，代换是恒等。 */
+static lz2_verdict bad_ck_ext(lz2_theta *th, lz2_term sig, const lz2_term *args,
+                              uint32_t nargs, uint32_t *used) {
+    lz2_term layer = sig;
+    lz2_fuel fuel = lz2_fuel_default();
+    uint32_t used_local = 0u;
+    uint32_t j;
+
+    if (used != NULL) *used = 0u;
+    for (j = 0u; j < nargs; j += 1u) {
+        lz2_term dom = LZ2_TERM_NONE;
+        lz2_term arg_ty = LZ2_TERM_NONE;
+        lz2_verdict v;
+
+        if (layer == LZ2_TERM_NONE || !lz2_is_pi(g_a, layer)) break;
+        if (lz2_try_binding_dom(g_a, layer, &dom) != LZ_OK) {
+            return lz2_v_err(LZ_E_BAD_REF, layer);
+        }
+        /* 缺陷 ①：在**已经 push 过前 j 个实参类型**的 Θ 下 infer 外部编号的实参 */
+        v = lz2_infer(g_a, NULL, th, &g_delta, fuel, args[j], &arg_ty, &fuel);
+        if (!lz2_v_is_yes(v)) return v;      /* 缺陷 ②：失败路径提前 return，不 pop */
+        if (!lz2_struct_eq(g_a, arg_ty, dom)) {
+            return lz2_v_err(LZ_E_STUCK, args[j]);
+        }
+        used_local += 1u;
+        if (lz2_theta_push_ex(g_a, th, arg_ty, 0u, NULL) != LZ_OK) {
+            return lz2_v_err(LZ_E_INTERNAL, arg_ty);
+        }
+        if (lz2_try_binding_bod(g_a, layer, &layer) != LZ_OK) {
+            return lz2_v_err(LZ_E_BAD_REF, layer);
+        }
+    }
+    if (used != NULL) *used = used_local;
+    return lz2_v_yes();
+}
+
+/* 违规样例 B：类别守卫 ①/② 的**顺序**。
+ *
+ * 模型只保留 `argcheck.c` 的 `ac_kind_guard` 做决策用的四个布尔量
+ * （`dom_univ` / `ty_univ` / `arg_tyish` / 实参自身是不是 `Sort`），
+ * 因为该函数的全部判断就落在这四个量上：
+ *
+ * ```text
+ *   ① !dom_univ && ty_univ && arg_tyish                ⇒ STUCK
+ *   ② !dom_univ && (is_sort(warg) || is_app(wty))      ⇒ INC / CUT_LEVEL
+ * ```
+ *
+ * `good_guard` 是 ① 在前的实现；`bad_guard_inc_first` 只把 ② 挪到 ① 之前
+ * （其余逐字相同）。`§TODO-B4-INC` 登记的正是"② 一旦挪到 ① 之前，
+ * D-6/E-1 立刻变红"。 */
+typedef enum {
+    BADK_YES = 0,
+    BADK_STUCK = 1,
+    BADK_INC_LEVEL = 2
+} bad_kind;
+
+static bad_kind good_guard(int dom_univ, int ty_univ, int arg_tyish, int arg_sort) {
+    if (!dom_univ && ty_univ && arg_tyish) return BADK_STUCK;
+    if (!dom_univ && arg_sort) return BADK_INC_LEVEL;
+    return BADK_YES;
+}
+
+static bad_kind bad_guard_inc_first(int dom_univ, int ty_univ, int arg_tyish,
+                                    int arg_sort) {
+    /* ② 的 `is_sort(warg)` 那一半先判：E-1 的实参正是 `Prop`。
+     * （② 的另一半 `is_app(wty)` 在本节网格里用不到，模型里省略。） */
+    if (!dom_univ && arg_sort) return BADK_INC_LEVEL;
+    if (!dom_univ && ty_univ && arg_tyish) return BADK_STUCK;
+    return BADK_YES;
+}
+
+/* 违规样例 C：把 `out_used` 报成**实参个数**（"给了几个实参就算查过几层"），
+ * 而不是"真的逐层比较过的层数"。`infer.h` 的调用者义务正是用 `out_used` 对账
+ * （"每个实参都被消费"）⇒ 这一格空转，A-3/B-6/C-3 就全部失去咬合力。 */
+static uint32_t bad_used_reports_nargs(uint32_t nargs) {
+    return nargs;
+}
+
+/* 违规样例 D：`nargs` 超缓冲上限时**静默截断**到上限，而不是如实报 `ARENA_FULL`。
+ * `argcheck.c` 的注释点名过这个方向："截断会让 `out_used` 说谎，也会让多出来的
+ * 实参根本不被检查"。 */
+static uint32_t bad_clamp_nargs(uint32_t nargs) {
+    if (nargs > (uint32_t)LZ2_SIG_STACK_ARGS) return (uint32_t)LZ2_SIG_STACK_ARGS;
+    return nargs;
 }
 
 /* ================================================================== */
@@ -722,6 +846,170 @@ int main(void) {
         ck(lz2_v_has_err(v) && v.err == LZ_E_ARENA_FULL,
            "I-1 nargs > LZ2_SIG_STACK_ARGS ⇒ ARENA_FULL（与 H-B2-1 同一条边界）");
         ck(used == 0u, "I-2 且 used == 0（不假装检查过）");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**可区分的错答案**。
+     * 本节断言按三步组织：(a) 错误实现答什么、(b) 实测答什么、(c) 两者不同
+     * （(a)(c) 常常并进同一条，但每条的错答案都写成字面值，不写成 `bad != good`）。 */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    /* ================================================================== */
+    {
+        lz2_term sig2 = pii(srt(0u), pii(srt(0u), srt(0u)));   /* **2 层** */
+        lz2_term b2[2];
+        lz2_term a2[2];
+        lz2_verdict v_good;
+        lz2_verdict v_bad;
+        uint32_t u_good = 99u;
+        uint32_t u_bad = 99u;
+        uint32_t d0;
+        uint32_t d_bad;
+
+        /* ---------------- 违规样例 A：扩展 Θ 视角（B-5 的同一夹具） -------- */
+        b2[0] = srt(1u);      /* 第 1 个 push：Q : Type 0 ⇒ Var 1 */
+        b2[1] = srt(0u);      /* 第 2 个 push：P : Prop   ⇒ Var 0 */
+        a2[0] = vvar(0u);     /* P ✓ */
+        a2[1] = vvar(1u);     /* Q ✗（外部视角；Q 的类型是 Sort 1 ≠ Prop） */
+        d0 = theta_reset(th, b2, 2u);
+
+        v_good = chk(th, sig2, a2, 2u, &u_good);
+        v_bad = bad_ck_ext(th, sig2, a2, 2u, &u_bad);
+
+        ck(lz2_v_is_yes(v_bad) && u_bad == 2u,
+           "**违规样例 A（扩展 Θ 视角）：B-5 的夹具被答成 YES / used==2 —— 假 YES**"
+           "（B-5 要 STUCK、B-6 要 used==1）");
+        ck(lz2_v_has_err(v_good) && v_good.err == LZ_E_STUCK && u_good == 1u &&
+           u_bad != u_good,
+           "实测同一夹具是 STUCK / used==1 ⇒ 错误实现的 YES/2 与它**不同** ⇒ "
+           "B-5/B-6 抓出它");
+        d_bad = lz2_theta_depth(th);
+        ck(d_bad != d0,
+           "**违规样例 A：它还把 Θ 留在比入口深的位置**（漏掉唯一出口的 pop）⇒ "
+           "D-3/D-5/D-10 抓『忘了恢复』");
+        (void)theta_reset(th, b2, 2u);
+
+        /* A（失败路径）：EXT 也会失败（第 1 层给一个类型），而它是从循环里直接
+         * return 的 ⇒ 连 `out_used` 都没写（停在入口的 0），Θ 停在第 0 层 push 之后。 */
+        {
+            lz2_term b1[1];
+            lz2_term af[2];
+            lz2_verdict v_f_bad;
+            lz2_verdict v_f_good;
+            uint32_t u_f_bad = 99u;
+            uint32_t u_f_good = 99u;
+            uint32_t d_f;
+
+            b1[0] = srt(0u);          /* Θ = [P : Prop] ⇒ 入口深度 1 */
+            (void)theta_reset(th, b1, 1u);
+            af[0] = vvar(0u);         /* 第 0 层 ✓ */
+            af[1] = srt(7u);          /* 类型 Sort 8 ≠ Prop ⇒ 第 1 层错 */
+
+            v_f_bad = bad_ck_ext(th, sig2, af, 2u, &u_f_bad);
+            d_f = lz2_theta_depth(th);
+            (void)theta_reset(th, b1, 1u);
+            v_f_good = chk(th, sig2, af, 2u, &u_f_good);
+
+            ck(lz2_v_has_err(v_f_bad) && v_f_bad.err == LZ_E_STUCK &&
+               u_f_bad == 0u && d_f != 1u &&
+               lz2_v_has_err(v_f_good) && v_f_good.err == LZ_E_STUCK &&
+               u_f_good == 1u && lz2_theta_depth(th) == 1u,
+               "**违规样例 A（失败路径）：它答 STUCK 但 out_used 停在 0、Θ 留在 2 层**"
+               "（失败即提前 return ⇒ 唯一出口的两件事都没做）；实测同一条失败路径是 "
+               "STUCK / used==1 / Θ 回到 1 ⇒ D-5/F-6 抓出它");
+        }
+
+        /* ---------------- 违规样例 B：类别守卫 ①/② 的顺序 ---------------- */
+        {
+            lz2_term b1[1];
+            lz2_term a1[1];
+            lz2_term sg;
+            lz2_term wty = LZ2_TERM_NONE;
+            lz2_verdict v_e;
+            lz2_verdict v_ty;
+            uint32_t u_e = 99u;
+            int dom_univ;
+            int ty_univ;
+            int arg_sort;
+            int arg_tyish;
+
+            b1[0] = srt(1u);                /* Θ = [T : Type 0]：Var 0 是一个类型 */
+            (void)theta_reset(th, b1, 1u);
+            sg = pii(vvar(0u), srt(0u));    /* Pi(_ : T). Prop */
+            a1[0] = srt(0u);                /* 实参 = Prop（一个宇宙） */
+
+            v_e = chk(th, sg, a1, 1u, &u_e);
+            /* 四个布尔量按 `ac_kind_guard` 的定义从**真实项**上取：
+             *   wdom = `Var 0`（不是 Sort）、wty = infer(Prop) = `Sort 1`（是）、
+             *   warg = `Prop`（是 Sort ⇒ arg_tyish） */
+            v_ty = lz2_infer(g_a, NULL, th, &g_delta, lz2_fuel_default(),
+                             a1[0], &wty, NULL);
+            dom_univ = lz2_is_sort(g_a, vvar(0u));
+            ty_univ = lz2_is_sort(g_a, wty);
+            arg_sort = lz2_is_sort(g_a, a1[0]);
+            arg_tyish = arg_sort || lz2_is_app(g_a, a1[0]);
+
+            ck(bad_guard_inc_first(dom_univ, ty_univ, arg_tyish, arg_sort) ==
+                   BADK_INC_LEVEL,
+               "**违规样例 B（② 抢在 ① 之前）：E-1 那一格答 INC / CUT_LEVEL**"
+               "（把『实参是宇宙 ⇒ 确定类型错』说成『判不了』）");
+            ck(good_guard(dom_univ, ty_univ, arg_tyish, arg_sort) == BADK_STUCK &&
+               lz2_v_is_yes(v_ty) && lz2_v_has_err(v_e) &&
+               v_e.err == LZ_E_STUCK && u_e == 0u &&
+               bad_guard_inc_first(dom_univ, ty_univ, arg_tyish, arg_sort) !=
+                   good_guard(dom_univ, ty_univ, arg_tyish, arg_sort),
+               "实测同一格是 STUCK / used==0 ⇒ 错误实现的 INC 与它**不同** ⇒ "
+               "E-1/D-6 抓出它（§TODO-B4-INC 预告的正是这一次变色）");
+            ck(good_guard(1, 1, 1, 0) == BADK_YES &&
+               bad_guard_inc_first(1, 1, 1, 0) == BADK_YES,
+               "非恒真：域本身是宇宙（A-5 那一格：`dom_univ=1`）时两个模型都答 YES"
+               " ⇒ 该错误只在『域要元素』那一支出错");
+        }
+
+        /* ---------------- 违规样例 C：`out_used` 的记账 ---------------- */
+        {
+            lz2_term sig1 = pii(srt(0u), srt(0u));    /* **1 层**签名 */
+            lz2_term b1[1];
+            lz2_term a4[4];
+            uint32_t u_c = 99u;
+            lz2_verdict v_c;
+
+            b1[0] = srt(0u);
+            (void)theta_reset(th, b1, 1u);
+            a4[0] = vvar(0u);
+            a4[1] = vvar(0u);
+            a4[2] = vvar(0u);
+            a4[3] = vvar(0u);
+            v_c = chk(th, sig1, a4, 4u, &u_c);
+
+            ck(bad_used_reports_nargs(4u) == 4u,
+               "**违规样例 C（used 报成实参个数）：C-3 那一格答 used==4**"
+               "（把只比较过的 1 层说成 4 层）");
+            ck(lz2_v_is_yes(v_c) && u_c == 1u &&
+               bad_used_reports_nargs(4u) != u_c,
+               "实测同一格是 YES / used==1 ⇒ 错误实现与实测**不同** ⇒ C-3 抓出它");
+            ck(bad_used_reports_nargs(2u) == 2u &&
+               bad_used_reports_nargs(2u) != u_good,
+               "同一个错误实现在 B-5 那一格答 used==2（实测 1）⇒ B-6 也抓它");
+        }
+
+        /* ---------------- 违规样例 D：资源边界（静默截断） ---------------- */
+        {
+            lz2_term a1[1];
+            uint32_t n1 = (uint32_t)LZ2_SIG_STACK_ARGS + 1u;
+            uint32_t u_i = 99u;
+            lz2_verdict v_i;
+
+            a1[0] = vvar(0u);
+            v_i = chk(th, pii(srt(0u), srt(0u)), a1, n1, &u_i);
+            ck(bad_clamp_nargs(n1) == (uint32_t)LZ2_SIG_STACK_ARGS &&
+               bad_clamp_nargs(n1) != n1,
+               "**违规样例 D（静默截断）：nargs > LZ2_SIG_STACK_ARGS 被答成 64**"
+               "（悄悄改小请求、不报 ARENA_FULL）");
+            ck(lz2_v_has_err(v_i) && v_i.err == LZ_E_ARENA_FULL && u_i == 0u &&
+               bad_clamp_nargs(n1) != u_i,
+               "实测同一请求是 ARENA_FULL / used==0 ⇒ 错误实现『假装查了 64 层』"
+               "与它**不同** ⇒ I-1/I-2 抓出它");
+        }
     }
 
     /* ================================================================== */

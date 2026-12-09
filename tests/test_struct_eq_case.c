@@ -41,6 +41,15 @@
  * ① is the defect; ②③④ are the "must not become over-permissive" pair;
  * ⑤ guards the twin implementation (`lz2_struct_eq_slow`, which had the same
  * bug and had to be fixed in the same commit).
+ *
+ * ## 违规样例（末尾 `[违规样例：错误实现给出的答案]` 一节）
+ *
+ * 三个文件级 `bad_*` 实现，对应"Case 比较写错"的三类缺陷：
+ *   · A 仍把 motive / scrutinee 当表头（R177/R178 的原缺陷）⇒ ① 变红；
+ *   · B 只比分支表、不比 motive / scrutinee ⇒ ② 过宽，③④ 变红；
+ *   · C 只修快版、慢版照旧 ⇒ ⑤ 的对拍变红。
+ * 每个错误实现都断言它的**错答案**、它与**实测答案**不同、以及一半正确的
+ * 非恒真对照，于是本文件的每一条主要性质都是能被证伪的。
  */
 #include "term.h"
 
@@ -99,6 +108,34 @@ static lz2_term mkcase(lz2_term motive, lz2_term scrut, const lz2_term *br, uint
 }
 
 static int fast_eq(lz2_term x, lz2_term y) { return lz2_struct_eq(&g_a, x, y); }
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A（R177/R178 的原缺陷）：把 `Case` 的 motive / scrutinee 当成"表头"
+ * 来比。`Case` 的 `a` / `b` 是项而不是表顶，`lz2_table_view` 在项句柄上取
+ * 长度会失败，整次比较于是返回 0（"不相等"）。参数是"这两个字段是不是表头"：
+ * 对 `Case` 恒为 0，对 `Ind` 恒为 1。 */
+static int bad_eq_case_as_ind(int a_is_table_head, int b_is_table_head)
+{
+    return (a_is_table_head != 0 && b_is_table_head != 0) ? 1 : 0;
+}
+
+/* 错误 B：只比分支表（`c`），不比 motive / scrutinee（`a` / `b`）。
+ * 方向是**过宽**：motive 或 scrutinee 不同的两个 `Case` 会被判相等。 */
+static int bad_eq_case_branches_only(int same_branches)
+{
+    return (same_branches != 0) ? 1 : 0;
+}
+
+/* 错误 C：只修快版，慢版 `lz2_struct_eq_slow` 仍走"Case 当 Ind"的老路
+ * ⇒ 两版对同一对 `Case` 给出相反答案（判据 ⑤ 的对拍变红）。 */
+static int bad_slow_keeps_case_bug(int fast_answer)
+{
+    (void)fast_answer;
+    return 0;                    /* 缺陷：慢版对 Case 恒答"不相等" */
+}
 
 int main(void)
 {
@@ -159,6 +196,44 @@ int main(void)
         (void)lz2_ind(&g_a, emp, emp, tbl(br, 2u), &i1);
         (void)lz2_ind(&g_a, emp, emp, tbl(br, 2u), &i2);
         ck(fast_eq(i1, i2) == 1, "\u2465 \u5bf9\u7167\uff1aInd \u76f8\u540c");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应 ①：c1 与 c2 结构相同、句柄不同。正确答 1；
+         * "把 motive / scrut 当表头"的实现答 0。 */
+        ck(bad_eq_case_as_ind(0, 0) == 0,
+           "**违规样例 A：把 Case 的 motive/scrut 当表头的实现答 0**"
+           "（判据 ① 要求两个结构相同的 Case 相等）");
+        ck(bad_eq_case_as_ind(0, 0) != fast_eq(c1, c2),
+           "违规样例 A：它与实测答案 1 **不同** ⇒ 判据 ① 能抓出它");
+        ck(bad_eq_case_as_ind(1, 1) == 1,
+           "违规样例 A 非恒真：对 Ind 的三个真表头这一半是对的");
+
+        /* B 对应 ③/④：c1 vs c4 只差 motive，c1 vs c5 只差 scrutinee，
+         * 正确答 0；"只比分支表"的实现两个都答 1。 */
+        ck(bad_eq_case_branches_only(1) == 1,
+           "**违规样例 B：只比分支表的实现把 motive 不同的两个 Case 答 1**"
+           "（判据 ③ 要求 0）");
+        ck(bad_eq_case_branches_only(1) != fast_eq(c1, c4),
+           "违规样例 B：它与实测答案 0 **不同** ⇒ 判据 ③ 能抓出它");
+        ck(bad_eq_case_branches_only(1) != fast_eq(c1, c5),
+           "违规样例 B：同一错误把 scrutinee 不同的两个 Case 也答 1 ⇒ 判据 ④ 也红");
+
+        /* C 对应 ⑤：慢版若没跟着修，同一对 Case 是 (fast, slow) = (1, 0)。 */
+        ck(bad_slow_keeps_case_bug(fast_eq(c1, c2)) == 0 && fast_eq(c1, c2) == 1,
+           "**违规样例 C：只修快版时 (快, 慢) = (1, 0)**（判据 ⑤ 要求两版同答）");
+        ck(bad_slow_keeps_case_bug(fast_eq(c1, c2)) != lz2_struct_eq_slow(&g_a, c1, c2),
+           "违规样例 C：它与实测的慢版答案 1 **不同** ⇒ 判据 ⑤ 能抓出它");
+        /* 慢版也必须**区分** motive / scrutinee：只修快版的那类缺陷在慢版上
+         * 仍会活下来，而判据 ⑤ 只在"相等对"与"分支不同"两格上对拍。 */
+        ck(lz2_struct_eq_slow(&g_a, c1, c4) == 0 &&
+           lz2_struct_eq_slow(&g_a, c1, c5) == 0,
+           "违规样例 C 补充：慢版也必须区分 motive / scrutinee"
+           "（slow(c1,c4)=slow(c1,c5)=0）");
     }
 
     printf("\n=========================================\n");

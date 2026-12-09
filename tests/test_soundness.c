@@ -62,6 +62,30 @@
  *   而 `Prop : Type 0` ⇒ `(λ (x : Type 0). x) Prop` 应当 YES。
  *   （`test_infer.c` 已经覆盖了这一条，本文件里再覆盖一次，防止修复过头。）
  */
+
+/* ## 违规样例（文件末尾 `[违规样例：错误实现给出的答案]` 一节）
+ *
+ *   七个说得通的错误实现，各自钉住本文件已声明的一条性质（细节见那一节）：
+ *
+ *     · `bad_is_prop_any_sort`             is_prop 只看「是 Sort」、漏掉「层级 == 0」
+ *     · `bad_rpi_skips_prop_premise`       R-PI 漏掉前提 (a)（该类型是命题）
+ *     · `bad_app_ignores_arg_type`         App 只查 arg 有类型、不查它与域可转换（P0-3）
+ *     · `bad_conv_lookup_missing_is_equal` 查不到类型 ⇒ 判相等（conv.h 明禁）
+ *     · `bad_conv_both_stuck_is_equal`     两侧都卡住 ⇒ 判相等（SUBST-ERR 的旧答案）
+ *     · `bad_fold_inc_to_cut_depth`        把一切 INC 折成 CUT_DEPTH、丢掉错误码
+ *     · `bad_lower_keeps_original`         lower 复制失败时保留原件、仍报 LZ_OK
+ *
+ *   ↯ 反向变异实测（在 `$TEMP` 的 src 副本上做，仓库 `src/` 一字未改）：
+ *      每条变异改坏了什么、红在哪条断言，登记在 `build/mutB-b14.json`。
+ *
+ *   **没有对照的性质**：「依赖余域代入 `B[x := a]`」一条（P0-3 ④）在本文件的夹具里
+ *   其实**没有**跑到代入：`λa:Prop.λx:Prop.P` 的余域是 `Π(x:Prop).Prop`，其中
+ *   `Prop` 是 P 的**类型**而不是 P 本身，`mentions_var(cod, 0)` 为假 ⇒ 走的是
+ *   infer.c 的「余域不提被绑变量 ⇒ 代入是恒等式」短路。要真的测代入，需要一个
+ *   **余域依赖绑定变量**的 λ，而那要求先有一个类型是变量的项（本夹具没有）；
+ *   硬构造只会写出一个「恒等式替身」，故此处不设对照（结论记在上面）。
+ */
+
 /* ── `LZ2_HAVE_CONV` 的开关 ────────────────────────────────────────
  *
  * 本文件里 conv 相关的断言被 `#if defined(LZ2_HAVE_CONV)` 隔离。
@@ -719,6 +743,390 @@ static void p0_7_fake_ctx_cannot_widen(sf_fixture *f) {
 
 #endif /* LZ2_HAVE_CONV */
 
+/* ================================================================== */
+/* 违规样例：错误实现必须给出**错误答案**                              */
+/* ================================================================== */
+/* 做法与 `test_obj_env.c` 的 `[违规样例]` 一节相同：在这里构造一个**说得通的**
+ * 错误实现，断言它给出**文档化的错答案**，再断言它与实测答案不同。
+ * 这样同时证明「正确实现」与「错误实现」的答案不同 ⇒ 原判据不是恒真式。
+ *
+ * 每个 helper 只在 `mb14_violation_samples` 里使用；名字都带 `bad_`
+ * 或 `mb14_`，与本文件既有标识符不冲突。 */
+#if defined(LZ2_HAVE_CONV)
+
+/* 错误 A：`is_prop` 只判「T 的类型是一个 Sort」，漏掉「层级 == 0」。
+ *
+ * K-4.8 的前提 (a) 是 `T : Prop`，而「是命题」不是「有类型」，是「类型是 Sort 0」。
+ * 这条错误实现把 `is_prop(Sort 5)` 答成 1（实测是 0），把前提 (a) 判反。 */
+static int bad_is_prop_any_sort(sf_fixture *f, lz2_term T) {
+    lz2_term ty = 0;
+    lz2_verdict v = sf_infer(f, T, &ty);
+
+    if (!lz2_v_is_yes(v)) return 0;
+    return lz2_is_sort(&f->ar, ty);      /* 缺陷：应为 sort_level(ty) == 0 */
+}
+
+/* 错误 B：R-PI 少查一个前提 —— 只要求「两侧都有类型，且两个类型结构相等」，
+ * 不要求那个类型是**命题**（Conv.lean 的四项前提里 (a) 被删掉）。
+ *
+ * 实测它比规则证明得多：Θ = [T : Type 0, x : T, y : T] 上 `conv(y, x)`
+ * 由它答 YES，而实测 `lz2_conv` 是 NO（`Conv.lean` 的 (a) 不成立）。
+ * 这正是 P0-2：判「存在 T 使得 t : T、u : T、T : Prop」，却漏掉最后的 `T : Prop`。 */
+static int bad_rpi_skips_prop_premise(sf_fixture *f, lz2_term t, lz2_term u) {
+    lz2_term tp = 0, tq = 0;
+    lz2_verdict vp = sf_infer(f, t, &tp);
+    lz2_verdict vq = sf_infer(f, u, &tq);
+
+    if (!lz2_v_is_yes(vp) || !lz2_v_is_yes(vq)) return 0;
+    return lz2_struct_eq(&f->ar, tp, tq) ? 1 : 0;   /* 缺陷：漏掉 is_prop(tp) */
+}
+
+/* 错误 C：App 只判 fn 的类型是 Π、且 arg **有类型**，却**不查** arg 的类型
+ * 与域可转换 —— 这就是 P0-3 的原始缺陷（`infer` 的 App 分支不检查参数）。
+ * 它答 YES，并把余域原样当结果类型（连依赖代入都不做）。 */
+static int bad_app_ignores_arg_type(sf_fixture *f, lz2_term fn, lz2_term arg,
+                                    lz2_term *out_ty) {
+    lz2_term fn_ty = 0, arg_ty = 0;
+    lz2_verdict v = sf_infer(f, fn, &fn_ty);
+
+    if (!lz2_v_is_yes(v) || !lz2_is_pi(&f->ar, fn_ty)) return 0;
+    v = sf_infer(f, arg, &arg_ty);
+    if (!lz2_v_is_yes(v)) return 0;
+    *out_ty = lz2_binding_bod(&f->ar, fn_ty);   /* 缺陷：漏掉 conv(arg_ty, dom) */
+    return 1;
+}
+
+/* 错误 D：把「查不到类型」当成「两项相等」。
+ * conv.h 明文禁止把判不了折成 YES（NO / INC / YES 三值不可互相替代）。 */
+static int bad_conv_lookup_missing_is_equal(sf_fixture *f, lz2_term t, lz2_term u) {
+    lz2_term ty = 0;
+    lz2_verdict v;
+
+    if (t == u) return 1;
+    v = sf_infer(f, t, &ty);
+    if (!lz2_v_is_yes(v)) return 1;             /* 缺陷：查不到 ⇒ 判等 */
+    v = sf_infer(f, u, &ty);
+    if (!lz2_v_is_yes(v)) return 1;
+    return lz2_struct_eq(&f->ar, t, u) ? 1 : 0;
+}
+
+/* 错误 E：两侧都「卡住」就判相等。
+ * 修复前的 conv 正是这个答案：`subst` 失败被静默放弃，两侧留下**同一个**残骸
+ * ⇒ `struct_eq` 判相等 ⇒ YES（见 main 里 SUBST-ERR 一节的因果链）。 */
+static int bad_conv_both_stuck_is_equal(lz2_verdict vl, lz2_verdict vr) {
+    return (lz2_v_is_inc(vl) && lz2_v_is_inc(vr)) ? 1 : 0;
+}
+
+/* 错误 F：把一切 INC 折成 `CUT_DEPTH`，并丢掉错误码。
+ * 这正是本文件 SUBST-ERR 段点名的那种「把失败统一折成 CUT_DEPTH 也能全绿」的实现。 */
+static lz2_verdict bad_fold_inc_to_cut_depth(lz2_verdict v) {
+    if (lz2_v_is_inc(v)) return lz2_v_inc(LZ2_CUT_DEPTH, v.at);
+    return v;
+}
+
+/* 错误 G：`lower` 在子项复制失败时**保留原件**，并且仍然报 LZ_OK。
+ * 这是「静默返回半成品」的实现形态（SUBST-ERR 下半段钉的正是它）。 */
+static lz2_err bad_lower_keeps_original(lz2_arena *a, lz2_term t, uint32_t d,
+                                        lz2_term *out) {
+    if (lz2_is_var(a, t)) {
+        uint32_t i = lz2_bvar_idx(a, t);
+        if (i >= d) {
+            lz2_term nv = 0;
+            if (lz2_var(a, i - d, &nv) == LZ_OK) { *out = nv; return LZ_OK; }
+        }
+        *out = t;
+        return LZ_OK;
+    }
+    if (lz2_is_app(a, t)) {
+        lz2_term nf = 0, nx = 0, n = 0;
+        lz2_err ef = bad_lower_keeps_original(a, lz2_app_fn(a, t), d, &nf);
+        lz2_err ex = bad_lower_keeps_original(a, lz2_app_arg(a, t), d, &nx);
+
+        if (ef == LZ_OK && ex == LZ_OK && lz2_app(a, nf, nx, &n) == LZ_OK) {
+            *out = n;
+            return LZ_OK;
+        }
+        *out = t;                  /* 缺陷：复制失败就把原件留下 */
+        return LZ_OK;              /* 缺陷：并且仍然报告成功 */
+    }
+    *out = t;
+    return LZ_OK;
+}
+
+/* 一节：错误实现的答案必须是**错的**（否则原判据是恒真式）。
+ *
+ * 每条断言点明三件事：哪个错误实现、它答什么、原判据的哪一条能抓出它。 */
+static void mb14_violation_samples(sf_fixture *f) {
+    lz2_term s0 = 0, s5 = 0, s6 = 0;
+    lz2_verdict v;
+    int ip = -1;
+
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    if (lz2_sort(&f->ar, 0u, &s0) != LZ_OK ||
+        lz2_sort(&f->ar, 5u, &s5) != LZ_OK ||
+        lz2_sort(&f->ar, 6u, &s6) != LZ_OK) {
+        printf("  arena full\n");
+        return;
+    }
+
+    /* ---- A：is_prop 只看「是 Sort」、不看层级（P0-2 ①） ---- */
+    {
+        lz2_term p = 0;
+        int ip_p = -1;
+
+        lz2_theta_clear(f->th);
+        v = sf_is_prop(f, s5, &ip);
+        ck_fixed(bad_is_prop_any_sort(f, s5) == 1,
+                 "**违规样例 A：`is_prop` 只判「类型是某个 Sort」、漏掉「层级 == 0」**"
+                 " ⇒ 它把 is_prop(Sort 5) 答成 1（Sort 5 的类型 Sort 6 也是 Sort）");
+        ck_fixed(lz2_v_is_yes(v) && ip == 0 && bad_is_prop_any_sort(f, s5) != ip,
+                 "违规样例 A：即与实测 is_prop(Sort 5) = 0 **不同** ⇒ "
+                 "P0-2 ① 的「is_prop(Sort 5) = 0 ⇒ 前提 (a) 不成立」一条能抓出它");
+        /* 非恒真：在真的命题居民上，错误实现与实测**一致** */
+        (void)lz2_theta_push_ex(&f->ar, f->th, s0, 900u, NULL);
+        lz2_var(&f->ar, 0u, &p);
+        v = sf_is_prop(f, p, &ip_p);
+        ck_fixed(lz2_v_is_yes(v) && ip_p == 1 && bad_is_prop_any_sort(f, p) == 1,
+                 "违规样例 A 非恒真：在「P : Prop」的真命题上错误实现也答 1（与实测一致）"
+                 " ⇒ 上一条不是「凡 bad 必与 good 不同」的恒真式");
+        lz2_theta_clear(f->th);
+    }
+
+    /* ---- B：R-PI 漏掉「该类型是命题」这个前提 ---- */
+    {
+        lz2_term s1 = 0, in_x = 0, in_y = 0, tvar = 0, px = 0, py = 0;
+        lz2_term tx = 0, ty = 0;
+        int r_real, r_lying, r_bad, ip_t = -1;
+
+        lz2_theta_clear(f->th);
+        lz2_sort(&f->ar, 1u, &s1);
+        /*  Θ = [T : Type 0, x : T, y : T]。照 `push_ex` 的契约写**推入时刻**的
+         *  自然索引：push T 是闭项 Sort 1；push x 时 T 是 Var 0；push y 时 T 是 Var 1。
+         *  栈顶（sp=3）视角：Var0 = y，Var1 = x，Var2 = T。 */
+        lz2_var(&f->ar, 0u, &in_x);
+        lz2_var(&f->ar, 1u, &in_y);
+        (void)lz2_theta_push_ex(&f->ar, f->th, s1, 910u, NULL);
+        (void)lz2_theta_push_ex(&f->ar, f->th, in_x, 911u, NULL);
+        (void)lz2_theta_push_ex(&f->ar, f->th, in_y, 912u, NULL);
+        lz2_var(&f->ar, 2u, &tvar);
+        lz2_var(&f->ar, 1u, &px);
+        lz2_var(&f->ar, 0u, &py);
+
+        r_real  = sf_conv_bool(f, -1, py, px);
+        r_lying = sf_conv_bool(f,  1, py, px);   /* 把 is_prop 传成恒真 */
+        r_bad   = bad_rpi_skips_prop_premise(f, py, px);
+        (void)sf_infer(f, px, &tx);
+        (void)sf_infer(f, py, &ty);
+        v = sf_is_prop(f, tvar, &ip_t);
+
+        ck_fixed(lz2_struct_eq(&f->ar, tx, tvar) &&
+                     lz2_struct_eq(&f->ar, ty, tvar) &&
+                     lz2_v_is_yes(v) && ip_t == 0,
+                 "违规样例 B 的前提自检：x、y 的类型都是 T，而 is_prop(T) = 0 "
+                 "⇒ R-PI 的前提 (a) 确实**不成立**");
+        ck_fixed(r_lying == 1,
+                 "**违规样例 B：把 `is_prop` 传成恒真的实现** ⇒ 它答 YES"
+                 "（本文件开头点名的正是这种实现：只要 isProp 恒真就 YES）");
+        ck_fixed(r_real == 0 && r_lying != r_real,
+                 "违规样例 B：即与实测 lz2_conv = NO **不同** ⇒ P0-2 ② 的"
+                 "「前提 (a) 不成立 ⇒ 不得判等」一族断言能抓出它");
+        ck_fixed(r_bad == 1 && r_real == 0,
+                 "违规样例 B'：手写的 R-PI **漏掉前提 (a)**（不查该类型是不是命题）"
+                 " ⇒ 它同样答 YES，与实测 NO 相反");
+        ck_fixed(bad_rpi_skips_prop_premise(f, s5, s6) == 0,
+                 "违规样例 B' 非恒真：它仍要求两侧都有类型、且两个类型结构相等 "
+                 "⇒ 对 conv(Sort 5, Sort 6) 答 0（与实测一致），不是「凡比较皆 YES」");
+        lz2_theta_clear(f->th);
+    }
+
+    /* ---- C：App 不检查参数类型（P0-3 ①） ---- */
+    {
+        lz2_term v0 = 0, s1 = 0, lam_prop = 0, lam_type = 0, app = 0;
+        lz2_term ty = 0, bad_ty = 0;
+        int bad_yes;
+
+        lz2_theta_clear(f->th);
+        lz2_sort(&f->ar, 1u, &s1);
+        lz2_var(&f->ar, 0u, &v0);
+        lz2_lam(&f->ar, s0, v0, 920u, &lam_prop);       /* λ (x : Prop). x    */
+        lz2_lam(&f->ar, s1, v0, 921u, &lam_type);       /* λ (y : Type 0). y */
+        lz2_app(&f->ar, lam_prop, lam_type, &app);
+
+        v = sf_infer(f, app, &ty);
+        bad_yes = bad_app_ignores_arg_type(f, lam_prop, lam_type, &bad_ty);
+
+        ck_fixed(bad_yes == 1,
+                 "**违规样例 C：App 只查 arg 有类型、不查它与域可转换**（P0-3 的原始缺陷）"
+                 " ⇒ 对 infer((λx:Prop.x)(λy:Type0.y)) 答 YES");
+        ck_fixed(bad_yes == 1 && !lz2_v_is_yes(v),
+                 "违规样例 C：即与实测（INC + LZ_E_STUCK，不是 YES）**不同** ⇒ "
+                 "P0-3 ① 的「不得 YES」与「拒绝码是 LZ_E_STUCK」两条能抓出它");
+        ck_fixed(is_sort_n(&f->ar, bad_ty, 0u),
+                 "违规样例 C：它给出的类型是余域 Prop（Sort 0）—— 错答案可读，不是未定义");
+        ck_fixed(bad_app_ignores_arg_type(f, s5, lam_type, &bad_ty) == 0,
+                 "违规样例 C 非恒真：fn 不是 Π（Sort 5 的类型 Sort 6）时它照样拒绝");
+    }
+
+    /* ---- D：查不到类型 ⇒ 判相等（P0-7 的反面） ---- */
+    {
+        lz2_term v0 = 0, v1 = 0;
+        int r_real, r_bad;
+
+        lz2_theta_clear(f->th);
+        lz2_var(&f->ar, 0u, &v0);
+        lz2_var(&f->ar, 1u, &v1);
+        r_real = sf_conv_bool(f, -1, v0, v1);
+        r_bad  = bad_conv_lookup_missing_is_equal(f, v0, v1);
+
+        ck_fixed(r_bad == 1,
+                 "**违规样例 D：把「查不到类型」当作「两项相等」**"
+                 "（conv.h 明文禁止把判不了折成 YES）⇒ 空 Θ 上 conv(Var0, Var1) 答 YES");
+        ck_fixed(r_real == 0 && r_bad != r_real,
+                 "违规样例 D：即与实测 NO **不同** ⇒ P0-7 的"
+                 "「空 env：conv(Var0,Var1) = NO（没被洗成 YES）」能抓出它");
+        ck_fixed(bad_conv_lookup_missing_is_equal(f, s5, s6) == 0,
+                 "违规样例 D 非恒真：两侧类型都查得到时它退回结构比较，"
+                 "对 Sort 5 / Sort 6 仍答 0（与实测一致）");
+    }
+
+    /* ---- E/F：资源耗尽时给出的答案形状（SUBST-ERR） ---- */
+    {
+        enum { MB14_CAP = 48, MB14_LEVELS = 8 };
+        static unsigned char mb_buf[LZ2_ARENA_MIN(MB14_CAP)];
+        lz2_arena ma;
+        lz2_term ms0 = 0, ms1 = 0, id_lam = 0, mlhs = 0, mrhs = 0;
+        lz2_term rt = 0, ru = 0;
+        lz2_delta md;
+        uint32_t mdb[64];
+        lz2_conv_hooks mh;
+        lz2_fuel mf;
+        lz2_verdict mv, vl, vr, folded;
+        uint32_t i;
+        int built = 1;
+
+        if (lz2_arena_init(&ma, mb_buf, sizeof mb_buf, (lz2_term)MB14_CAP) != LZ_OK) {
+            built = 0;
+        }
+        if (built) {
+            lz2_term dom = 0, vx = 0, vv = 0, bod = 0;
+            if (lz2_sort(&ma, 0u, &dom) != LZ_OK) built = 0;
+            if (built && lz2_var(&ma, 0u, &vx) != LZ_OK) built = 0;
+            /* 体用 `x x`：每一步 β 都**必然**分配（与共享/复制策略无关）。 */
+            if (built && lz2_app(&ma, vx, vx, &vv) != LZ_OK) built = 0;
+            if (built && lz2_lam(&ma, dom, vv, 930u, &bod) != LZ_OK) built = 0;
+            id_lam = bod;
+            if (built && lz2_sort(&ma, 0u, &ms0) != LZ_OK) built = 0;
+            if (built && lz2_sort(&ma, 1u, &ms1) != LZ_OK) built = 0;
+            mlhs = ms0;
+            mrhs = ms1;
+            for (i = 0; built && i < (uint32_t)MB14_LEVELS; i++) {
+                lz2_term nl = 0, nr = 0;
+                if (lz2_app(&ma, id_lam, mlhs, &nl) != LZ_OK) { built = 0; break; }
+                if (lz2_app(&ma, id_lam, mrhs, &nr) != LZ_OK) { built = 0; break; }
+                mlhs = nl;
+                mrhs = nr;
+            }
+        }
+        ck_fixed(built,
+                 "违规样例 E/F 的夹具：48 项的 arena 里建出两侧各 8 层的 β 链"
+                 "（够建、不够把两侧归约完）");
+        if (built) {
+            lz2_delta_init(&md, mdb, 64u);
+            mf = lz2_fuel_default();
+            mf.red = 0xFFFFFFFFu;
+            mh.type_of = NULL;
+            mh.is_prop = NULL;
+            mh.ctx = NULL;
+            mh.fuel = &mf;
+            mh.binders_entered = NULL;
+            mv = lz2_conv(&ma, NULL, &md, &mh, mlhs, mrhs);
+            vl = lz2_whnf_no_delta(&ma, mlhs, &rt);
+            vr = lz2_whnf_no_delta(&ma, mrhs, &ru);
+
+            ck_fixed(!lz2_v_is_yes(mv) && lz2_v_is_inc(mv),
+                     "违规样例 E 的实测侧：这一对在小 arena 上**不是 YES**，而是 INC"
+                     "（下面两条说明错误的答案长什么样）");
+            ck_fixed(bad_conv_both_stuck_is_equal(vl, vr) == 1,
+                     "**违规样例 E：两侧都「卡住」就判相等** ⇒ 它答 YES，"
+                     "正是修复前 conv 在同一输入上的实测答案（残骸相同 ⇒ struct_eq 相等）");
+            ck_fixed(bad_conv_both_stuck_is_equal(vl, vr) != (lz2_v_is_yes(mv) ? 1 : 0),
+                     "违规样例 E：即与实测答案**不同** ⇒ SUBST-ERR 的"
+                     "「conv 不得 YES」一条能抓出它");
+            folded = bad_fold_inc_to_cut_depth(mv);
+            ck_fixed(lz2_v_is_inc(folded) && folded.cut == LZ2_CUT_DEPTH &&
+                         mv.cut == LZ2_CUT_RESOURCE,
+                     "**违规样例 F：把一切 INC 折成 `CUT_DEPTH`** ⇒ 它答 DEPTH，"
+                     "实测是 RESOURCE ⇒「cut 必须是 CUT_RESOURCE」一条能抓出它");
+            ck_fixed(!lz2_v_has_err(folded) && lz2_v_has_err(mv) &&
+                         mv.err == LZ_E_ARENA_FULL,
+                     "违规样例 F：折叠后错误码丢了（它没有 err），而实测必须是 E_ARENA_FULL"
+                     " ⇒「err 必须是 E_ARENA_FULL」一条能抓出它");
+        }
+    }
+
+    /* ---- G：lower 静默返回半成品（SUBST-ERR 下半段） ---- */
+    {
+        enum { MB14_LOW_CAP = 16 };
+        static unsigned char mb_low[LZ2_ARENA_MIN(MB14_LOW_CAP)];
+        lz2_arena la;
+        lz2_term cur = 0, out = 0, bad_out = 0;
+        lz2_err le = LZ_OK, be = LZ_OK;
+        uint32_t i;
+        int built = 1;
+
+        if (lz2_arena_init(&la, mb_low, sizeof mb_low, (lz2_term)MB14_LOW_CAP) != LZ_OK) {
+            built = 0;
+        }
+        if (built) {
+            lz2_term root = 0;
+            if (lz2_sort(&la, 5u, &root) != LZ_OK) built = 0;
+            cur = root;
+            for (i = 0; built && i < 12u; i++) {
+                lz2_term nx = 0;
+                if (lz2_app(&la, cur, root, &nx) != LZ_OK) { built = 0; break; }
+                cur = nx;
+            }
+        }
+        ck_fixed(built,
+                 "违规样例 G 的夹具：16 项的 arena 里建出 12 层 App"
+                 "（lower 要为每个节点再分配一个 ⇒ 必然失败）");
+        if (built) {
+            le = lz2_lower(&la, cur, 1u, &out);
+            be = bad_lower_keeps_original(&la, cur, 1u, &bad_out);
+            ck_fixed(be == LZ_OK,
+                     "**违规样例 G：`lower` 在复制失败时保留原件、仍报 LZ_OK**"
+                     " ⇒ 它答 LZ_OK（输出是半成品）");
+            ck_fixed(le != LZ_OK && be != le,
+                     "违规样例 G：即与实测的失败**不同** ⇒ SUBST-ERR 下半段的"
+                     "「lz2_lower 不得返回 LZ_OK」能抓出它");
+        }
+        /* 非恒真：资源充足时它与正确实现给出**结构相同**的项（只在失败路径上作弊） */
+        {
+            lz2_term good = 0, bad2 = 0, cur2 = s5;
+            lz2_err ge, bb;
+            int ok2 = 1;
+
+            for (i = 0; ok2 && i < 3u; i++) {
+                lz2_term nx = 0;
+                if (lz2_app(&f->ar, cur2, s5, &nx) != LZ_OK) ok2 = 0;
+                else cur2 = nx;
+            }
+            if (ok2) {
+                ge = lz2_lower(&f->ar, cur2, 1u, &good);
+                bb = bad_lower_keeps_original(&f->ar, cur2, 1u, &bad2);
+                ck_fixed(ge == LZ_OK && bb == LZ_OK &&
+                             lz2_struct_eq(&f->ar, good, bad2),
+                         "违规样例 G 非恒真：资源充足时它给出与 lz2_lower 结构相同的项"
+                         "（只在耗尽路径上作弊）");
+            } else {
+                ck_fixed(0, "违规样例 G 的非恒真对照没建起来（大 arena 分配失败）");
+            }
+        }
+    }
+}
+
+#endif /* LZ2_HAVE_CONV */
+
 /* ------------------------------------------------------------------ */
 
 int main(void) {
@@ -898,6 +1306,11 @@ int main(void) {
             }
         }
     }
+
+#if defined(LZ2_HAVE_CONV)
+    /* 违规样例（见 `mb14_violation_samples` 上方的说明）：错误实现必须给出错误答案。 */
+    mb14_violation_samples(&f);
+#endif
 
     printf("\n=================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

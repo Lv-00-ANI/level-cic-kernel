@@ -23,6 +23,12 @@
  *   3  `load` 耗时 **<= 4000 ms**（实测 4000 条约 66 ms ⇒ 上界是实测的 ~60 倍，只能抓数量级回退）
  *   4  `locate(name)` 能返回一个对象（同名不影响可达性），且报 `conflict`（重复被如实报告）
  *   5  打印实测毫秒数 —— 即使绿色，漂移也能被看见
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *   五个错误实现，覆盖本文件钉住的性质：流尺寸漏掉 28 字节头部、count 按不同名字
+ *   去重、Θ(n²) 耗时模型越过悬崖上界、以及 load 漏插名字下标 / 重名冲突被静默吞掉。
+ *   时间预算那条同时断言"错误模型越界"与"实测没有越界"。
  */
 #include "obj.h"
 #include "term.h"
@@ -119,6 +125,50 @@ static double ms_since(clock_t t0)
     return 1000.0 * (double)(clock() - t0) / (double)CLOCKS_PER_SEC;
 }
 
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：记录尺寸算成 64 字节，忘了 28 字节头部 ⇒ 4000 条时流是 256000 字节，
+ * 而不是实测 / 判据 1 钉住的 28 + 64*n = 256028。 */
+static size_t bad_stream_size(uint32_t n)
+{
+    return (size_t)n * 64u;
+}
+
+/* 错误 B：把 count 报成"不同名字的个数"（重名去重）⇒ 4000 条同名声明答 1，
+ * 而判据 2 要求 count == N。 */
+static uint32_t bad_count_distinct(uint32_t n, uint32_t distinct_names)
+{
+    (void)n;
+    return distinct_names;
+}
+
+/* 错误 C：若每个同名插入都重扫一遍名字桶（Θ(n²)），按审核实测 5000 条 104 ms 外推，
+ * 40000 条就是 104×(40000/5000)² = 6656 ms，越过 4000 ms 的悬崖上界。
+ * 判据 3 的预算只抓这种数量级回退。 */
+static double bad_quadratic_load_ms(uint32_t n)
+{
+    double r = (double)n / 5000.0;
+
+    return 104.0 * r * r;
+}
+
+/* 错误 D：load 漏掉"把名字写进名字下标"那一步 ⇒ 载入的名字对 locate 不可见
+ * （拿不到可用句柄），判据 4 要的"能返回一个对象"落空。 */
+static int bad_name_visible(int inserted)
+{
+    (void)inserted;
+    return 0;
+}
+
+/* 错误 E：重名被静默吞掉，冲突句柄永远不返回 ⇒ 判据 4 的第二条变红。 */
+static lz2_handle bad_conflict_handle(int duplicates)
+{
+    (void)duplicates;
+    return LZ2_HANDLE_NONE;
+}
+
 int main(void)
 {
     lz2_obj_pool *pa;
@@ -187,6 +237,51 @@ int main(void)
     ck(lz2_obj_locate(&g_b, pb, b_nm, LZ2_HANDLE_NONE, &conflict) == LZ_OK,
        "4: locate(name) => OK (same names do not break reachability)");
     ck(conflict != LZ2_HANDLE_NONE, "4: and the duplicate is reported honestly (a conflict handle comes back)");
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        lz2_handle hloc = LZ2_HANDLE_NONE;
+
+        /* A 对应判据 1：流尺寸漏掉 28 字节头部。 */
+        ck(bad_stream_size(NDUP) == 256000u,
+           "**违规样例 A：漏头部的流尺寸把 4000 条答成 256000 字节**"
+           "（判据 1 是 28 + 64*n = 256028）");
+        ck(bad_stream_size(NDUP) != g_len,
+           "违规样例 A：与实测 g_len 不同 ⇒ 判据 1 的精确尺寸断言能抓出它");
+
+        /* B 对应判据 2：count 按不同名字去重。 */
+        ck(bad_count_distinct(NDUP, 1u) == 1u,
+           "**违规样例 B：按不同名字去重的 count 把 4000 条答成 1**（判据 2 要求 N）");
+        ck(bad_count_distinct(NDUP, 1u) != lz2_obj_count(pb),
+           "违规样例 B：与实测 count==4000 不同 ⇒ 判据 2 能抓出它");
+
+        /* C 对应判据 3：二次方耗时模型越界，而实测没有。 */
+        ck(bad_quadratic_load_ms(40000u) > LOAD_BUDGET_MS,
+           "**违规样例 C：Θ(n²) 的耗时模型在 40000 条处答 6656.0 ms，越过 4000 ms 悬崖**"
+           "（判据 3 的预算抓的正是这种数量级回退）");
+        ck(load_ms <= LOAD_BUDGET_MS,
+           "违规样例 C 的对照：**实测** load_ms 没有越过预算 ⇒ 判据 3 的实测值与错误模型可区分");
+        ck(bad_quadratic_load_ms(NDUP) < LOAD_BUDGET_MS,
+           "违规样例 C 非恒真：模型在 4000 条处只有约 66.6 ms —— 上界只抓数量级回退");
+
+        /* D 对应判据 4：load 漏插名字下标，名字对 locate 不可见。 */
+        ck(bad_name_visible(1) == 0,
+           "**违规样例 D：漏插名字下标的 load 让载入的名字拿不到句柄**"
+           "（判据 4 要求 locate 返回一个可用对象）");
+        ck(lz2_obj_locate(&g_b, pb, b_nm, LZ2_HANDLE_NONE, &hloc) == LZ_OK &&
+           hloc != LZ2_HANDLE_NONE,
+           "违规样例 D 的对照：实测 load 之后 locate(name) 仍返回句柄 ⇒ 判据 4 能抓出漏插的实现");
+
+        /* E 对应判据 4：重名冲突被静默吞掉。 */
+        ck(bad_conflict_handle(1) == LZ2_HANDLE_NONE,
+           "**违规样例 E：重名冲突被静默吞掉 ⇒ conflict 句柄答 NONE**"
+           "（判据 4 要求它非 NONE）");
+        ck(bad_conflict_handle(1) != conflict,
+           "违规样例 E：与实测的非 NONE 冲突句柄不同 ⇒ 判据 4 能抓出它");
+    }
 
     printf("\n======================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

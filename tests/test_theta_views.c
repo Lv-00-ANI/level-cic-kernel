@@ -8,6 +8,18 @@
  * regressions, and the two defects found in .
  *
  * All output is ASCII on purpose (the console is GBK). */
+
+/* ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *   六个错误实现，都是 argcheck / 调用方这一层「说得通的错法」：
+ *     · A  lift-then-subst（A1 的 bug 形状）        ⇒ ARG-1/ARG-2 的 YES 变红；
+ *     · B  前置条件漏 `nargs > 0u`                  ⇒ ARG-3a/ARG-3b 变红；
+ *     · C  `out_used` 一律报 nargs                  ⇒ ARG-4/ARG-6 的 used 变红；
+ *     · D  失败出口忘 pop（Θ 多留一层）              ⇒ ARG-5 的 depth-restored 变红；
+ *     · E  见域剩 Var 0 就拒绝（x_j 依赖误判）        ⇒ ARG-7b 的 YES 变红；
+ *     · G  把实参 lift 到外部视角再查                ⇒ CONSTR-2/CONSTR-3 变红。
+ *   ↯ 反向变异实测（只在 TEMP 的 src 副本上改坏）见 build/mutB-b16.json。
+ */
 #include "infer.h"
 #include "sig.h"
 #include "term.h"
@@ -923,6 +935,219 @@ static void case_section(void) {
 }
 
 /* ================================================================== */
+/* 违规样例用的错误实现                                                */
+/* ================================================================== */
+/* 每个 `bad_*` 都是这一层「说得通的错法」：实现者在容易走岔的地方真的会写成
+ * 的另一版。末尾 `[违规样例]` 一节逐个断言它们给出**错答案**，并断言该答案与
+ * 实测答案不同 —— 于是本文件那些 ck 不是恒真式，而是真的能区分对与错。 */
+
+/* 错误 A：先把域整体 `lift` j 层、再代前 j 个实参（lift-then-subst）。
+ * `infer.h` 的调用者义务与 `argcheck.c` 的 ④ 段注释都点名过这个形状：lift 把
+ * 链上 binder 推到 `Var j..2j-1`，随后的代入代不到它们，反而改到已经落在
+ * `0..j-1` 的外部引用 ⇒ 域与实参类型双双被错改，合法签名被判 STUCK。 */
+static lz2_err bad_ac_prefix_lift_then_subst(lz2_arena *a, lz2_term dom,
+                                             const lz2_term *args, uint32_t k,
+                                             lz2_term *out) {
+    lz2_term rev[LZ2_SIG_STACK_ARGS];
+    lz2_term lifted = LZ2_TERM_NONE;
+    uint32_t i;
+
+    *out = dom;
+    if (k == 0u) return LZ_OK;
+    if (lz2_lift(a, dom, k, &lifted) != LZ_OK) return LZ_E_INTERNAL;
+    for (i = 0u; i < k; i += 1u) rev[i] = args[k - 1u - i];
+    return lz2_subst_var(a, lifted, k, rev, out);
+}
+
+/* 错误 B：前置条件漏掉 `nargs > 0u` 这一半。
+ * 正确写法是 `nargs > 0u && (args == NULL || sig == NONE)`：nargs == 0 时
+ * 「NULL 实参 + 任意签名」是合法的恒等检查（ARG-3a/ARG-3b 钉的就是它）。 */
+static int bad_precondition_ok(const lz2_term *args, lz2_term sig) {
+    return (args != NULL && sig != LZ2_TERM_NONE) ? 1 : 0;
+}
+
+/* 错误 C：`out_used` 一律报 nargs，丢掉「循环停在第几层」这个事实。
+ * 正确实现只在真正通过一层时 `used += 1`（ARG-4/ARG-5/ARG-6 分别钉 1/1/0）。 */
+static uint32_t bad_used_reports_nargs(uint32_t nargs) { return nargs; }
+
+/* 错误 D：失败出口忘了 `lz2_theta_pop_to(th, saved)`（把循环里的 break 写成提前
+ * return）⇒ Θ 比入口多留一层。正确实现只有一个出口，且在那里无条件恢复。 */
+static uint32_t bad_depth_after_failure(uint32_t saved) { return saved + 1u; }
+
+/* 错误 E：代完之后域里还剩 `Var 0` 就拒绝 —— 即 `argcheck.c` 明确否决的那条
+ * 「域是否仍引用 x_j」检查。它把调用者 Θ 的残留最内层变量误当成依赖。 */
+static int bad_domain_mentions_xj_rejects(uint32_t bvar_idx) {
+    return (bvar_idx == 0u) ? 1 : 0;
+}
+
+/* 错误 G：调用方把实参 lift 到「外部视角」再交给 argcheck。
+ * `infer.c` 的 CTOR-RESIDUAL 注释点名过这个旧缺陷：非空 Θ 下带变量的实参被抬
+ * 出 Θ 的层数 ⇒ 合法的 `Construct` 被假拒（空 Θ 时 lift 恒等，所以它长期没被发现）。 */
+static lz2_verdict bad_lift_args_then_argcheck(lz2_arena *a, lz2_theta *th,
+                                               lz2_delta *dl, lz2_term sig,
+                                               const lz2_term *args, uint32_t nargs,
+                                               uint32_t lift_by, uint32_t *out_used) {
+    lz2_term lifted[LZ2_SIG_STACK_ARGS];
+    uint32_t i;
+
+    if (nargs > (uint32_t)LZ2_SIG_STACK_ARGS) return lz2_v_err(LZ_E_ARENA_FULL, sig);
+    for (i = 0u; i < nargs; i += 1u) {
+        lifted[i] = args[i];
+        if (lz2_lift(a, args[i], lift_by, &lifted[i]) != LZ_OK)
+            return lz2_v_err(LZ_E_INTERNAL, args[i]);
+    }
+    return lz2_check_args_against_sig(a, NULL, th, dl, lz2_fuel_default(), sig,
+                                      lifted, nargs, out_used);
+}
+
+/* ------------------------------------------------------------------ */
+/* [违规样例] 错误实现必须给出**错误答案**                              */
+/* ------------------------------------------------------------------ */
+static void violation_section(void) {
+    lz2_term base[3];
+    lz2_term args[3];
+    lz2_term sig, inner = LZ2_TERM_NONE, dom = LZ2_TERM_NONE;
+    lz2_term lhs_bad = LZ2_TERM_NONE, arg_ty = LZ2_TERM_NONE;
+    lz2_verdict v_good, v_bad, cv_bad;
+    lz2_conv_hooks hk;
+    lz2_fuel fu = lz2_fuel_default();
+    uint32_t used = 99u, used_good = 0u, d0, d1;
+
+    printf("\n[违规样例：错误实现给出的答案]\n");
+
+    hk.type_of = NULL; hk.is_prop = NULL; hk.ctx = NULL; hk.fuel = &fu;
+    hk.binders_entered = NULL;
+
+    /* ---- A：lift-then-subst（A1 的 bug 形状） ----
+     * ARG-1 夹具：Θ=[Q:Type0, P:Prop, x:P]，sig = Pi(_:Sort1). Pi(_:Var2). Sort0。
+     * j=1 的域是 Var 2。正确做法「不 lift、直接代前 1 个实参」得到 Var 1 = P
+     * （ARG-1 实测 YES）；先 lift 一层再代得到 Var 2 = Q : Type 0，与实参类型
+     * P : Prop 不等 ⇒ 正确实现在这里会答 STUCK。 */
+    base[0] = srt(1u); base[1] = srt(0u); base[2] = vvar(0u);
+    (void)theta_set(base, 3u);
+    sig = pii(srt(1u), pii(vvar(2u), srt(0u)));
+    args[0] = vvar(2u); args[1] = vvar(0u);
+    used = 99u;
+    v_good = lz2_check_args_against_sig(&g_a, NULL, g_th, &g_dl, lz2_fuel_default(),
+                                        sig, args, 2u, &used);
+    (void)lz2_try_binding_bod(&g_a, sig, &inner);
+    (void)lz2_try_binding_dom(&g_a, inner, &dom);
+    (void)lz2_infer(&g_a, NULL, g_th, &g_dl, lz2_fuel_default(), args[1], &arg_ty, NULL);
+    if (bad_ac_prefix_lift_then_subst(&g_a, dom, args, 1u, &lhs_bad) != LZ_OK)
+        printf("  warn: 违规样例 A 的 lift/subst 失败\n");
+    pdump("bad A lhs", lhs_bad);
+    cv_bad = lz2_conv_core(&g_a, NULL, &g_dl, &hk, 0u, arg_ty, lhs_bad);
+    pv("bad A conv(lhs, arg_ty)", cv_bad);
+    printf("    (好实现: %s used=%u；域 %u -> 实参类型 %u)\n", kname(v_good),
+           (unsigned)used, (unsigned)dom, (unsigned)arg_ty);
+    ck(lz2_v_is_no(cv_bad),
+       "**违规样例 A：lift-then-subst 的错误实现在 ARG-1 的 j=1 上答 NO**"
+       "（域被抬成 Var 2 = Q : Type 0，与实参类型 P : Prop 不等 ⇒ 会被判 STUCK）");
+    ck(lz2_v_is_no(cv_bad) && lz2_v_is_yes(v_good) && used == 2u,
+       "违规样例 A：该错答案与实测的 YES used=2 不同 ⇒ ARG-1"
+       "「YES（no lift, single shift）」抓它");
+
+    /* ---- B：前置条件漏 `nargs > 0u`（ARG-3 的边界） ---- */
+    base[0] = srt(0u);
+    (void)theta_set(base, 1u);
+    used = 99u;
+    v_good = lz2_check_args_against_sig(&g_a, NULL, g_th, &g_dl, lz2_fuel_default(),
+                                        srt(0u), NULL, 0u, &used);
+    printf("    ARG-3a 实测: %s used=%u\n", kname(v_good), (unsigned)used);
+    ck(bad_precondition_ok(NULL, srt(0u)) == 0,
+       "**违规样例 B：漏掉 `nargs > 0u` 的前置条件实现把 ARG-3a"
+       "（nargs=0、args=NULL、sig=Prop）答成 BAD_REF**（合法调用被拒）");
+    ck(bad_precondition_ok(NULL, srt(0u)) == 0 && lz2_v_is_yes(v_good) && used == 0u,
+       "违规样例 B：该错答案与实测的 YES used=0 不同 ⇒ ARG-3a 抓它");
+    used = 99u;
+    v_good = lz2_check_args_against_sig(&g_a, NULL, g_th, &g_dl, lz2_fuel_default(),
+                                        LZ2_TERM_NONE, NULL, 0u, &used);
+    ck(bad_precondition_ok(NULL, LZ2_TERM_NONE) == 0 && lz2_v_is_yes(v_good),
+       "**违规样例 B：同一错误实现把 ARG-3b（nargs=0、sig=NONE）也答成 BAD_REF**，"
+       "实测 YES ⇒ ARG-3b 抓它");
+
+    /* ---- C：out_used 一律报 nargs（ARG-4 / ARG-6 的记账） ---- */
+    base[0] = srt(0u);
+    (void)theta_set(base, 1u);
+    args[0] = vvar(0u); args[1] = vvar(0u); args[2] = vvar(0u);
+    used = 99u;
+    v_good = lz2_check_args_against_sig(&g_a, NULL, g_th, &g_dl, lz2_fuel_default(),
+                                        pii(srt(0u), srt(0u)), args, 3u, &used);
+    printf("    ARG-4 实测: %s used=%u (nargs=3)\n", kname(v_good), (unsigned)used);
+    ck(bad_used_reports_nargs(3u) == 3u && bad_used_reports_nargs(3u) != used,
+       "**违规样例 C：out_used 报 nargs 的错误实现在 ARG-4 上报 3，而实测 used == 1**"
+       "（签名链只够一层）⇒ ARG-4「used == min(nargs, chain)」抓它");
+    args[0] = vvar(5u);
+    used = 99u;
+    v_good = lz2_check_args_against_sig(&g_a, NULL, g_th, &g_dl, lz2_fuel_default(),
+                                        pii(srt(0u), srt(0u)), args, 1u, &used);
+    printf("    ARG-6 实测: %s used=%u (nargs=1)\n", kname(v_good), (unsigned)used);
+    ck(bad_used_reports_nargs(1u) == 1u && bad_used_reports_nargs(1u) != used,
+       "**违规样例 C：同一错误实现在 ARG-6 上报 1，而实测 used == 0**（j=0 就失败，"
+       "一个实参也没通过）⇒ ARG-6「used == 0」抓它");
+
+    /* ---- D：失败出口忘 pop（Θ 多留一层） ---- */
+    base[0] = srt(1u); base[1] = srt(0u);
+    d0 = theta_set(base, 2u);
+    args[0] = vvar(0u); args[1] = vvar(1u);
+    used = 99u;
+    v_good = lz2_check_args_against_sig(&g_a, NULL, g_th, &g_dl, lz2_fuel_default(),
+                                        pii(srt(0u), pii(srt(0u), srt(0u))), args, 2u,
+                                        &used);
+    d1 = lz2_theta_depth(g_th);
+    printf("    ARG-5 实测: %s 入口 depth=%u 出口 depth=%u\n", kname(v_good),
+           (unsigned)d0, (unsigned)d1);
+    ck(d1 == d0 && bad_depth_after_failure(d0) == d0 + 1u,
+       "**违规样例 D：失败出口忘 pop 的错误实现会把 Θ 留在入口+1 层"
+       "（答 depth = d0+1），而实测失败路径回到入口 d0** ⇒ ARG-5"
+       "「depth restored on the failure path」抓它；[DEPTH] 的 INC 行同型");
+
+    /* ---- E：见域剩 Var 0 就拒绝（x_j 依赖误判） ---- */
+    base[0] = pii(srt(1u), vvar(0u));   /* f : forall y:Type0. y */
+    base[1] = srt(1u);                  /* V : Type 0 */
+    (void)theta_set(base, 2u);
+    args[0] = ap(vvar(1u), vvar(0u));   /* f V */
+    sig = pii(vvar(0u), srt(0u));       /* Pi(_ : V). Prop */
+    used = 99u;
+    v_good = lz2_check_args_against_sig(&g_a, NULL, g_th, &g_dl, lz2_fuel_default(),
+                                        sig, args, 1u, &used);
+    {
+        uint32_t idx = 999u;
+        (void)lz2_try_binding_dom(&g_a, sig, &dom);   /* 第 0 层域 = Var 0 */
+        (void)lz2_try_bvar_idx(&g_a, dom, &idx);
+        printf("    ARG-7b 实测: %s used=%u；域 = Var %u\n", kname(v_good),
+               (unsigned)used, (unsigned)idx);
+        ck(bad_domain_mentions_xj_rejects(idx) == 1,
+           "**违规样例 E：见域剩 Var 0 就拒绝的错误实现（argcheck.c 明确否决的"
+           "「域是否仍引用 x_j」检查）把这一层答成 STUCK**，合法的 Π 形状被拒");
+        ck(bad_domain_mentions_xj_rejects(idx) == 1 && lz2_v_is_yes(v_good) &&
+               used == 1u,
+           "违规样例 E：该错答案与实测的 YES used=1 不同 ⇒ ARG-7b 抓它");
+        ck(bad_domain_mentions_xj_rejects(1u) == 0,
+           "违规样例 E 非恒真：域是 Var 1（Θ 更外层）时该错误实现不误拒");
+    }
+
+    /* ---- G：把实参 lift 到「外部视角」再交给 argcheck（A2 的调用方缺陷） ---- */
+    base[0] = srt(1u);
+    d0 = theta_set(base, 1u);
+    sig = pii(srt(1u), pii(srt(2u), ap(ap(vvar(1u), vvar(1u)), vvar(0u))));
+    args[0] = vvar(0u); args[1] = srt(1u);
+    used = 99u;
+    v_good = lz2_check_args_against_sig(&g_a, NULL, g_th, &g_dl, lz2_fuel_default(),
+                                        sig, args, 2u, &used);
+    used_good = used;
+    printf("    CONSTR-3 实测: %s used=%u\n", kname(v_good), (unsigned)used_good);
+    used = 99u;
+    v_bad = bad_lift_args_then_argcheck(&g_a, g_th, &g_dl, sig, args, 2u, d0, &used);
+    pv("bad G verdict", v_bad);
+    ck(lz2_v_is_inc(v_bad) && lz2_v_has_err(v_bad) && v_bad.err == LZ_E_BAD_DEBRUIJN,
+       "**违规样例 G：把实参 lift 到外部视角再查的错误实现答 INC/BAD_DEBRUIJN**"
+       "（Var 0 被抬成 Var 1，超出 Θ 的 1 层）");
+    ck(!lz2_v_is_yes(v_bad) && lz2_v_is_yes(v_good) && used_good == 2u,
+       "违规样例 G：该错答案与实测 YES used=2 不同 ⇒ CONSTR-2/CONSTR-3 抓它");
+}
+
+/* ================================================================== */
 int main(void) {
     world w;
     lz2_err e;
@@ -953,6 +1178,7 @@ int main(void) {
     depth_section(&w);
     constr_section(&w);
     case_section();
+    violation_section();
 
     printf("\n================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

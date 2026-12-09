@@ -6,6 +6,14 @@
  *
  * 以及 GAP-2（引用不存在的常量必须报错）
  * 以及 K-3.6b（超预算是 Inconclusive，不是 Yes）
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *   四个错误实现，各自给出**文档化的错答案**：
+ *     · `bad_exhausted_is_yes`       燃料耗尽答 YES（K-3.6b 要求 INC）⇒ 超预算判据红；
+ *     · `bad_beta_picks_wrong_arg`   过度应用取错切片（x:=Y）⇒ "(X Y)" 判据红；
+ *     · `bad_paste_back`             剩余实参逆序贴回 ⇒ "剩余实参 >= 2" 判据红；
+ *     · `bad_no_lift`                跨存活 binder 不做 lift（Var5 留成 Var5）⇒ lift 判据红。
  */
 #include "whnf.h"
 
@@ -24,6 +32,45 @@ static void ck_yes(lz2_verdict v, const char *what) {
     if (lz2_v_is_yes(v)) { g_pass += 1; }
     else { printf("  FAIL  %s（verdict=%u cut=%u）\n", what,
                   (unsigned)v.kind, (unsigned)v.cut); g_fail += 1; }
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：燃料耗尽仍答 YES（K-3.6b 的反面）。正确实现答 INC（Cut=FUEL）：
+ * 「预算用完」不是「归约成功」。 */
+static int bad_exhausted_is_yes(uint32_t steps, uint32_t budget)
+{
+    return (steps >= budget) ? 1 : 0;   /* 缺陷：耗尽被当成 YES */
+}
+
+/* 错误 B：过度应用时取反转数组的**头部**代替尾部切片（whnf.c 注释里实测过的
+ * 那个缺陷：`instantiate(a, body, m, args, &inst)`）。`((λx.x) X) Y` 本应让
+ * x:=X，错误实现让 x:=Y ⇒ reduct 是 (Y Y) 而不是 (X Y)。 */
+static lz2_term bad_beta_picks_wrong_arg(lz2_term x_arg, lz2_term y_arg)
+{
+    (void)x_arg;
+    return y_arg;                       /* 缺陷：切片取错了一端 */
+}
+
+/* 错误 C：剩余实参**逆序**贴回。`((λx.x) X) Y Z` 正确是 `((X Y) Z)`，
+ * 逆序贴回给出 `((X Z) Y)`（"剩余实参 >= 2"那一节钉的就是它）。 */
+static lz2_term bad_paste_back(lz2_arena *a, lz2_term head,
+                               lz2_term first, lz2_term second)
+{
+    lz2_term t = LZ2_TERM_NONE;
+    (void)lz2_app(a, head, second, &t); /* 缺陷：先贴后面的实参 */
+    (void)lz2_app(a, t, first, &t);     /* 再贴前面的 */
+    return t;
+}
+
+/* 错误 D：跨过存活 binder 时**不做 lift**（subst.c 的 `i + lc->d` 被写成 `i`）。
+ * 自由 Var5 被代到 λz 之下应成 Var6；错误实现留成 Var5 ⇒ 捕获错误的变量。 */
+static uint32_t bad_no_lift(uint32_t vidx, uint32_t binders)
+{
+    (void)binders;
+    return vidx;                        /* 缺陷：漏了跨 binder 的位移 */
 }
 
 int main(void) {
@@ -392,6 +439,94 @@ int main(void) {
             ck(bdy != NULL && bdy->tag == (uint8_t)LZ2_T_VAR && bdy->a == 6u,
                "**体是 Var 6**（自由 Var5 被提升 1；去掉 lift 会得到 Var 5）");
         }
+    }
+
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    /* ================================================================== */
+    {
+        /* A 对应 K-3.6b：30 层 β 链、fuel.red = 1 ⇒ 实测必须是 INC。 */
+        lz2_term v0b = LZ2_TERM_NONE, chain = LZ2_TERM_NONE, outb = LZ2_TERM_NONE;
+        lz2_fuel tiny2 = lz2_fuel_default();
+        lz2_verdict vb;
+        unsigned ib;
+
+        (void)lz2_var(a, 0u, &v0b);
+        (void)lz2_lam(a, s1, v0b, 601u, &chain);
+        for (ib = 0u; ib < 30u; ib += 1u) {
+            lz2_term nxt = LZ2_TERM_NONE;
+            (void)lz2_app(a, chain, x, &nxt);
+            chain = nxt;
+        }
+        tiny2.red = 1u;
+        vb = lz2_whnf_conv(a, NULL, &delta, tiny2, chain, &outb, NULL);
+        ck(bad_exhausted_is_yes(30u, 1u) == 1,
+           "**违规样例 A（超预算答 YES）**：错误实现把耗尽当成功");
+        ck(lz2_v_is_inc(vb) && bad_exhausted_is_yes(30u, 1u) != (int)lz2_v_is_yes(vb),
+           "违规样例 A：实测是 INC（is_yes=0），错误实现答 YES ⇒ "
+           "K-3.6b 的\"超预算返回 INC\"抓出它");
+
+        /* B 对应「((λx.x) X) Y ⇒ (X Y)」：错误实现让 x:=Y ⇒ (Y Y)。 */
+        {
+            lz2_term vid = LZ2_TERM_NONE, app = LZ2_TERM_NONE;
+            lz2_term good_xy = LZ2_TERM_NONE, bad_yy = LZ2_TERM_NONE;
+            lz2_term out2b = LZ2_TERM_NONE;
+            lz2_verdict vb2;
+
+            (void)lz2_var(a, 0u, &vid);
+            (void)lz2_lam(a, s1, vid, 602u, &vid);
+            (void)lz2_app(a, vid, x, &app);
+            (void)lz2_app(a, app, y, &app);
+            vb2 = lz2_whnf_conv(a, NULL, &delta, fuel, app, &out2b, NULL);
+            (void)lz2_app(a, x, y, &good_xy);
+            (void)lz2_app(a, y, y, &bad_yy);
+
+            ck(bad_beta_picks_wrong_arg(x, y) == y,
+               "**违规样例 B（过度应用取错切片）**：`((λx.x) X) Y` 把 x 代成 Y"
+               "（判据要求代成 X）");
+            ck(bad_beta_picks_wrong_arg(x, y) != x &&
+               lz2_v_is_yes(vb2) && lz2_struct_eq(a, out2b, good_xy) == 1 &&
+               lz2_struct_eq(a, bad_yy, out2b) == 0,
+               "违规样例 B：用 Y 代得到 (Y Y)，与实测 (X Y) **不同** ⇒ "
+               "\"((λx.x) X) Y ⇒ (X Y)\"那条判据抓出它");
+        }
+
+        /* C 对应「剩余实参 >= 2」：错误实现逆序贴回 ⇒ ((X Z) Y) 而不是 ((X Y) Z)。 */
+        {
+            lz2_term z7 = LZ2_TERM_NONE;
+            lz2_term vid = LZ2_TERM_NONE, app = LZ2_TERM_NONE;
+            lz2_term good = LZ2_TERM_NONE, good2 = LZ2_TERM_NONE;
+            lz2_term wrong = LZ2_TERM_NONE, wrong2 = LZ2_TERM_NONE;
+            lz2_term out3 = LZ2_TERM_NONE;
+            lz2_verdict vb3;
+
+            (void)lz2_sort(a, 7u, &z7);
+            (void)lz2_var(a, 0u, &vid);
+            (void)lz2_lam(a, s1, vid, 603u, &vid);
+            (void)lz2_app(a, vid, x, &app);
+            (void)lz2_app(a, app, y, &app);
+            (void)lz2_app(a, app, z7, &app);
+            vb3 = lz2_whnf_conv(a, NULL, &delta, fuel, app, &out3, NULL);
+
+            (void)lz2_app(a, x, y, &good);
+            (void)lz2_app(a, good, z7, &good2);
+            wrong = bad_paste_back(a, x, y, z7);
+            (void)lz2_app(a, x, z7, &wrong2);
+            (void)lz2_app(a, wrong2, y, &wrong2);
+
+            ck(lz2_struct_eq(a, wrong, wrong2) == 1,
+               "**违规样例 C（剩余实参逆序贴回）**：错误实现答 ((X Z) Y)");
+            ck(lz2_struct_eq(a, wrong, out3) == 0 &&
+               lz2_v_is_yes(vb3) && lz2_struct_eq(a, out3, good2) == 1,
+               "违规样例 C：与实测 ((X Y) Z) **不同** ⇒ "
+               "\"((λx.x) X) Y Z ⇒ ((X Y) Z)\"那条判据抓出它");
+        }
+
+        /* D 对应「lift：自由变量跨过存活 binder」。 */
+        ck(bad_no_lift(5u, 1u) == 5u,
+           "**违规样例 D（跨 binder 不做 lift）**：自由 Var5 答 Var5（判据要求 Var6）");
+        ck(bad_no_lift(5u, 1u) != 6u && bad_no_lift(5u, 0u) == 5u,
+           "违规样例 D：与\"体是 Var 6\"**不同**；非恒真对照：没有存活 binder 时不用 lift");
     }
 
     printf("\n==============================\n");

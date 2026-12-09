@@ -27,6 +27,12 @@
  *
  *  若将来改了世代位数或退役策略，本测试会红——那时要同时更新本文件的数字与 `obj.h` 的注释。
  *   这正是判据的作用：让"容量悄悄变了"变成一个必须被看见的事件。
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *  四种容量算错的模型：每槽只用一次（答 cap 而非 cap×PER_SLOT）、沿用旧注释的 4096
+ *  （12 位世代的残值）、退役后 room 仍非 0、把退役做成全局静态标记。每一种都给出
+ *  一个**数字上的错答案**，并与本文件实测到的数字不同。
  */
 #include "obj.h"
 #include "term.h"
@@ -50,6 +56,32 @@ static void ck(int cond, const char *what)
         printf("  FAIL  %s\n", what);
         g_fail += 1;
     }
+}
+
+/* ---- 违规样例的错误实现（只在本文件末尾使用） ---- */
+
+/* A：把"周转容量"当成"槽数"——每个槽只分配一次，忽略世代复用。 */
+static uint32_t bad_turnover_once(uint32_t cap)
+{
+    return cap;
+}
+
+/* B：沿用 `obj.h` 那句旧注释里的 4096（12 位世代）作为每槽上限。 */
+static uint32_t bad_turnover_stale_4096(uint32_t cap)
+{
+    return cap * 4096u;
+}
+
+/* C：退役之后仍把槽算作容量（room 不随退役降到 0）。 */
+static uint32_t bad_room_after_retire(uint32_t cap)
+{
+    return cap;
+}
+
+/* D：把"退役"做成模块级静态标记——任何一个池耗尽，新池也被判为耗尽。 */
+static int bad_global_retire(int any_pool_exhausted)
+{
+    return any_pool_exhausted;
 }
 
 /* 在 g_buf 上造一个 cap 槽的池；返回池指针（失败 ⇒ NULL） */
@@ -125,6 +157,65 @@ int main(void)
         ck(lz2_obj_room(fresh) == 1u, "4: 新池 room()==cap（退役状态不跨池残留）");
         ck(lz2_obj_create(fresh, LZ2_OBJ_TYPE_MIN, 0u, &h) == LZ_OK,
            "**4: 对照——新池的 create 仍然成功**");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应判据 1：cap=1 实测 256 次（PER_SLOT），而不是 1 次。 */
+        ck(bad_turnover_once(1u) == 1u,
+           "**违规样例 A：把每槽只用一次当容量 ⇒ cap=1 答 1 次**（判据 1 实测 256 次）");
+        ck(bad_turnover_once(1u) != PER_SLOT,
+           "违规样例 A：即与实测的 PER_SLOT=256 不同 ⇒ 判据 1 的 `ok == PER_SLOT` 能抓出它");
+        ck(bad_turnover_once(2u) == 2u * bad_turnover_once(1u),
+           "违规样例 A 非恒真：它对 cap 仍是线性的，只是常数从 256 错成 1");
+
+        /* B 对应判据 1/3：旧注释的 4096 会给出 16 倍的错答案。 */
+        ck(bad_turnover_stale_4096(1u) == 4096u,
+           "**违规样例 B：沿用旧注释的 4096（12 位世代）⇒ cap=1 答 4096**");
+        ck(bad_turnover_stale_4096(1u) != PER_SLOT,
+           "违规样例 B：与实测 256 不同 ⇒ 判据 1 能抓出它（这也是那句过时注释的代价）");
+        ck(bad_turnover_stale_4096(2u) == 2u * 4096u &&
+           bad_turnover_stale_4096(2u) != 2u * PER_SLOT,
+           "违规样例 B：cap=2 也一样差 16 倍 ⇒ 判据 3 的 512 能抓出它");
+
+        /* C 对应判据 2：再造一个 cap=1 的池并 churn 到耗尽，取实测 room()/count()。 */
+        {
+            lz2_obj_pool *pe = mk(1u);
+            lz2_err e2 = LZ_OK;
+            uint32_t ok2;
+
+            ck(pe != NULL, "违规样例 C 的实测前提：另造一个 cap=1 的池");
+            ok2 = churn(pe, &e2, 1000u);
+            ck(ok2 == PER_SLOT && e2 == LZ_E_ARENA_FULL,
+               "违规样例 C 的实测前提：这个池也恰好在 256 次之后耗尽");
+            ck(lz2_obj_room(pe) == 0u && lz2_obj_count(pe) == 0u,
+               "违规样例 C 的实测答案：耗尽后 room()==0 且 count()==0（判据 2）");
+            ck(bad_room_after_retire(1u) == 1u,
+               "**违规样例 C：忽略退役的容量模型在耗尽后仍答 room==cap**（判据 2 要求 0）");
+            ck(bad_room_after_retire(1u) != lz2_obj_room(pe),
+               "违规样例 C：与实测 room()==0 不同 ⇒ 判据 2 那两条断言能抓出它");
+        }
+
+        /* D 对应判据 4：退役状态必须留在池内。上面那个池耗尽之后，再造一个新池。 */
+        {
+            lz2_obj_pool *pf = mk(1u);
+
+            ck(pf != NULL, "违规样例 D 的实测前提：在另一个池耗尽之后再造一个池");
+            ck(lz2_obj_room(pf) == 1u,
+               "违规样例 D 的实测答案：新池 room()==cap（退役状态没有跨池残留）");
+            ck(bad_global_retire(1) == 1,
+               "**违规样例 D：全局退役标记会把新池也判成耗尽 ⇒ 新池 create 失败**（判据 4 要求仍能 create）");
+            ck(bad_global_retire(1) != 0 && lz2_obj_room(pf) == 1u,
+               "违规样例 D：实测新池仍有容量 ⇒ 判据 4 那两条断言能抓出它");
+            ck(bad_global_retire(0) == 0,
+               "违规样例 D 非恒真：没有池耗尽过时它答 0");
+        }
+        printf("  违规样例 A/B：cap=1 ⇒ %u / %u 次，实测 %u 次\n",
+               (unsigned)bad_turnover_once(1u),
+               (unsigned)bad_turnover_stale_4096(1u), (unsigned)PER_SLOT);
     }
 
     printf("\n======================================================================\n");

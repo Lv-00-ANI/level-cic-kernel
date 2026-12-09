@@ -28,6 +28,20 @@
  *   3  \u5bf9\u7167\uff1a**\u975e\u9012\u5f52** `Ind`\uff08ctors = `[Pi(S0, Pi(Var 1, S0))]`\uff09`lift` \u2192 `LZ_OK`\u3001`out != ind`\u3001\u5185\u5c42\u57df **Var 2**
  *   4  `subst_var(ind, 1, [Const7])` \u5bf9\u9012\u5f52\u7684\uff1a**\u5f53\u524d\u7f3a\u9677** \u2192 `LZ_OK`\u3001`out == ind`\u3001\u5185\u5c42\u4ecd **Var 1**
  *   5  `for_each` \u5bf9\u9012\u5f52\u7684\u8bbf\u95ee\u6b21\u6570 **1**\uff0c\u5bf9\u7167\u7ec4 **> 1**\uff08\u8bf4\u660e\u5b50\u9879\u786e\u5b9e\u88ab\u8df3\u8fc7\uff09
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *  这里的"错误实现"是**反过来**的：把 D3 顺手"修好"——递归表元也重入。
+ *  这正是本文件钉住缺陷的原因：真修好时判据 2/3/4/5 会变红，必须**有意识地**翻转期望。
+ *
+ *    · `bad_traverses_self`        递归表元也重入 ⇒ 该实现答"重建过"（`out != ind`），
+ *                                  而判据 2 / 4 钉住的是 `out == ind`；
+ *    · `bad_inner_dom_after_lift`  真重入之后内层域是 `Var 2`，判据 2 要求它**仍是** `Var 1`；
+ *    · `bad_for_each_visits`       只报根节点（对**所有** Ind 都答 1）⇒ 对照组必须 > 1
+ *                                  （实测 6），判据 5 的后半条抓它。
+ *
+ *  ↯ 反向变异实测：`build/mutB-b11.json` 记了 `src/rewrite.c` 上两处变异
+ *    （`if (v == e)` 恒真 ⇒ 判据 3 红；`mentions(...)` 失效 ⇒ 判据 2 红）。
  */
 #include "rewrite.h"
 #include "subst.h"
@@ -146,6 +160,35 @@ static lz2_err visitor(void *ctx, const lz2_arena *a, lz2_term e, uint32_t off)
     return LZ_OK;
 }
 
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：把递归那一支**也**重入（"顺手修一下 D3"），即 `mentions(...)` 的跳过失效。
+ *   · 说得通的理由："跳过就是不完整，应该照常重入"；
+ *   · 答什么：`lift` / `subst` 会**重建**结构 ⇒ `out != ind`，内层 `Var 1` 被提成 `Var 2`。
+ *   · 判据 2 / 4 钉住的是当前缺陷（`out == ind`、内层仍是 `Var 1`）⇒ 它们抓出它。
+ *   · 注：真的修好（visited 集 + 不动点）时这几条判据**本来就该红** —— 见文件头。 */
+static int bad_traverses_self(int elem_mentions_self)
+{
+    return elem_mentions_self ? 1 : 0;      /* 缺陷：自引用表元也重入 */
+}
+
+/* 错误 B：真重入之后内层域是 `Var 2`（"lift 确实发生了"）。
+ *   判据 2 / 4 要求它**仍是** `Var 1` ⇒ 这个答案与实测不同。 */
+static uint32_t bad_inner_dom_after_lift(void)
+{
+    return 2u;                              /* 缺陷：把"没发生"答成"发生了" */
+}
+
+/* 错误 C：`for_each` 只报根节点（对所有 `Ind` 都答 1）。
+ *   · 说得通的理由："递归 Ind 只访问根 ⇒ 干脆都只看根"；
+ *   · 答什么：对照组也答 1 —— 而判据 5 要求对照组 > 1（实测 6 次）。 */
+static uint32_t bad_for_each_visits(void)
+{
+    return 1u;                              /* 缺陷：子项一律不访问 */
+}
+
 int main(void)
 {
     lz2_term rec, ctrl, rec_ctor = 0, ctrl_ctor = 0;
@@ -204,6 +247,57 @@ int main(void)
         printf("  for_each visits: recursive=%u  control=%u\n", (unsigned)n_rec, (unsigned)n_ctrl);
         ck(n_rec == 1u, "5: **DEFECT D3 pinned**: the recursive Ind is visited exactly once (children skipped)");
         ck(n_ctrl > 1u, "5: the control Ind visits its children (> 1)");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        lz2_term o_lift = 0, o_sub = 0, o_ctrl = 0;
+        lz2_term c7 = 0;
+        lz2_err el, es;
+        uint32_t n_rec2 = 0, n_ctrl2 = 0;
+
+        el = lz2_lift(g_a, rec, 1u, &o_lift);
+        (void)lz2_const(g_a, 7u, &c7);
+        es = lz2_subst_var(g_a, rec, 1u, &c7, &o_sub);
+        (void)lz2_for_each(g_a, rec, visitor, &n_rec2);
+        (void)lz2_for_each(g_a, ctrl, visitor, &n_ctrl2);
+        (void)lz2_lift(g_a, ctrl, 1u, &o_ctrl);
+
+        /* A 对应判据 2（以及 4）：递归表元被重入 ⇒ 结构会被重建。 */
+        ck(bad_traverses_self(1) == 1,
+           "**违规样例 A：递归表元也重入（\"顺手修 D3\"）** ⇒ 该实现会重建结构，"
+           "答 out != ind；判据 2 要 out == ind ⇒ 抓它");
+        ck(bad_traverses_self(1) == 1 && el == LZ_OK && o_lift == rec,
+           "违规样例 A：实测 lift 报 OK 却返回**原句柄**（结构一个字节都没变）"
+           " ⇒ 与\"重建过\"的答案不同，非恒真");
+        ck(bad_traverses_self(0) == 0 && bad_traverses_self(1) == 1,
+           "违规样例 A 非恒真：表元不提及自身时两条实现都重入（对照组就是这种表元）");
+
+        /* B 对应判据 2：若真重入过，内层域会是 Var 2。 */
+        ck(bad_inner_dom_after_lift() == 2u,
+           "**违规样例 B：真重入过之后内层域是 Var 2**；判据 2 要求它**仍是** Var 1 ⇒ 抓它");
+        ck(bad_inner_dom_after_lift() == 2u && inner_dom_idx(g_a, rec) == 1u,
+           "违规样例 B：实测递归 Ind 的内层域仍是 Var 1 ⇒ 与错误实现的 2 不同");
+        ck(bad_inner_dom_after_lift() == inner_dom_idx(g_a, o_ctrl),
+           "违规样例 B 非恒真：对照组真的 lift 过 ⇒ 它的内层域就是 2（模型在那一侧是对的）");
+
+        /* C 对应判据 5：只报根的实现解释不了对照组。 */
+        ck(bad_for_each_visits() == 1u,
+           "**违规样例 C：for_each 只报根节点** ⇒ 递归 Ind 答 1 次（看起来\"对\"）");
+        ck(n_ctrl2 > 1u && bad_for_each_visits() == 1u,
+           "违规样例 C：对照组实测访问数 > 1 ⇒ 只答 1 的实现与它不同（判据 5 后半条抓它）");
+        printf("  违规样例 C：实测 for_each 访问数 递归=%u 对照=%u；\"只报根\"的实现都答 1\n",
+               (unsigned)n_rec2, (unsigned)n_ctrl2);
+
+        /* D 对应判据 4：subst 同形 —— 该实现会重建并替换内层 Var 1。 */
+        ck(bad_traverses_self(1) == 1 && es == LZ_OK && o_sub == rec,
+           "**违规样例 D：subst 也照递归分支往下代入** ⇒ 该实现会重建并替换内层 Var 1；"
+           "判据 4 要 out == ind 且内层仍是 Var 1 ⇒ 抓它");
+        ck(es == LZ_OK && o_sub == rec && inner_dom_idx(g_a, rec) == 1u,
+           "违规样例 D：实测 subst 返回原句柄、内层仍是 Var 1 ⇒ 与\"重建并替换\"不同");
     }
 
     printf("\n======================================================================\n");

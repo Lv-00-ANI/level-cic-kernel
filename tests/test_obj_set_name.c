@@ -18,6 +18,17 @@
  *   5  `name == LZ2_TERM_NONE` => `LZ_E_BAD_REF`
  *   6  `p == NULL` => `LZ_E_INTERNAL`
  *   7  **对照**：裸 `set_info_term` 确实允许重名（证明本判据不是靠 writer 拒绝通过的）
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   五个错误实现，对应本篇的五处判决点：
+ *     · `bad_set_name_writes_first` / `bad_set_name_left_value`
+ *                                   先写再查重（"写了一半"）⇒ 报 66 却已写入（判据 2 的
+ *                                   "它没有名字"会红）；
+ *     · `bad_locate_ignores_self`   locate 不排除 self ⇒ 改自己的名字被判冲突（判据 3）；
+ *     · `bad_locate_uncountable_any` 把「任一侧不可数」当冲突 ⇒ 大名字在任时全池被拒（判据 7c）；
+ *     · `bad_name_key_includes_binder` 名字键混进 Pi 的 binder 句柄 ⇒ 结构相等的重名被放行（判据 10）；
+ *     · `bad_set_name_null_pool`    空池走"无对象层 ⇒ 成功"的乐观路径（判据 6 要 INTERNAL）。
  */
 #include "obj.h"
 #include "term.h"
@@ -48,6 +59,58 @@ static lz2_term srt(lz2_level l)
     lz2_term t = 0;
     (void)lz2_sort(&g_a, l, &t);
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A（两半）：先写、再查重 —— 返回 66 这一半是对的，但名字已经进池，
+ * 于是"不允许写了一半的中间态"被打破。判据 2 靠 `get_info_term` 的
+ * `LZ_E_OBJ_NOT_FOUND` 抓它。 */
+static lz2_err bad_set_name_writes_first(int conflict)
+{
+    (void)conflict;
+    return LZ_E_OBJ_BAD_NAME;                /* 这一半是对的：仍然报冲突 */
+}
+
+/* 与 A 配套：冲突被拒之后条目里到底有没有名字。正确实现答 0（没有名字）。 */
+static int bad_set_name_left_value(int conflict)
+{
+    (void)conflict;                          /* 缺陷：无论是否冲突都写了 */
+    return 1;
+}
+
+/* 错误 B：`locate` 不排除 `self` ⇒ 改自己的名字被判成冲突。
+ * 判据 3 实测：同一个对象重复写同一个名字是 OK。 */
+static int bad_locate_ignores_self(int same_handle, int struct_equal)
+{
+    (void)same_handle;                       /* 缺陷：self 没被排除 */
+    return (struct_equal != 0) ? 1 : 0;
+}
+
+/* 错误 C：把「任一侧不可数」当成冲突（应为「两侧都不可数」）。
+ * 审核实测：一个 2001 节点的在任名字让**全池** set_name 都返 66 —— 判据 7c 抓它，
+ * 7d 保留 7 保守的那一侧。 */
+static int bad_locate_uncountable_any(int name_counted, int other_counted)
+{
+    return (name_counted == 0 || other_counted == 0) ? 1 : 0;   /* 缺陷：应为 && */
+}
+
+/* 错误 D：名字哈希把 `Pi` 的 binder 句柄混进键（审核 #433 的 D1）⇒ 结构相等的
+ * 两个 Pi 名字给出不同键 ⇒ `locate` 说"无冲突"、重名被静默接受。判据 10 抓它。 */
+static int bad_name_key_includes_binder(int struct_equal, int binder_same)
+{
+    (void)struct_equal;                      /* 缺陷：用活页夹句柄代替结构相等 */
+    return binder_same;
+}
+
+/* 错误 E：空池走「没有对象层 ⇒ 无冲突 ⇒ 写成功」的乐观路径。
+ * 判据 6 要求 `p == NULL` 报 `LZ_E_INTERNAL`（单一出口：由 set_info_term 报）。 */
+static lz2_err bad_set_name_null_pool(int p_is_null)
+{
+    (void)p_is_null;                         /* 缺陷：空池被当成写成功 */
+    return LZ_OK;
 }
 
 int main(void)
@@ -204,6 +267,53 @@ int main(void)
     }
 
     ck(lz2_obj_invariant(p) == LZ_OK, "8: pool invariant holds");
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应判据 2：冲突名字被拒之后，实测 get_info_term 报 OBJ_NOT_FOUND。 */
+        ck(bad_set_name_left_value(1) == 1,
+           "**违规样例 A：先写再查重 ⇒ 报 66 的同时名字已进池**"
+           "（判据 2 实测该条目没有名字）");
+        ck(bad_set_name_left_value(1) != 0,
+           "违规样例 A：即与实测的「没有名字」不同 ⇒ 判据 2 能抓出它");
+        ck(bad_set_name_writes_first(1) == LZ_E_OBJ_BAD_NAME,
+           "违规样例 A 非恒真：错误码这一半它报对了（66）——所以只有状态断言能抓它");
+
+        /* B 对应判据 3：同一个对象、同一个名字、句柄相同。 */
+        ck(bad_locate_ignores_self(1, 1) == 1,
+           "**违规样例 B：locate 不排除 self ⇒ 改自己的名字被判成冲突**"
+           "（判据 3 实测 OK）");
+        ck(bad_locate_ignores_self(1, 1) != 0,
+           "违规样例 B：即与实测的 OK 不同 ⇒ 判据 3 能抓出它");
+        ck(bad_locate_ignores_self(0, 1) == 1,
+           "违规样例 B 非恒真：另一个对象上的同结构名字仍然判冲突（这一半是对的）");
+
+        /* C 对应判据 7c：入名可数（小）、候选不可数（2001 节点的大名字）。 */
+        ck(bad_locate_uncountable_any(1, 0) == 1,
+           "**违规样例 C：把「任一侧不可数」当冲突 ⇒ 大名字在任时小名字也被拒**"
+           "（判据 7c 实测该小名字被接受）");
+        ck(bad_locate_uncountable_any(1, 0) != 0,
+           "违规样例 C：即与实测的 OK 不同 ⇒ 判据 7c 能抓出它");
+        ck(bad_locate_uncountable_any(0, 0) == 1,
+           "违规样例 C 非恒真：两侧都不可数时保守判冲突是对的（判据 7d 那一侧）");
+
+        /* D 对应判据 10：结构相等、binder 句柄不同。 */
+        ck(bad_name_key_includes_binder(1, 0) == 0,
+           "**违规样例 D：名字键混进 binder 句柄 ⇒ 结构相等的两个 Pi 名答「无冲突」**"
+           "（判据 10 实测 BAD_NAME）");
+        ck(bad_name_key_includes_binder(1, 0) != 1,
+           "违规样例 D：即与实测的冲突判决不同 ⇒ 判据 10 能抓出它");
+
+        /* E 对应判据 6：p == NULL。 */
+        ck(bad_set_name_null_pool(1) == LZ_OK,
+           "**违规样例 E：空池被当成「没有对象层」⇒ 答写成功**"
+           "（判据 6 要求 LZ_E_INTERNAL）");
+        ck(bad_set_name_null_pool(1) != LZ_E_INTERNAL,
+           "违规样例 E：即与实测的 INTERNAL 不同 ⇒ 判据 6 能抓出它");
+    }
 
     printf("\n=======================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

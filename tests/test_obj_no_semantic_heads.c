@@ -25,6 +25,16 @@
  *   4  open 两次再 close 两次 ⇒ 五个读逐字不变（"被寻址"不是"被判定"）
  *   5  一个存了值的标量位**在 mask 里、值非 0** 时，五个读仍不变
  *   6  `NAME` 是例外：设名字后 `locate` 能找到、`decl_type` 仍不变
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   · `bad_decl_type_from_quota` —— `decl_type` 读成 QUOTA 标量（可选头被当成语义载体）
+ *     ⇒ 判据 2 的"翻转 QUOTA 后 verdict 不变"抓它；
+ *   · `bad_decl_height_from_refcount` —— 高度读成 ref_count ⇒ 判据 3 的 ref×3 抓它；
+ *   · `bad_transparent_from_handle_count` —— 透明度被 handle_count 左右 ⇒ 判据 4 的
+ *     open×2 抓它（"被寻址"不是"被判定"）；
+ *   · `bad_set_term_ignores_mask` —— 写项时不查声明里的 info_mask ⇒ 判据 6 第一行的
+ *     "NAME is not in this declaration's mask => refused" 抓它。
  */
 #include "obj.h"
 #include "term.h"
@@ -75,6 +85,38 @@ static int same(const verdict *a, const verdict *b)
 {
     return a->ty == b->ty && a->body == b->body && a->has_body == b->has_body &&
            a->height == b->height && a->transparent == b->transparent;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：把可选头 QUOTA 的标量值当成本对象的类型（可选头被用作语义载体）。
+ * 返回值是 `decl_type` 的答案：QUOTA 有值时答 QUOTA，否则答真类型。 */
+static uint32_t bad_decl_type_from_quota(uint32_t ty, uint32_t quota)
+{
+    return (quota != 0u) ? quota : ty;
+}
+
+/* 错误 B：把 ref_count 当成声明高度。 */
+static uint32_t bad_decl_height_from_refcount(uint32_t refcount)
+{
+    return refcount;
+}
+
+/* 错误 C：把"被 open 过"当成不透明 —— 透明度被 handle_count 左右。
+ * 返回 `decl_transparent` 的答案：只要还有未结束的 open 就答 0。 */
+static int bad_transparent_from_handle_count(int declared_transparent, uint32_t handle_count)
+{
+    return (handle_count != 0u) ? 0 : declared_transparent;
+}
+
+/* 错误 D：写项时不查声明的 info_mask（"没声明的头也能写"）⇒ 判据 6 第一行的
+ * "NAME is not in this declaration's mask => refused" 抓它。 */
+static lz2_err bad_set_term_ignores_mask(int bit_in_mask)
+{
+    (void)bit_in_mask;                       /* 缺陷：掩码从不被查 */
+    return LZ_OK;
 }
 
 int main(void)
@@ -179,6 +221,56 @@ int main(void)
             ck(lz2_obj_decl_type(p, 501u, &v.ty) == LZ_OK && v.ty == ty,
                "6: and the type read is unaffected");
         }
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A：判据 2 —— 可选标量头 QUOTA 被当成类型。 */
+        ck(bad_decl_type_from_quota(ty, 0x1002u) == 0x1002u,
+           "**违规样例 A：读 QUOTA 的 decl_type 把类型答成 0x1002**（判据 2 抓它）");
+        {
+            lz2_term ot = 0;
+            lz2_err ea = lz2_obj_decl_type(p, 500u, &ot);
+
+            ck(ea == LZ_OK && ot == ty &&
+               bad_decl_type_from_quota(ty, 0x1002u) != (uint32_t)ty,
+               "违规样例 A：实测类型仍是声明里的 ty，错误实现答 QUOTA 的值 ⇒ "
+               "判据 2 的 'never move the verdict' 能抓出它");
+        }
+
+        /* B：判据 3 —— ref_count 被当成高度（ref×3 之后 refcount == 4）。 */
+        ck(bad_decl_height_from_refcount(4u) == 4u,
+           "**违规样例 B：读 ref_count 的 height 在 ref×3 之后答 4**（判据 3 抓它）");
+        ck(bad_decl_height_from_refcount(4u) != 7u &&
+           lz2_obj_decl_height(p, 500u) == 7u,
+           "违规样例 B：实测高度仍是 7，错误实现答 4 ⇒ 判据 3 能抓出它");
+
+        /* C：判据 4 —— handle_count 左右透明度（open×2 之后 handle_count == 2）。 */
+        ck(bad_transparent_from_handle_count(1, 2u) == 0,
+           "**违规样例 C：看 handle_count 的透明度在 open×2 之后把\"可展开\"答成 0**"
+           "（判据 4 抓它）");
+        ck(lz2_obj_decl_transparent(p, 500u) == 1 &&
+           bad_transparent_from_handle_count(1, 2u) != 1,
+           "违规样例 C：实测开合两次之后仍 transparent=1，错误实现答 0 ⇒ 判据 4 能抓出它");
+        ck(bad_transparent_from_handle_count(1, 0u) == 1,
+           "违规样例 C 非恒真：没有被 open 时它答对了（这一半是对的）");
+
+        /* D：判据 6 —— 写入点必须尊重声明里的 info_mask。 */
+        ck(bad_set_term_ignores_mask(0) == LZ_OK,
+           "**违规样例 D：不查 info_mask 的写者把未声明的 NAME 头答成 OK**"
+           "（判据 6 第一行要求拒绝）");
+        {
+            lz2_err ed = lz2_obj_set_info_term(&g_a, p, h, (uint8_t)LZ2_OBJ_INFO_NAME, ty);
+
+            ck(ed != LZ_OK && bad_set_term_ignores_mask(0) != ed,
+               "违规样例 D：实测未声明的 NAME 头被拒（不是 LZ_OK），错误实现答 OK ⇒ "
+               "判据 6 能抓出它");
+        }
+        ck(bad_set_term_ignores_mask(1) == LZ_OK,
+           "违规样例 D 非恒真：已声明的位它照样答 OK（这一半是对的）");
     }
 
     printf("\n=================================================================\n");

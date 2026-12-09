@@ -5,6 +5,15 @@
  *   · f 短路
  *   · 多层嵌套（若在这里崩过）
  *   · 快慢结构相等对拍（D-6）
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *   五个错误实现，各自给出**文档化的错答案**：
+ *     · `bad_bvar_idx_field` 读错字段（读绑定名 `c` 而不是索引 `a`）⇒ 基础节红；
+ *     · `bad_app_args_cap`   漏掉容量边界（容量不足仍照抄）⇒ OVERFLOW 判据红；
+ *     · `bad_bod_offset`     绑定体不 +1（offset 少推一次）⇒ 遍历引擎的 offset 判据红；
+ *     · `bad_struct_eq_dom`  结构相等只看 tag、不比 dom ⇒ D-6 的"不同 dom 不等"红；
+ *     · `bad_slow_cap`       慢版槽容量写死 256（CONST-01 修前的缺陷）⇒ 深链对拍红。
  */
 #include "rewrite.h"
 
@@ -62,6 +71,52 @@ static lz2_rewrite_result repl_cb(void *c, const lz2_arena *a, lz2_term e,
         r.out = rc->repl;
     }
     return r;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：`bvar_idx` 读错字段 —— 读的是 `c`（绑定名 / 未用槽）而不是
+ * `a`（索引）。本文件的 Var 由 `lz2_var(a, 1u, ...)` 建出：索引在 `a`，`c` 是 0。 */
+static uint32_t bad_bvar_idx_field(int tag_is_var, uint32_t a_field, uint32_t c_field)
+{
+    (void)a_field;                      /* 缺陷：正确的字段 a 被无视 */
+    if (!tag_is_var) return 0u;
+    return c_field;                     /* 缺陷：索引读成了名字 */
+}
+
+/* 错误 B：`get_app_args` 忘了容量闸 —— 容量不足也照抄，返回值不是 OVERFLOW。
+ * 正确实现：`n >= cap` 时返回 `LZ2_APP_ARGS_OVERFLOW` 并置 overflow。 */
+static uint32_t bad_app_args_cap(uint32_t n, uint32_t cap)
+{
+    (void)cap;
+    return n;                           /* 缺陷：漏了 n >= cap 的边界 */
+}
+
+/* 错误 C：进入绑定体时 offset **不 +1**（`rewrite.c` 的 `fr.offset + 1u`
+ * 被写成 `fr.offset`）。正确实现里 n 层 λ 链的最大 offset 是 n；
+ * 错误实现给 n-1（最内层体）和 n-2（第 n 层 λ 的域）。 */
+static uint32_t bad_bod_offset(uint32_t lam_depth)
+{
+    if (lam_depth == 0u) return 0u;
+    return lam_depth - 1u;              /* 缺陷：体没有跨过 binder */
+}
+
+/* 错误 D：结构相等只看 tag，**不比 dom**（"比较被放宽"）。
+ * 正确实现：`λx:S1. …` 与 `λx:S0. …` 不同；错误实现见 tag 都是 Lam 就答相等。 */
+static int bad_struct_eq_dom(int tags_equal, int doms_equal)
+{
+    (void)doms_equal;
+    return tags_equal ? 1 : 0;          /* 缺陷：dom 没参与比较 */
+}
+
+/* 错误 E：慢版结构相等的槽容量**写死 256**（CONST-01 修前的缺陷）。
+ * 深度超过 256 时慢版"放弃 ⇒ 返回 0（不等）"，快版照样答 1
+ * ⇒ 同一对输入两版给出相反答案。 */
+static int bad_slow_cap(uint32_t depth, uint32_t cap)
+{
+    return (depth <= cap) ? 1 : 0;      /* 缺陷：容量不足时答"不等" */
 }
 
 int main(void) {
@@ -289,6 +344,50 @@ int main(void) {
             snprintf(d, sizeof d, "%u 层：快 %d / 慢 %d", (unsigned)depth, fne, sne);
             ck(fne == 0 && sne == 0, "深链（不同结构）两版都判不等");
         }
+    }
+
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    /* ================================================================== */
+    {
+        /* 本文件里 v1 = Var 1：索引在节点的 a 字段，c 是绑定名（0）。 */
+        ck(bad_bvar_idx_field(1, 1u, 0u) == 0u,
+           "**违规样例 A（读错字段）**：读 c 而不是 a ⇒ bvar_idx(V1) 答 0"
+           "（基础节要求 1）");
+        ck(bad_bvar_idx_field(1, 1u, 0u) != 1u &&
+           bad_bvar_idx_field(0, 1u, 0u) == 0u,
+           "违规样例 A：与基础节的 1 **不同**；非恒真对照：非 Var 时答 0 本来是对的");
+
+        /* 判据：容量 1 装 2 个实参 ⇒ 必须答 LZ2_APP_ARGS_OVERFLOW 并置 overflow。 */
+        ck(bad_app_args_cap(2u, 1u) == 2u,
+           "**违规样例 B（漏掉容量边界）**：容量 1 也照抄 2 个实参 ⇒ 答 2"
+           "（判据要求 LZ2_APP_ARGS_OVERFLOW）");
+        ck(bad_app_args_cap(2u, 1u) != LZ2_APP_ARGS_OVERFLOW &&
+           bad_app_args_cap(2u, 8u) == 2u,
+           "违规样例 B：与 OVERFLOW **不同**；非恒真对照：容量 8 时答 2 本来是对的");
+
+        /* 判据：λx.Var0 ⇒ 最大 offset 1；三层 λ 链 ⇒ 3。 */
+        ck(bad_bod_offset(3u) == 2u,
+           "**违规样例 C（体不 +1，offset 少推一次）**：三层 λ 链的最深 offset 答 2"
+           "（判据要求 3）");
+        ck(bad_bod_offset(3u) != 3u && bad_bod_offset(1u) == 0u &&
+           bad_bod_offset(1u) != 1u,
+           "违规样例 C：与判据的 3 **不同**；单层 λ 也答 0，而判据要求体在 offset 1"
+           " ⇒ 两条都抓它");
+
+        /* 判据：λx:S1.… 与 λx:S0.… 结构**不等**（dom 参与比较）。 */
+        ck(bad_struct_eq_dom(1, 0) == 1,
+           "**违规样例 D（比较被放宽，不看 dom）**：同 tag、不同 dom 的两个 λ 答相等"
+           "（D-6 要求不等）");
+        ck(bad_struct_eq_dom(1, 0) != 0 && bad_struct_eq_dom(1, 1) == 1,
+           "违规样例 D：与\"不同 dom 不等\"**相反**；非恒真对照：dom 相同时答相等是对的");
+
+        /* 判据（CONST-01）：320 层深链，快慢两版必须**都**答相等。 */
+        ck(bad_slow_cap(320u, 256u) == 0,
+           "**违规样例 E（慢版槽容量写死 256）**：320 层深链答\"不等\""
+           "（快慢对拍要求两版都答 1）");
+        ck(bad_slow_cap(320u, 256u) != 1 && bad_slow_cap(200u, 256u) == 1,
+           "违规样例 E：与 CONST-01 要求的 1 **相反**；非恒真对照：200 层未越界时答 1 是对的");
     }
 
     printf("\n========================================\n");

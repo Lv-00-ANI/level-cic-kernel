@@ -25,6 +25,18 @@
  *
  *  断言全部用**逐字段 / 逐元素**的方式（`lz2_struct_eq` 对 `Ind` / `Fix`
  *   在 `test_subst_leaf.c` 里记着是"阶段 A 的占位"）—— 见那个文件头。
+ *
+ * ## 违规样例（末尾 `[违规样例：错误实现给出的答案]` 一节）
+ *
+ * 五个「说得通的错误实现」，每个都是本文件某一段所钉规则的回退版；断言分两组：
+ * 错答案是什么、它与**本次实测**的答案不同（末尾那节自己重跑夹具，实测值不是
+ * 抄来的常量）。
+ *
+ *   · `bad_ind_elem_offset`         Ind 的表元用写死 0u（丢掉外层 binder 深度）
+ *   · `bad_construct_arg_offset`    Construct 的实参用入口 `base_off`（不是 fr.offset）
+ *   · `bad_pi_body_depth`           Pi 的体少算一层（`outer + n - 1`）
+ *   · `bad_fix_field_offset`        Fix 的 5 个字段当成 `F` 的体内（offset + 1）
+ *   · `bad_lift_ignores_depth`      lift 忽略 binder 深度（受绑的 Var 也被抬）
  */
 #include "term.h"
 #include "rewrite.h"
@@ -84,6 +96,52 @@ static lz2_err fix_field(lz2_arena *a, lz2_term fix, uint32_t k,
     lz2_err e = lz2_try_fix_refs(a, fix, &r);
     if (e != LZ_OK) return e;
     return lz2_table_get(a, r, k, out);
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 `[违规样例]` 一节里使用）          */
+/* ------------------------------------------------------------------ */
+
+/* de Bruijn 位移的**正确**规则（`src/subst.c:75` 的 `lift_cb`）：
+ * `i >= depth`（自由）⇒ `i + d`；否则受绑 ⇒ **不动**。 */
+static uint32_t lift_index(uint32_t i, uint32_t depth, uint32_t d) {
+    return (i >= depth) ? (i + d) : i;
+}
+
+/* 错误 A（回退 D-2 的前一半）：`Ind` 的三张表元用**写死 0u**，而不是外层
+ * binder 深度。⑦ (a) 里 `Ind` 在 Lam 的体内（外层深度 1）⇒ `Var 0` 被当成
+ * 自由 ⇒ 抬成 `Var 1`（静默错位，`err = 0`）。 */
+static uint32_t bad_ind_elem_offset(uint32_t outer) {
+    (void)outer;                 /* 缺陷：外层 binder 深度被丢掉 */
+    return 0u;
+}
+
+/* 错误 B（回退 D-2 的后一半）：`Construct` 的实参用**入口的 `base_off`**，
+ * 而不是当前的 `fr.offset`。`base_off` 在顶层是 0 ⇒ binder 之下的实参被
+ * 当成"没有外层绑定" ⇒ `Var 0` 抬成 `Var 1`。 */
+static uint32_t bad_construct_arg_offset(uint32_t base_off, uint32_t fr_offset) {
+    (void)fr_offset;             /* 缺陷：用的是入口偏移 */
+    return base_off;
+}
+
+/* 错误 C（③b2 的对立面）：`Pi` 的体**少算一层** —— `n` 层 `Pi` 的体只按
+ * `outer + n - 1` 层处理（正确是 `outer + n`）。于是 2 层链的体 `Var 1`
+ * 被当成自由 ⇒ 抬成 `Var 2`。 */
+static uint32_t bad_pi_body_depth(uint32_t n_pi, uint32_t outer) {
+    return outer + ((n_pi > 0u) ? n_pi - 1u : 0u);
+}
+
+/* 错误 D（④）：把 `Fix` 的 5 个字段都当成 `F` 的**体内**（offset + 1），
+ * 而正确是全部与 `Fix` 同层（offset 原样）。`refs[0] = Var 0` 于是不动，
+ * 而正确是 `Var 1`。 */
+static uint32_t bad_fix_field_offset(uint32_t outer) {
+    return outer + 1u;           /* 缺陷：Fix 自己被当成了 binder */
+}
+
+/* 错误 E（⑤）：忽略 binder 深度 —— 所有 `Var` 一律 `+d`。于是被内层 Lam
+ * 绑住的 `Var 0` 也被抬成 `Var 1`（de Bruijn 被破坏）。 */
+static uint32_t bad_lift_ignores_depth(uint32_t i, uint32_t d) {
+    return i + d;                /* 缺陷：没有 `i >= depth` 这道守卫 */
 }
 
 int main(void) {
@@ -424,6 +482,173 @@ int main(void) {
                    "**⑦ (b) binder 之下 Construct 实参仍是 Var 0**（D-2 修法：实参用 fr.offset）");
             }
         }
+    }
+
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    /* ================================================================== */
+
+    /* ---- A：Ind 的表元用写死 0u（回退 D-2 的前一半） ---- */
+    {
+        lz2_term vv = 0, ct = 0, ind = 0, lm = 0, ou = 0, el = 0;
+        lz2_table par, idc, cts;
+        lz2_term pv[1];
+        uint32_t real_idx = 99u;
+        int ok = 0;
+
+        (void)lz2_var(a, 0u, &vv);
+        (void)lz2_pi(a, s0, s0, 0u, &ct);
+        pv[0] = vv;
+        par = mk_tbl(a, pv, 1u);
+        idc = mk_tbl(a, NULL, 0u);
+        cts = mk_tbl(a, &ct, 1u);
+        (void)lz2_ind(a, par, idc, cts, &ind);
+        (void)lz2_lam(a, s0, ind, 0u, &lm);          /* Ind 在 Lam 的体内 */
+        if (lz2_lift(a, lm, 1u, &ou) == LZ_OK) {
+            const struct lz2_tnode *n = lz2_get(a, ou);
+
+            if (n != NULL && n->tag == (uint8_t)LZ2_T_LAM &&
+                ind_elem0(a, (lz2_term)n->b, 0, &el) == LZ_OK &&
+                lz2_try_bvar_idx(a, el, &real_idx) == LZ_OK) {
+                ok = 1;
+            }
+        }
+        ck(ok && real_idx == 0u &&
+           lift_index(0u, bad_ind_elem_offset(1u), 1u) == 1u &&
+           lift_index(0u, bad_ind_elem_offset(0u), 1u) == 1u,
+           "**违规样例 A（Ind 表元用写死 0u）**：Lam 之下 params[0] 答 **Var 1**；"
+           "本次实测是 Var 0（⑦ (a)）⇒ 该判据抓得出它；"
+           "非恒真：外层深度本就是 0 时它答 Var 1 —— 与 ① 的实测一致");
+        ck(ok && lift_index(0u, bad_ind_elem_offset(1u), 1u) != real_idx,
+           "违规样例 A：错答案 Var 1 与本次实测的 Var 0 不同");
+    }
+
+    /* ---- B：Construct 的实参用入口 base_off（回退 D-2 的后一半） ---- */
+    {
+        lz2_term vv = 0, ct = 0, ind = 0, con = 0, lm = 0, ou = 0, exp = 0;
+        lz2_table par, idc, cts;
+        lz2_term pv[1], av[1];
+        int real_same = 0;
+
+        (void)lz2_var(a, 0u, &vv);
+        (void)lz2_pi(a, s0, s0, 0u, &ct);
+        pv[0] = ct;
+        par = mk_tbl(a, pv, 1u);
+        idc = mk_tbl(a, NULL, 0u);
+        cts = mk_tbl(a, &ct, 1u);
+        (void)lz2_ind(a, par, idc, cts, &ind);
+        av[0] = vv;
+        (void)lz2_construct(a, ind, 0u, mk_tbl(a, av, 1u), &con);
+        (void)lz2_lam(a, s0, con, 0u, &lm);
+        if (lz2_lift(a, lm, 1u, &ou) == LZ_OK) {
+            (void)lz2_lam(a, s0, con, 0u, &exp);     /* 期望：实参仍是 Var 0 */
+            real_same = lz2_struct_eq(a, ou, exp);
+        }
+        ck(real_same == 1 &&
+           lift_index(0u, bad_construct_arg_offset(0u, 1u), 1u) == 1u &&
+           lift_index(0u, bad_construct_arg_offset(0u, 0u), 1u) == 1u,
+           "**违规样例 B（Construct 实参用 base_off）**：Lam 之下实参答 **Var 1**；"
+           "本次实测与 Lam(S0, Construct(…Var 0…)) 结构相同（⑦ (b)）⇒ 抓得出；"
+           "非恒真：入口与当前偏移同为 0 时它答 Var 1，与正确规则一致");
+        ck(real_same == 1 &&
+           lift_index(0u, bad_construct_arg_offset(0u, 1u), 1u) != 0u,
+           "违规样例 B：错答案 Var 1 与本次实测的 Var 0 不同");
+    }
+
+    /* ---- C：Pi 的体少算一层（③b2 的边界） ---- */
+    {
+        lz2_term in2 = 0, ct = 0, ind = 0, ou = 0, c0 = 0, b1 = 0, b2 = 0;
+        lz2_table par, idc, cts;
+        lz2_term cv[1];
+        uint32_t real_idx = 99u;
+        int ok = 0;
+
+        (void)lz2_pi(a, s0, v1, 0u, &in2);          /* Pi(S0, Var 1) */
+        (void)lz2_pi(a, s0, in2, 0u, &ct);          /* Pi(S0, <in2>) */
+        par = mk_tbl(a, NULL, 0u);
+        idc = mk_tbl(a, NULL, 0u);
+        cv[0] = ct;
+        cts = mk_tbl(a, cv, 1u);
+        (void)lz2_ind(a, par, idc, cts, &ind);
+        if (lz2_lift(a, ind, 1u, &ou) == LZ_OK &&
+            ind_elem0(a, ou, 2, &c0) == LZ_OK &&
+            lz2_try_binding_bod(a, c0, &b1) == LZ_OK &&
+            lz2_try_binding_bod(a, b1, &b2) == LZ_OK &&
+            lz2_try_bvar_idx(a, b2, &real_idx) == LZ_OK) {
+            ok = 1;
+        }
+        ck(ok && real_idx == 1u &&
+           lift_index(1u, bad_pi_body_depth(2u, 0u), 1u) == 2u &&
+           lift_index(3u, bad_pi_body_depth(2u, 0u), 1u) ==
+               lift_index(3u, 2u, 1u),
+           "**违规样例 C（Pi 的体少算一层）**：2 层链的体答 **Var 2**；"
+           "本次实测仍是 Var 1（③b2：句柄相同）⇒ 抓得出；"
+           "非恒真：同一个错误深度下，真自由的 Var 3 仍被正确地抬成 Var 4");
+        ck(ok && lift_index(1u, bad_pi_body_depth(2u, 0u), 1u) != real_idx &&
+           lift_index(1u, 2u, 1u) == real_idx,
+           "违规样例 C：错答案 Var 2 ≠ 本次实测的 Var 1；"
+           "而按正确深度 2 算出的索引与实测一致 ⇒ 模型不是恒错");
+    }
+
+    /* ---- D：Fix 的 5 个字段当成 F 的体内（回退 ④ 的 offset 规则） ---- */
+    {
+        lz2_term refs[5];
+        lz2_term fx = 0, ou = 0, f0 = 0;
+        lz2_table rt;
+        uint32_t real_idx = 99u;
+        int ok = 0;
+
+        refs[0] = v0;   /* A  */
+        refs[1] = v1;   /* R  */
+        refs[2] = v2;   /* wf */
+        refs[3] = v3;   /* P  */
+        refs[4] = v0;   /* F  */
+        rt = mk_tbl(a, refs, 5u);
+        (void)lz2_fix(a, rt, &fx);
+        if (lz2_lift(a, fx, 1u, &ou) == LZ_OK &&
+            fix_field(a, ou, 0u, &f0) == LZ_OK &&
+            lz2_try_bvar_idx(a, f0, &real_idx) == LZ_OK) {
+            ok = 1;
+        }
+        ck(ok && real_idx == 1u &&
+           lift_index(0u, bad_fix_field_offset(0u), 1u) == 0u &&
+           lift_index(3u, bad_fix_field_offset(0u), 1u) == lift_index(3u, 0u, 1u),
+           "**违规样例 D（Fix 的字段当成 F 的体内）**：refs[0] 答 **Var 0**；"
+           "本次实测是 Var 1（④）⇒ 抓得出；"
+           "非恒真：同一个错误偏移下 Var 3 仍被抬成 Var 4（自由变量那一半是对的）");
+        ck(ok && lift_index(0u, bad_fix_field_offset(0u), 1u) != real_idx,
+           "违规样例 D：错答案 Var 0 与本次实测的 Var 1 不同");
+    }
+
+    /* ---- E：lift 忽略 binder 深度（⑤ 的 de Bruijn 规则） ---- */
+    {
+        lz2_term refs[5];
+        lz2_term fb = 0, fx = 0, ou = 0, ff = 0, bod = 0;
+        lz2_table rt;
+        uint32_t real_idx = 99u;
+        int ok = 0;
+
+        refs[0] = s0;
+        refs[1] = s1;
+        refs[2] = s0;
+        refs[3] = s1;
+        (void)lz2_lam(a, s0, v0, 0u, &fb);           /* F = Lam(S0, Var 0) */
+        refs[4] = fb;
+        rt = mk_tbl(a, refs, 5u);
+        (void)lz2_fix(a, rt, &fx);
+        if (lz2_lift(a, fx, 1u, &ou) == LZ_OK &&
+            fix_field(a, ou, LZ2_FIX_F, &ff) == LZ_OK &&
+            lz2_try_binding_bod(a, ff, &bod) == LZ_OK &&
+            lz2_try_bvar_idx(a, bod, &real_idx) == LZ_OK) {
+            ok = 1;
+        }
+        ck(ok && real_idx == 0u && bad_lift_ignores_depth(0u, 1u) == 1u &&
+           bad_lift_ignores_depth(2u, 1u) == lift_index(2u, 1u, 1u),
+           "**违规样例 E（忽略 binder 深度）**：F 的体内 Var 0 答 **Var 1**；"
+           "本次实测仍是 Var 0（⑤：受内层 Lam 绑定）⇒ 抓得出；"
+           "非恒真：真自由的 Var 2 它仍抬成 Var 3 —— 与正确规则一致");
+        ck(ok && bad_lift_ignores_depth(0u, 1u) != real_idx,
+           "违规样例 E：错答案 Var 1 与本次实测的 Var 0 不同");
     }
 
     printf("\n==============================================\n");

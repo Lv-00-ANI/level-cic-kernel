@@ -14,6 +14,14 @@
  *   · 世代变了：`get_info_term` **硬报 BAD_REF**（那个句柄不是当年写进去的项）
  *   · 世代变了：`locate` **跳过**陈旧名字（死名字不是名字）⇒ 新世代里同名可用
  *   · 未记录 arena 的条目（纯 `create`）**豁免**：它们从来没有 arena 可比
+ *
+ * ## 违规样例（末尾 `[违规样例：错误实现给出的答案]` 一节的 `bad_*`）
+ *
+ *   本判据的每一条都对应"世代守卫少了哪一半"的一类缺陷；四个错误实现各删一半：
+ *     · `bad_gen_guard_rc`     只比 arena、不比 epoch ⇒ 判据 3 的跨世代读变 OK；
+ *     · `bad_name_occupied`    只问"名字的句柄还活着吗" ⇒ 判据 5 的陈旧名字继续占位；
+ *     · `bad_set_name_rc`      忘了先问 `locate` ⇒ 判据 6 的同世代重名被静默接受；
+ *     · `bad_set_term_rc`      写入路径没有世代守卫 ⇒ 判据 4 的 BAD_REF 变 OK。
  */
 #include "obj.h"
 #include "term.h"
@@ -44,6 +52,44 @@ static lz2_term srt(lz2_level l)
     lz2_term t = 0;
     (void)lz2_sort(&g_a, l, &t);
     return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：世代守卫只比 arena 指针、不比 epoch（`e->epoch != lz2_arena_gen(a)` 这一半
+ * 被删掉）⇒ 同一 arena 的新世代里，旧句柄照旧被读出来：它已经指向另一个项了。
+ * 判据 3 的 BAD_REF 因此变成 OK。 */
+static lz2_err bad_gen_guard_rc(int same_arena, int same_gen)
+{
+    (void)same_gen;                     /* 缺陷：epoch 没被比 */
+    return (same_arena != 0) ? LZ_OK : LZ_E_BAD_REF;
+}
+
+/* 错误 B：`locate` 的候选过滤只问"这个名字的句柄现在还活着吗"，不问它属于哪个世代
+ * ⇒ gen1 的死名字在 gen2 里继续占位。判据 5 的 OK 变成 `OBJ_BAD_NAME`。 */
+static int bad_name_occupied(int term_alive_now, int same_generation)
+{
+    (void)same_generation;              /* 缺陷：世代没参与判断 */
+    return (term_alive_now != 0) ? 1 : 0;
+}
+
+/* 错误 C：`set_name` 忘了先问 `locate`，直接走裸写者 `set_info_term` ⇒ 重名被静默
+ * 接受（后写者覆盖先写者）。判据 6 的 `OBJ_BAD_NAME` 变成 OK。 */
+static lz2_err bad_set_name_rc(int conflict)
+{
+    (void)conflict;                     /* 缺陷：冲突没有被检查 */
+    return LZ_OK;
+}
+
+/* 错误 D：写入路径没有世代守卫（只有读取路径上有）⇒ 旧世代的条目可以被新世代的项
+ * 改写：此后 h1 的 NAME 属于 gen2，而读它的调用者以为那是 gen1 写进去的项。
+ * 判据 4 的 BAD_REF 变成 OK。 */
+static lz2_err bad_set_term_rc(int origin_matches)
+{
+    (void)origin_matches;               /* 缺陷：来源不匹配也放行 */
+    return LZ_OK;
 }
 
 int main(void)
@@ -135,6 +181,57 @@ int main(void)
            "6: declare #3 in gen2");
         ck(lz2_obj_set_name(&g_a, p, h3, n1_copy) == LZ_E_OBJ_BAD_NAME,
            "6: **a duplicate name in the SAME generation is still refused**");
+    }
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**（于是本判据能被证伪）    */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        lz2_handle h4 = LZ2_HANDLE_NONE;
+
+        ck(lz2_obj_declare(&g_a, p, 4u, ty, LZ2_TERM_NONE, 0, 0u,
+                           (uint8_t)LZ2_OBJ_INFO_NAME, &h4) == LZ_OK,
+           "对照准备：gen2 里再声明一个带 NAME 头的对象 #4");
+
+        /* A 对应判据 3：h1 的 NAME 是在 gen1 写进去的，现在 arena 已经是 gen2。 */
+        got = 999u;
+        ck(bad_gen_guard_rc(1, 0) == LZ_OK,
+           "**违规样例 A（只比 arena）：同一 arena 的新世代里旧句柄仍被答\"可读\"**——"
+           "判据 3 的 get_info_term 会拿到 OK 和一个不属于本世代的名字");
+        ck(bad_gen_guard_rc(1, 0) != LZ_E_BAD_REF &&
+           lz2_obj_get_info_term(&g_a, p, h1, (uint8_t)LZ2_OBJ_INFO_NAME, &got) ==
+           LZ_E_BAD_REF && bad_gen_guard_rc(0, 1) == LZ_E_BAD_REF,
+           "违规样例 A：与实测**不同** —— 实测跨世代读 h1.NAME 是 BAD_REF；"
+           "非恒真的是换了 arena 的那一半也拒 ⇒ 判据 3 会红");
+
+        /* B 对应判据 5：h1 的旧名字句柄在 gen2 里又活了（判据 3a），它不属于本世代。 */
+        ck(bad_name_occupied(1, 0) == 1,
+           "**违规样例 B（不看世代）：gen1 的死名字在 gen2 里仍被判为占用**——"
+           "判据 5 的 set_name 会拿到 OBJ_BAD_NAME 而不是 OK");
+        ck(bad_name_occupied(1, 0) == 1 && bad_name_occupied(1, 1) == 1 &&
+           lz2_obj_set_name(&g_a, p, h2, n1) == LZ_OK,
+           "违规样例 B：与实测**不同** —— 实测 set_name(h2, n1) 仍是 OK"
+           "（陈旧条目被世代过滤跳过；非恒真的是同世代占用确实算占用）⇒ 判据 5 会红");
+
+        /* C 对应判据 6：h2 已经持有 n1，h4 再写同一个名字必须被拒。 */
+        ck(bad_set_name_rc(1) == LZ_OK,
+           "**违规样例 C（忘了 locate）：有冲突时仍答 OK**——判据 6 要求 OBJ_BAD_NAME，"
+           "重名会被静默接受、后写者覆盖先写者");
+        ck(bad_set_name_rc(1) != LZ_E_OBJ_BAD_NAME &&
+           lz2_obj_set_name(&g_a, p, h4, n1) == LZ_E_OBJ_BAD_NAME,
+           "违规样例 C：与实测**不同** —— 实测 h4 写 n1 得到 OBJ_BAD_NAME（h2 持有它）"
+           "⇒ 判据 6 会红");
+
+        /* D 对应判据 4：h1 的条目记录的是 gen1。 */
+        ck(bad_set_term_rc(0) == LZ_OK,
+           "**违规样例 D（写入无守卫）：陈旧世代条目上的写入被答 OK**——"
+           "判据 4 要求 BAD_REF，否则旧条目会被静默换成一个新世代的项");
+        ck(bad_set_term_rc(0) != LZ_E_BAD_REF &&
+           lz2_obj_set_name(&g_a, p, h1, srt(3u)) == LZ_E_BAD_REF &&
+           bad_set_term_rc(1) == LZ_OK,
+           "违规样例 D：与实测**不同** —— 实测 set_name(h1, 新 Sort 3) 是 BAD_REF；"
+           "非恒真的是同世代写入要放行（判据 1）⇒ 判据 4 会红");
     }
 
     printf("\n==================================================================\n");

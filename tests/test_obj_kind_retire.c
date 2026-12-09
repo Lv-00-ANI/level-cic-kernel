@@ -6,6 +6,12 @@
  *     kind number there -- the conjunction was always false.
  * D2: `retired_mask` was never initialised, so a dirty control block made a FRESH pool believe kinds
  *     were already retired.
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节）
+ *
+ *   三种退役写坏的样子：释放 KIND 不置退役位（D1）、注册不查退役位（D1 注册侧）、
+ *   脏控制块的 `retired_mask` 不清（D2）。每条都断言它给出的**错答案**，并点明原判据
+ *   里的哪条断言能抓出它。
  */
 #include "obj.h"
 #include "term.h"
@@ -31,6 +37,28 @@ static void ck(int c, const char *w)
         printf("  FAIL  %s\n", w);
         g_fail += 1;
     }
+}
+
+/* ---- 违规样例的错误实现（只在本文件末尾使用） ---- */
+
+/* A：释放 KIND 时不置退役位（R350 之前的实现：那条合取恒假）。 */
+static int bad_sets_retirement(int type_is_kind)
+{
+    (void)type_is_kind;
+    return 0;
+}
+
+/* B：注册时不查退役位 ⇒ 同号可以被重新占用。 */
+static lz2_err bad_register_checks_retired(int retired_bit_set)
+{
+    (void)retired_bit_set;
+    return LZ_OK;
+}
+
+/* C：placement_new 不清 `retired_mask` ⇒ 脏控制块把退役历史带进新池。 */
+static uint32_t bad_clean_mask(uint32_t dirty_mask)
+{
+    return dirty_mask;
 }
 
 int main(void)
@@ -83,6 +111,39 @@ int main(void)
 
     ck(lz2_obj_invariant(p) == LZ_OK && lz2_obj_invariant(p2) == LZ_OK,
        "both pools satisfy the invariant");
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应 D1：unref 一条 KIND 记录必须让它的号退役。 */
+        ck(bad_sets_retirement(1) == 0,
+           "**违规样例 A：释放 KIND 时不置退役位 ⇒ 该号答\"未退役\"**（D1 要求退役）");
+        ck(bad_sets_retirement(1) != 1,
+           "违规样例 A：即与 D1 要求的 1 不同 ⇒ 重注册那两条断言会红（会拿到 OK 而不是 75）");
+        ck(bad_sets_retirement(0) == 0,
+           "违规样例 A 非恒真：释放非 KIND 记录本来就不该退役（这一半是对的）");
+
+        /* B 对应 D1 的注册侧：实测释放后重注册拿到 E-OM-KIND-RETIRED(75)。 */
+        ck(bad_register_checks_retired(1) == LZ_OK,
+           "**违规样例 B：注册不查退役位 ⇒ 已退役的号答 OK**（D1 要求 E-OM-KIND-RETIRED）");
+        ck(bad_register_checks_retired(1) != LZ_E_OM_KIND_RETIRED,
+           "违规样例 B：即与 D1 实测的错误码不同 ⇒ 那两条断言能抓出它");
+        ck(bad_register_checks_retired(0) == LZ_OK,
+           "违规样例 B 非恒真：未退役时答 OK 是对的");
+
+        /* C 对应 D2：0xFF 填充的控制块不得让新池以为 kind 已退役。 */
+        ck(bad_clean_mask(0xFFFFFFFFu) == 0xFFFFFFFFu,
+           "**违规样例 C：placement_new 不清 retired_mask ⇒ 脏块把 32 个 kind 全答成已退役**"
+           "（D2 要求新池能装默认表）");
+        ck(bad_clean_mask(0xFFFFFFFFu) != 0u,
+           "违规样例 C：即与 D2 实测的\"默认表装得上\"不同 ⇒ D2 那条断言能抓出它");
+        ck(bad_clean_mask(0u) == 0u,
+           "违规样例 C 非恒真：干净块上它答 0，与正确值相同");
+        printf("  违规样例 C：脏块 0xFF ⇒ bad 保留 %08X，正确清零为 0\n",
+               (unsigned)bad_clean_mask(0xFFFFFFFFu));
+    }
 
     printf("\n====================================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

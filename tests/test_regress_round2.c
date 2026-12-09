@@ -38,6 +38,20 @@
  *   ⇒ 写成 `lz2_pi(a, vP, vx)` **不是**在写两个不同的项，而是同一个句柄。
  *   ⇒ 要写"域 = P，体 = x"必须取**同一个** `Var 0` 句柄，并且认清
  *     "同样的索引、不同的解引用"是 de Bruijn 的常态（K-2.1a ⑤）。
+ *
+ * ============================================================================
+ * 违规样例（末尾 `[违规样例：错误实现给出的答案]` 一节）
+ * ============================================================================
+ *
+ * 五个**说得通的错误实现**，每个都是本文件某一段所钉缺陷的"回退版"；
+ * 断言分两组：错答案是什么、它与**本次实测**的答案不同（末尾那节自己重跑夹具，
+ * 所以实测值不是抄来的常量）。
+ *
+ *   · `bad_delta_app_only`   δ 闸门挪回 App-only（不回展开裸 Const） ⇒ (1a) 红
+ *   · `bad_pi_body_conv`     Π/λ 体内只比结构、不查 R-PI            ⇒ (2a) 红
+ *   · `bad_inf_pi_cod_sort`  层级只问 whnf（`cod_ty` 必须是 Sort）  ⇒ (3a) 红
+ *   · `bad_lam_cod`          余域写成 dom 的副本                     ⇒ (4d) 红
+ *   · `bad_conv_binders`     conv 进 binder 也 push Θ               ⇒ (5d) 红
  * ============================================================================
  */
 #include "conv.h"
@@ -756,6 +770,180 @@ static void part_s1_01(void) {
 }
 
 /* ================================================================== */
+/* 违规样例用的错误实现（只在末尾的 `[违规样例]` 一节里使用）          */
+/* ================================================================== */
+
+/* 错误 A（回退 XA2-01）：δ 的闸门挪回 App-only（`whnf` 修前的形状）。
+ * 裸 `Const` 停在快路径上 ⇒ conv 只剩结构比较 ⇒ `conv(c, Prop)` 答 NO。
+ * 判据 (1a)/(1b) 要的是 YES。 */
+static int bad_delta_app_only(int head_is_app, int bodies_eq) {
+    if (head_is_app == 0) return 0;          /* 缺陷：裸 Const 不放行 */
+    return (bodies_eq != 0) ? 1 : 0;
+}
+
+/* 错误 B（回退 XA2-02）：conv 的 Π/λ 分支只比结构，不查 R-PI（K-4.9）。
+ * 顶层 `conv(a, b)` 因 R-PI 是 YES，写成 `Π(z:Prop).a` / `Π(z:Prop).b`
+ * 之后体内却答 NO —— (2a)/(2b) 抓的正是这个分叉。
+ *   doms_eq   两个 Π 的域结构相同
+ *   bodies_eq 两个体的**结构**相同（不看类型） */
+static int bad_pi_body_conv(int doms_eq, int bodies_eq) {
+    return (doms_eq != 0 && bodies_eq != 0) ? 1 : 0;
+}
+
+/* 错误 C（回退 XA2-03）：层级只问 `whnf_to_sort(cod_ty)` —— 要求 `cod_ty`
+ * **本身**可归约成 `Sort`。依赖余域的 `cod_ty` 是一个 `Var`（指向 Θ 里的
+ * 类型）⇒ 一律 STUCK ⇒ 连 `P → P` 都推不出 Prop。(3a)/(3b) 抓它。 */
+static int bad_inf_pi_cod_sort(int cod_ty_is_sort) {
+    return (cod_ty_is_sort != 0) ? 1 : 0;    /* 缺陷：不是 Sort 就放弃 */
+}
+
+/* 错误 D（回退 XA2-04）：inf_lam 的余域写成 dom 的副本。
+ * 参数是两个**层级编号**（0 = Prop，1 = Type 0）：错实现只读域那个。
+ * (4c)/(4d) 要的是"体的类型"的层级。 */
+static int bad_lam_cod(int dom_level, int bod_ty_level) {
+    (void)bod_ty_level;                      /* 缺陷：体的类型根本没被读 */
+    return dom_level;
+}
+
+/* 错误 E（把 conv 当成 infer）：进一层 binder 就 `theta_push` 一次 ⇒
+ * `binders_entered` 会涨。(5d) 钉住它必须**不变**（K-4.4 的 conv 层边界）。 */
+static int bad_conv_binders(int pi_layers) {
+    return pi_layers;                        /* 缺陷：conv 也扩展 Θ */
+}
+
+/* ================================================================== */
+/* [违规样例]：错误实现给出的答案 + 与本次实测的对照                    */
+/* ================================================================== */
+
+static void part_violation_samples(void) {
+    lz2_term s0 = 0;
+
+    printf("\n[违规样例：错误实现给出的答案]\n");
+
+    /* ---- A：δ 只在 App 头上触发（回退 XA2-01） ---- */
+    {
+        lz2_term c = 0;
+        int real;
+
+        reset();
+        lz2_sort(&g_ar, 0u, &s0);
+        g_body = s0;                  /* c 展开为 Prop */
+        g_type = s0;                  /* c : Prop */
+        lz2_const(&g_ar, CID, &c);
+        real = conv3(c, s0);          /* 实测（1a）：YES */
+        ck(bad_delta_app_only(0, 1) == 0 && bad_delta_app_only(1, 1) == 1,
+           "**违规样例 A（δ 闸门挪回 App-only）**：裸 Const 上 conv(c, Prop) 答 "
+           "**NO**（(1a)/(1b) 要的是 YES ⇒ 该判据能抓出它）；"
+           "非恒真：App 头上它仍答 YES");
+        ck(real == 1 && bad_delta_app_only(0, 1) != real,
+           "违规样例 A：错答案 0 与本次实测的 YES 不同（(1a) 的核心断言就是这一对）");
+    }
+
+    /* ---- B：Π 体内不查 R-PI（回退 XA2-02） ---- */
+    {
+        lz2_term va = 0, vb = 0, in_a = 0, in_b = 0, pa = 0, pb = 0;
+        int real;
+
+        reset();
+        lz2_sort(&g_ar, 0u, &s0);
+        lz2_var(&g_ar, 0u, &va);                       /* 推入 a 时：Var0 = P */
+        lz2_var(&g_ar, 1u, &vb);                       /* 推入 b 时：Var1 = P */
+        lz2_theta_push_ex(&g_ar, g_th, s0, 200u, NULL);   /* Θ = [P:Prop] */
+        lz2_theta_push_ex(&g_ar, g_th, va, 201u, NULL);   /* Θ = [P,a:P] */
+        lz2_theta_push_ex(&g_ar, g_th, vb, 202u, NULL);   /* Θ = [P,a:P,b:P] */
+        lz2_var(&g_ar, 1u, &in_a);                     /* sp=3 下：Var1 = a */
+        lz2_var(&g_ar, 0u, &in_b);                     /* sp=3 下：Var0 = b */
+        lz2_pi(&g_ar, s0, in_a, 1u, &pa);
+        lz2_pi(&g_ar, s0, in_b, 1u, &pb);
+        real = conv3(pa, pb);                          /* 实测（2a）：YES */
+        ck(bad_pi_body_conv(1, 0) == 0 && bad_pi_body_conv(1, 1) == 1,
+           "**违规样例 B（Π 体内不查 R-PI）**："
+           "conv(Π(z:Prop).a, Π(z:Prop).b) 答 **NO**（(2a)/(2b) 要的是 YES）；"
+           "非恒真：体结构相同的对（(5b2) 那种）它仍答 YES");
+        ck(real == 1 && bad_pi_body_conv(1, 0) != real,
+           "违规样例 B：错答案 0 与本次实测的 YES 不同 ⇒ (2a) 的「体内/顶层同答」抓它");
+    }
+
+    /* ---- C：inf_pi 要求 cod_ty 本身是 Sort（回退 XA2-03） ---- */
+    {
+        lz2_term vp = 0, pi1 = 0, ty = 0;
+        lz2_verdict v;
+
+        reset();
+        lz2_sort(&g_ar, 0u, &s0);
+        lz2_theta_push_ex(&g_ar, g_th, s0, 210u, NULL);    /* Θ = [P:Prop] */
+        lz2_var(&g_ar, 0u, &vp);                           /* P（体内也是 x） */
+        lz2_pi(&g_ar, vp, vp, 1u, &pi1);                    /* Π(x:P).x */
+        ty = 0;
+        v = inf3(pi1, &ty);                                /* 实测（3a/3b）：YES */
+        ck(bad_inf_pi_cod_sort(0) == 0 && bad_inf_pi_cod_sort(1) == 1,
+           "**违规样例 C（层级只问 whnf）**：依赖余域（cod_ty = Var）答 **STUCK**"
+           "（(3a) 要的是 YES ⇒ 修前 `P → P` 推不出 Prop）；"
+           "非恒真：cod_ty 本身是 Sort 时（(3c) 的 Π(x:P).Prop）它仍答 YES");
+        ck(lz2_v_is_yes(v) && bad_inf_pi_cod_sort(0) != 1,
+           "违规样例 C：错答案 0（不是 YES）与本次实测的 YES 不同；"
+           "且实测类型是 Sort 0 ⇒ (3b) 也红");
+    }
+
+    /* ---- D：inf_lam 的余域 = dom 的副本（回退 XA2-04） ---- */
+    {
+        lz2_term s0p = 0, sT = 0, vT = 0, lam = 0, lty = 0, cod = 0;
+        lz2_verdict v;
+        int real_lvl = -1;
+
+        reset();
+        lz2_sort(&g_ar, 0u, &s0p);
+        lz2_sort(&g_ar, 1u, &sT);
+        lz2_theta_push_ex(&g_ar, g_th, sT, 220u, NULL);    /* Θ = [T:Type 0] */
+        lz2_var(&g_ar, 1u, &vT);                           /* λ 体内看到的 T */
+        lam = 0;
+        lz2_lam(&g_ar, s0p, vT, 5u, &lam);                  /* λ(x:Prop).T */
+        lty = 0;
+        v = inf3(lam, &lty);
+        cod = lz2_is_pi(&g_ar, lty) ? lz2_binding_bod(&g_ar, lty) : 0;
+        if (lz2_is_sort(&g_ar, cod)) real_lvl = (int)lz2_sort_level(&g_ar, cod);
+        ck(bad_lam_cod(0, 1) == 0 && bad_lam_cod(1, 1) == 1,
+           "**违规样例 D（inf_lam 的余域写成 dom 的副本）**："
+           "λ(x:Prop).T 的余域答 **Prop**（(4d ⓑ) 要的是 Type 0）；"
+           "非恒真：dom 与体的类型相同时（(4g) 的 λ(z:T).z）它答 1 —— "
+           "那正是这个缺陷长期没被发现的原因（P-5 用例选得太巧）");
+        ck(lz2_v_is_yes(v) && real_lvl == 1 && bad_lam_cod(0, 1) != real_lvl,
+           "违规样例 D：错答案 0 ≠ 本次实测的 Sort 1（Type 0）⇒ (4c)/(4d) 抓它");
+    }
+
+    /* ---- E：conv 进 binder 也 push Θ（(5d) 的「不得发生」） ---- */
+    {
+        lz2_term vp = 0, q1 = 0, q2 = 0;
+        lz2_conv_hooks h;
+        uint32_t before;
+        int delta;
+
+        reset();
+        lz2_sort(&g_ar, 0u, &s0);
+        lz2_theta_push_ex(&g_ar, g_th, s0, 230u, NULL);    /* Θ = [P:Prop] */
+        lz2_var(&g_ar, 0u, &vp);
+        lz2_pi(&g_ar, s0, vp, 11u, &q1);                    /* Π(a:Prop).P */
+        lz2_pi(&g_ar, s0, vp, 11u, &q2);                    /* 同一个项 */
+        lz2_delta_clear(&g_d);
+        g_hf = lz2_fuel_default();
+        /* R-PI 前提 (b) 恒失败 ⇒ 不花 fuel ⇒ 一定进 conv_core（与 (5d) 同一做法） */
+        h.type_of = h_type_of_fail;
+        h.is_prop = h_is_prop;
+        h.ctx = NULL;
+        h.fuel = &g_hf;
+        h.binders_entered = &g_binders;
+        before = g_binders;
+        (void)lz2_conv(&g_ar, &g_env, &g_d, &h, q1, q2);
+        delta = (int)g_binders - (int)before;
+        ck(bad_conv_binders(1) == 1 && bad_conv_binders(0) == 0,
+           "**违规样例 E（conv 进 binder 也 push Θ）**：一层 Π 之下答 "
+           "`binders +1`（(5d) 要的是**不变**）；非恒真：没进 binder 时它答 0");
+        ck(delta == 0 && bad_conv_binders(1) != delta,
+           "违规样例 E：错答案 +1 ≠ 本次实测的 0（(5d) 的 binders_entered 不变量）");
+    }
+}
+
+/* ================================================================== */
 
 int main(void) {
     lz2_err e;
@@ -782,6 +970,7 @@ int main(void) {
     part_xa2_03();
     part_xa2_04();
     part_s1_01();
+    part_violation_samples();
 
     printf("\n=================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);

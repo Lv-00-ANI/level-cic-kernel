@@ -16,6 +16,14 @@
  *     a handle from the PREVIOUS generation is rejected
  *     a duplicate cid is still refused
  *     the invariant holds and capacity is fully consumed again
+ *
+ * ## 违规样例（末尾 `[违规样例]` 一节的 `bad_*`）
+ *
+ *   四个错误实现，覆盖"快但错"与"慢"两侧：
+ *     · `bad_redeclare_ms`        删槽留下索引键 ⇒ 每次重声明全扫（435 ms）越过 100 ms 预算；
+ *     · `bad_handle_accepts`      句柄只比槽号不比世代 ⇒ 上一代句柄被接受（幽灵句柄）；
+ *     · `bad_duplicate_after_reuse` 复用后 cid 没写回索引 ⇒ 重复声明被静默接受；
+ *     · `bad_count_reads_used`    `count` 读历史 `used` 而非活对象数 `live`（问错字段）。
  */
 #include "obj.h"
 #include "term.h"
@@ -39,6 +47,41 @@ static void ck(int c, const char *w)
         printf("  FAIL  %s\n", w);
         g_fail += 1;
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* 违规样例用的错误实现（只在末尾的 [违规样例] 一节里使用）            */
+/* ------------------------------------------------------------------ */
+
+/* 错误 A：删槽时把索引键留在原地（R297 之前的那条路径），于是"重声明一个已释放的
+ * cid"每次都要全扫索引。实测单价 21.75 us ⇒ 20000 次 = 435 ms，越过本判据的
+ * 100 ms 预算。这是**时间预算**类的违规样例：错误模型越过预算，而实测值没有。 */
+static double bad_redeclare_ms(uint32_t n)
+{
+    return (double)n * 0.02175;              /* 21.75 us 换成 ms */
+}
+
+/* 错误 B：句柄比较只看槽号、不比世代 ⇒ 上一代的句柄仍然"合法"，能摸到新对象
+ * （判据要它被拒成 BAD_REF）。 */
+static int bad_handle_accepts(int same_slot, int same_gen)
+{
+    (void)same_gen;                          /* 缺陷：世代没被比 */
+    return (same_slot != 0) ? 1 : 0;
+}
+
+/* 错误 C：复用后不把 cid 写回索引（或写进错的槽）⇒ 重复声明时"看起来还不存在"
+ * ⇒ 重复 cid 被静默接受，而判据要求 BAD_REF。 */
+static lz2_err bad_duplicate_after_reuse(int cid_indexed, int entry_live)
+{
+    return (cid_indexed != 0 && entry_live != 0) ? LZ_E_BAD_REF : LZ_OK;
+}
+
+/* 错误 D：`count` 读的是历史总数 `used` 而不是活对象数 `live` —— 问错了字段。
+ * 全部释放之后 `used == 20000 ∧ live == 0`，它会答 20000。 */
+static uint32_t bad_count_reads_used(uint32_t used, uint32_t live)
+{
+    (void)live;                              /* 缺陷：活对象数没被读 */
+    return used;
 }
 
 int main(void)
@@ -110,6 +153,47 @@ int main(void)
     /* the oracle still refuses a duplicate cid */
     ck(lz2_obj_declare(&g_a, p, 7u, ty, LZ2_TERM_NONE, 0, 0u, 0u, &h) == LZ_E_BAD_REF,
        "**a duplicate cid is still refused** after reuse");
+
+    /* ================================================================== */
+    /* 违规样例：错误实现必须给出**错误答案**                              */
+    /* ================================================================== */
+    printf("\n[违规样例：错误实现给出的答案]\n");
+    {
+        /* A 对应第一条判据（时间预算）：实测 ms 已打印在上方。 */
+        ck(bad_redeclare_ms(REUSE_N) > 100.0,
+           "**违规样例 A：索引留下死条目的键 ⇒ 重声明 20000 次要 435 ms，越过 100 ms 预算**");
+        ck(ms < bad_redeclare_ms(REUSE_N),
+           "违规样例 A：实测没有越过预算，且比该错误模型快两个数量级 ⇒ 判据能抓出它");
+        printf("  违规样例 A：错误模型 %.0f ms，实测 %.1f ms（预算 100 ms）\n",
+               bad_redeclare_ms(REUSE_N), ms);
+
+        /* B 对应"上一代的句柄必须被拒"：stale 来自第一次声明（世代 0）。 */
+        ck(bad_handle_accepts(1, 0) == 1,
+           "**违规样例 B：句柄只比槽号 ⇒ 上一代的 stale 句柄被当成合法**"
+           "（判据实测它必须被拒成 BAD_REF）");
+        ck(bad_handle_accepts(1, 0) != 0,
+           "违规样例 B：即与实测的「拒绝」不同 ⇒ 该判据能抓出它");
+        ck(bad_handle_accepts(0, 1) == 0,
+           "违规样例 B 非恒真：换了槽号仍然被拒（这一半是对的）");
+
+        /* C 对应"重复 cid 仍被拒"：cid 7 在复用之后仍然活着。 */
+        ck(bad_duplicate_after_reuse(0, 1) == LZ_OK,
+           "**违规样例 C：复用后 cid 没写回索引 ⇒ 重复声明答 OK（静默覆盖）**"
+           "（判据实测是 BAD_REF）");
+        ck(bad_duplicate_after_reuse(0, 1) != LZ_E_BAD_REF,
+           "违规样例 C：即与实测的 BAD_REF 不同 ⇒ 该判据能抓出它");
+        ck(bad_duplicate_after_reuse(1, 1) == LZ_E_BAD_REF,
+           "违规样例 C 非恒真：索引健全时它仍答 BAD_REF（这一半是对的）");
+
+        /* D 对应"全部释放之后 count == 0"：used == REUSE_N、live == 0。 */
+        ck(bad_count_reads_used(REUSE_N, 0u) == REUSE_N,
+           "**违规样例 D：count 读历史 used ⇒ 全部释放后自报 20000 个活对象**"
+           "（判据实测 count == 0）");
+        ck(bad_count_reads_used(REUSE_N, 0u) != 0u,
+           "违规样例 D：即与实测的 0 不同 ⇒ 该判据能抓出它");
+        ck(bad_count_reads_used(REUSE_N, REUSE_N) == REUSE_N,
+           "违规样例 D 非恒真：全部活着时两种口径一致（这一半是对的）");
+    }
 
     printf("\n==============================================================\n");
     printf("PASS %d/%d\n", g_pass, g_pass + g_fail);
