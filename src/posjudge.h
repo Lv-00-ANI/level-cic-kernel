@@ -209,8 +209,6 @@ int lz2_eta_contract(lz2_arena *a, lz2_term t, lz2_term *out,
  /* W-7：错误的 isProp 判据（只看 T 是不是 sort 0）。 */
  int lz2_is_prop_wrong(const lz2_arena *a, lz2_term T);
 
-/* W-1 / W-10：错误的 Pi 层级（把 B 的层级当参数）。 */
-lz2_level lz2_pi_level_buggy(lz2_level dom_ty_lvl, lz2_level bod_lvl);
 
 /* W-11：不带上下文的 infer。返回 1 = some（out 有效），0 = none。 */
 int lz2_infer_no_ctx(lz2_arena *a, lz2_term t, lz2_term *out);
