@@ -1546,6 +1546,22 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
                     case LZ2_T_PI:
                         hp = lz2_occ_pol(X, a, head, cur.ctx);
                         break;
+                    case LZ2_T_LETIN: {
+                        /*  `LetIn(ty, val, bod)` 归约成 `bod[0 := val]`（ζ）。
+                         *
+                         *  它曾被与下面八个 tag 一起当作 `hp = ABSENT`（"头里没有 X"）。
+                         *  但 ζ-redex 会**把体暴露到头部**：审计实测
+                         *  `App(Pi(X,S0), S0)` 判 NEGATIVE(1)，而把它包进
+                         *  `LetIn` 当头部之后判 **POS_OK(0)** —— 同一对项，多一层 LetIn
+                         *  就从不正性变成正性。
+                         *
+                         *  `ty` / `val` / `bod` 三者与整个 `LetIn` 处于同一极性
+                         *  （这一层不翻转），因此取三者的 join。 */
+                        hp = occ_join(occ_join(lz2_occ_pol(X, a, (lz2_term)hnd->a, cur.ctx),
+                                               lz2_occ_pol(X, a, (lz2_term)hnd->b, cur.ctx)),
+                                      lz2_occ_pol(X, a, (lz2_term)hnd->c, cur.ctx));
+                        break;
+                    }
                     case LZ2_T_APP:
                     case LZ2_T_CONST:
                     case LZ2_T_SORT:
@@ -1554,7 +1570,6 @@ static lz2_pol lz2_occ_pol(uint32_t X, const lz2_arena *a, lz2_term t,
                     case LZ2_T_CONSTRUCT:
                     case LZ2_T_CASE:
                     case LZ2_T_FIX:
-                    case LZ2_T_LETIN:
                         hp = LZ2_POL_ABSENT;
                         break;
                     case LZ2_TAG_COUNT:
