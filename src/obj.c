@@ -661,7 +661,19 @@ static int obj_name_hash(const lz2_arena *a, lz2_term root, uint32_t *out)
                     sp += 1u;
                 }
             }
-            goto two_children;
+            /* 只把 `a`（`ind`，一个子项）入栈。
+             *
+             * **不能走 `two_children`**：那会把 `b` 也当子项句柄入栈，而这里的 `b`
+             * 是构造子下标（标量）。当 `idx > a->nterms` 时，随后的句柄校验失败
+             * => 本函数返回 0 => 名字以 `name_hash = 0` 存下且**不进桶表**；
+             * 而 arena 长过 `idx` 之后同一个名字又能正常哈希
+             * => `locate` 沿桶链找不到 => **`set_name` 静默接受重名**。
+             *
+             * 同一函数上面刚把 `n->b` 当标量相乘，两处对同一字段的语义相反 ——
+             * 这正是本缺陷的形态。 */
+            if (sp + 1u > LZ2_OBJ_NAME_HASH_NODES) return 0;
+            if (n->a != LZ2_TERM_NONE) { stack[sp] = (lz2_term)n->a; sp += 1u; }
+            break;
         }
         case LZ2_TAG_COUNT:
             return 0;
