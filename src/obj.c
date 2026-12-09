@@ -394,7 +394,18 @@ lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap)
      * 偏移 ⇒ 向调用者缓冲区之前写（canary 实测 128 字节）。 */
     /*  几何检查必须在提交之前。被拒的池若已经写下 magic，就仍自称已初始化，
      * 而 `ents` 是 NULL ⇒ 此后任何按 cid 的读都会崩，且错误出现在远离此处的位置。 */
-    if (obj_idx_cap(cap) < 2u * cap) return LZ_E_INTERNAL;
+    /*  几何闸：索引槽数不足 `2*cap` 时拒绝。
+     *
+     *  **错误码是 `ARENA_FULL`，不是 `INTERNAL`。**
+     *
+     *  这条检查的失败原因是"这个容量配不出足够的索引槽"，那是**容量上限**，
+     *  不是内核缺陷。曾报 `INTERNAL`，于是 `cap` 落在 (1M, 16M] 的调用者会看到
+     *  "内部错误" —— 一个让人去读内核源码、而实际上只需降低容量就能解决的码。
+     *
+     *  这个区间的存在是因为 `LZ2_OBJ_MAX_CAP`(2^24) 与 `LZ2_OBJ_IDXTBL_MAX`(2^21)
+     *  不同步：句柄位宽允许 16M 槽，而索引几何只支持 1M。两者的取舍未定，
+     *  详见 `docs/04-criteria.md` §8。这里只保证"失败时说的是实话"。 */
+    if (obj_idx_cap(cap) < 2u * cap) return LZ_E_ARENA_FULL;
     p->cap = cap;
     p->magic = LZ2_OBJ_POOL_MAGIC;
     /*  同一条件的第二道检查。第一道已经返回，因此这里只在钳位（`LZ2_OBJ_IDXTBL_MAX`）
@@ -404,7 +415,7 @@ lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap)
         p->magic = 0u;
         p->cap = 0u;
         p->ents = NULL;
-        return LZ_E_INTERNAL;
+        return LZ_E_ARENA_FULL;   /* 同上：容量问题，不是内核缺陷 */
     }
     p->ents = (struct lz2_obj_ent *)(void *)((char *)buf + 3u * obj_idx_bytes(cap));
     {
