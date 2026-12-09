@@ -44,10 +44,13 @@ If `make` is not installed — it commonly is not on Windows — run the script 
 python tools/run_all_c.py
 ```
 
-That path is the one used for every result quoted in `docs/`; the `make` target has not
-been exercised in this tree, because the development machine has no `make`. The target
-does nothing except call the script, so the two agree by construction rather than by
-test — a distinction worth keeping in mind.
+Both paths have now been executed and both report `129 passed / 0 failed`. Where `make`
+exists but is spelled differently (`mingw32-make` on MinGW), pass the interpreter name
+explicitly if it is not `python3`:
+
+```sh
+mingw32-make PYTHON=python
+```
 
 ## Layout
 
