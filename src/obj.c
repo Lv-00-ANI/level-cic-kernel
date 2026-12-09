@@ -444,7 +444,15 @@ lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap)
         p->ents[i].meta = 0u;
         p->ents[i].epoch = 0u;
         p->ents[i].arena_id = 0u;   /*  回收槽不得把上一任的 arena 带给新对象 */
-        p->ents[i].arena_id = 0u;   /*  回收槽不得把上一任的 arena 带给新对象 */
+        p->ents[i].kind_pin = 0u;   /*  同一条纪律：不得继承上一任的 kind pin */
+        /*  `kind_pin` 这一项曾经漏在上面那张清单里（另外 12 个字段都在）。
+         *
+         *  一块**脏缓冲**（未清零即 `init`）上的槽可能带着 `kind_pin = 0xFFFF`
+         *  而其余字段全 0。若不清：`slot_is_free` 判它空闲 ⇒ 分给新对象 ⇒
+         *  该对象的 `unref` 撞上 `refcount == 1 && kind_pin > 0`，返回一个**假的**
+         *  `LZ_E_OM_KIND_CONSTRAINT` ⇒ 对象永远不被释放，池因此再也无法 `init` 复用。
+         *
+         *  这是"清理清单漏一个字段"的形态：清单里另外 12 个字段都在，唯独它不在。 */
         /*  复用时不加世代。
          *
          * 复用的前提是 `live == 0`，而每个 `refcount == 0` 的槽在释放时已经
@@ -1174,6 +1182,12 @@ lz2_err lz2_obj_bind_const(const lz2_arena *a, lz2_obj_pool *p,
     p->ents[i].epoch = 0u;
     p->ents[i].name_hash = 0u;   /*  与 `create_impl` 同一纪律 —— 新建记录不得继承槽里的旧名字哈希 */
     p->ents[i].arena_id = 0u;
+    /*  `kind_pin` 同样不得继承。
+     *
+     *  脏缓冲上这个字段可能是 `0xFFFF`：不清它，这个常量绑定对象的 `unref`
+     *  会撞上 `refcount == 1 && kind_pin > 0` 而返回假的 `LZ_E_OM_KIND_CONSTRAINT`，
+     *  对象永不释放，池再也无法 `init` 复用。 */
+    p->ents[i].kind_pin = 0u;
     p->ents[i].flags = 0u;
     {
         uint32_t bi;
@@ -1236,7 +1250,17 @@ static int slot_is_free(const struct lz2_obj_ent *e)
     if (e->type_id != 0u || e->info_mask != 0u || e->handle_count != 0u ||
         e->refcount != 0u || e->cid != 0u || e->payload != 0u || e->ty != 0u ||
         e->height != 0u || e->meta != 0u || e->flags != 0u || e->epoch != 0u ||
-        e->arena_id != 0u || e->name_hash != 0u) {
+        e->arena_id != 0u || e->name_hash != 0u ||
+        /*  `kind_pin` 也曾漏在这一列里。
+         *
+         *  它是三处清理点之一：`pool_init` 的清槽清单、`bind_const` 的手写初始化、
+         *  以及这里。三处都漏时，一块脏缓冲上的槽可以带着 `kind_pin = 0xFFFF`
+         *  而其余字段全 0 —— 本函数会判它"空闲"，于是它被分给一个新对象，
+         *  而那个对象的 `unref` 返回假的 `LZ_E_OM_KIND_CONSTRAINT`。
+         *
+         *  补这一处必须同时补另外两处：只补这里会让 `test_obj_zeroinit` 立刻报红，
+         *  因为那条判据测的是"池干净"这个结果，而旧代码下它被本函数的漏检掩盖着。 */
+        e->kind_pin != 0u) {
         return 0;
     }
     for (bi = 0u; bi < 6u; bi += 1u) {
