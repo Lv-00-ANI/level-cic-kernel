@@ -1,4 +1,4 @@
-# open-kernel
+# level-cic-kernel
 
 A minimal, auditable CIC (Calculus of Inductive Constructions) kernel in C11.
 
@@ -6,7 +6,7 @@ A minimal, auditable CIC (Calculus of Inductive Constructions) kernel in C11.
 
 Apache License 2.0. See [LICENSE](LICENSE) for the full text.
 
-Copyright (c) 2026 the open-kernel authors.
+Copyright (c) 2026 the level-cic-kernel authors.
 
 Apache-2.0 was chosen over MIT for the patent grant: a proof kernel is the kind of thing
 that gets embedded in products, and a patent grant removes a question that would otherwise

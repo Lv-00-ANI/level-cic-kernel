@@ -1,4 +1,4 @@
-# open-kernel -- build and run every criterion.
+# level-cic-kernel -- build and run every criterion.
 #
 #   make          build and run the whole criterion suite
 #   make check    same, quiet

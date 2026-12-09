@@ -48,7 +48,7 @@ def main():
         return 1
 
     print("=" * 72)
-    print("open-kernel: %d source files, %d criteria" % (len(srcs), len(tests)))
+    print("level-cic-kernel: %d source files, %d criteria" % (len(srcs), len(tests)))
     print("=" * 72)
 
     ok = 0
