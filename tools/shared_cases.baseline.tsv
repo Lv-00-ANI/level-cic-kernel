@@ -1,0 +1,45 @@
+# shared_cases.baseline.tsv -- 共用 case 分支登记表
+# 格式：<file>	<LABEL,LABEL,...>	<note>
+# 维护：基线只能减小。新增共用分支前必须回答
+#   「这几个 tag 在这段代码关心的每一个字段上形状是否相同」。
+# 2026-12 审计：41 处中 37 处确认安全，4 处不安全已修复。
+# 八处历史缺陷全部来自这一形态，且没有一处由测试失败发现。
+conv.c	LZ2_T_CONSTRUCT,LZ2_T_IND	
+conv.c	LZ2_T_CASE,LZ2_T_FIX	
+infer.c	LZ2_T_LAM,LZ2_T_PI	
+infer.c	LZ2_T_CASE,LZ2_T_FIX,LZ2_T_LETIN	
+name_eval.c	LZ2_T_LAM,LZ2_T_PI	
+name_eval.c	LZ2_T_CASE,LZ2_T_CONSTRUCT,LZ2_T_FIX,LZ2_T_IND,LZ2_T_LETIN	
+name_eval.c	NE_LAM,NE_PI	
+name_eval.c	NE_CONST,NE_SORT	
+name_eval.c	NE_LAM,NE_PI	
+obj.c	LZ2_T_CONST,LZ2_T_SORT,LZ2_T_VAR	
+obj.c	LZ2_T_APP,LZ2_T_LAM,LZ2_T_PI	
+posjudge.c	LZ2_T_CONST,LZ2_T_SORT	
+posjudge.c	LZ2_T_APP,LZ2_T_LAM,LZ2_T_PI	
+posjudge.c	LZ2_T_CASE,LZ2_T_CONSTRUCT,LZ2_T_FIX,LZ2_T_IND	
+posjudge.c	LZ2_T_CONST,LZ2_T_SORT	
+posjudge.c	LZ2_T_CASE,LZ2_T_CONSTRUCT,LZ2_T_FIX,LZ2_T_IND,LZ2_T_LETIN	
+posjudge.c	LZ2_T_LAM,LZ2_T_PI	
+posjudge.c	LZ2_T_APP,LZ2_T_CASE,LZ2_T_CONST,LZ2_T_CONSTRUCT,LZ2_T_FIX,LZ2_T_IND,LZ2_T_SORT,LZ2_T_VAR	
+posjudge.c	LZ2_POL_ABSENT,LZ2_POL_POS	
+rewrite.c	LZ2_T_APP,LZ2_T_LAM,LZ2_T_PI	
+rewrite.c	LZ2_T_CONST,LZ2_T_SORT,LZ2_T_VAR	
+rewrite.c	LZ2_T_CONST,LZ2_T_SORT,LZ2_T_VAR	
+rewrite.c	LZ2_T_LAM,LZ2_T_PI	
+subst.c	LZ2_T_LAM,LZ2_T_PI	
+subst.c	LZ2_T_CASE,LZ2_T_CONSTRUCT,LZ2_T_FIX,LZ2_T_IND	
+subst.c	LZ2_T_CONST,LZ2_T_SORT	
+subst.c	LZ2_T_LAM,LZ2_T_PI	
+subst.c	LZ2_T_CASE,LZ2_T_CONSTRUCT,LZ2_T_FIX,LZ2_T_IND,LZ2_T_LETIN	
+term.c	LZ2_T_CONST,LZ2_T_SORT,LZ2_T_VAR	
+term.c	LZ2_T_APP,LZ2_T_LAM,LZ2_T_PI	
+term.c	LZ2_T_APP,LZ2_T_LAM,LZ2_T_PI	
+term.c	LZ2_T_CONST,LZ2_T_SORT,LZ2_T_VAR	
+term.c	LZ2_T_APP,LZ2_T_LAM,LZ2_T_PI	
+term.c	LZ2_T_FIX,LZ2_T_IND	
+term.c	LZ2_T_CONST,LZ2_T_SORT,LZ2_T_VAR	
+term.c	LZ2_T_APP,LZ2_T_LAM,LZ2_T_PI	
+term.c	LZ2_T_CASE,LZ2_T_CONSTRUCT,LZ2_T_FIX,LZ2_T_IND	
+term.c	LZ2_TAG_COUNT,LZ2_T_APP,LZ2_T_CONST,LZ2_T_LAM,LZ2_T_LETIN,LZ2_T_PI,LZ2_T_SORT,LZ2_T_VAR	
+testif.c	L23_R,L23_R2	
