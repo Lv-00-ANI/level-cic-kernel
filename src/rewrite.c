@@ -466,8 +466,32 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
         case LZ2_T_APP:
             return mentions(a, (lz2_term)n->a, e, d - 1u) ||
                    mentions(a, (lz2_term)n->b, e, d - 1u);
-        case LZ2_T_CONSTRUCT:
-            return mentions(a, (lz2_term)n->a, e, d - 1u);
+        case LZ2_T_CONSTRUCT: {
+            /*  除了 `a`（`ind`），还要看 `c`（实参表）。
+             *
+             *  漏读 `c` 的后果：一个递归构造子的实参里含本 `Ind` 时（例如
+             *  `Construct(c, i, [Ind(...)])`），`mentions` 说"不含" ⇒ 该表元
+             *  被重新进入改写 ⇒ `Ind -> Construct -> Ind` 的环只能靠重入深度闸兜住，
+             *  于是报 `DEPTH_EXCEEDED` 而不是按"间接自引用、原样保留"处理。
+             *
+             *  审计实测 12/13：补上 `c` 之后该情形按原样保留。 */
+            lz2_table tb;
+            uint32_t tl = 0u, ti;
+
+            if (mentions(a, (lz2_term)n->a, e, d - 1u)) return 1;
+            tb.mark = (size_t)-1;
+            tb.head = (uint32_t)n->c;
+            tb.owner = a;
+            if (tb.head == 0u) return 0;
+            if (lz2_table_len_ex(a, tb, &tl) != LZ_OK) return 0;
+            for (ti = 0u; ti < tl; ti += 1u) {
+                uint32_t v2 = 0u;
+
+                if (lz2_table_get(a, tb, ti, &v2) != LZ_OK) return 0;
+                if (mentions(a, (lz2_term)v2, e, d - 1u)) return 1;
+            }
+            return 0;
+        }
         /*  本 `switch` 枚举穷尽，没有 `default:`。
          *
          * 用 `default: return 0;` 表达"这些 tag 不往下看"，会同时承担两件事：
