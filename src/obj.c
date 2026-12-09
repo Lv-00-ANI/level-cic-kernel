@@ -632,7 +632,13 @@ static int obj_name_hash(const lz2_arena *a, lz2_term root, uint32_t *out)
                     sp += 1u;
                 }
             }
-            goto two_children;
+            /* **不能走 `two_children`**：那会把 `a` 也当子项句柄入栈，而 `Fix` 的 `a`
+             * 是**引用表的表头**，不是项。表元已在上面逐个入栈，这里不应再压任何东西。
+             *
+             * 后果（审计实测 15/17）：一个表头被当项句柄哈希 ⇒ 结构相同的两个 `Fix`
+             * 只要表头不同就得到不同键 ⇒ `locate` 假否定、`set_name` 静默接受重名。
+             * 与 `Construct` 那一处完全同型。 */
+            break;
         }
         case LZ2_T_CONSTRUCT: {
             /* ⚠ 字段顺序由 `term.c` 的 `lz2_construct` 决定，不是这里能选的：

@@ -504,11 +504,82 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
         case LZ2_T_VAR:
         case LZ2_T_CONST:
             return 0;                       /* 叶子：不可能再提到别的项 */
-        case LZ2_T_LETIN:
-        case LZ2_T_CASE:
-        case LZ2_T_FIX:
-        case LZ2_T_IND:
-            return 0;                       /* 带表或不深入：本函数的既定语义 */
+        case LZ2_T_LETIN: {
+            /*  三个字段全是子项：`a` = 类型、`b` = 值、`c` = 体。
+             *
+             *  此处曾与 `CASE` / `FIX` / `IND` 一起 `return 0`（"带表或不深入"）。
+             *  但 `LetIn` 的三个字段都是**项**，一个递归构造子的类型/值/体里含本
+             *  `Ind` 时，`mentions` 说"不含" ⇒ 该子项被重新进入改写 ⇒
+             *  `Ind -> LetIn -> Ind` 的环只能靠重入深度闸兜住 ⇒ 报 `DEPTH_EXCEEDED`
+             *  而不是按"间接自引用、原样保留"处理。审计实测 8/8。 */
+            return mentions(a, (lz2_term)n->a, e, d - 1u) ||
+                   mentions(a, (lz2_term)n->b, e, d - 1u) ||
+                   mentions(a, (lz2_term)n->c, e, d - 1u);
+        }
+        case LZ2_T_CASE: {
+            /*  `a` = motive、`b` = scrutinee（都是项）；`c` = 分支表。 */
+            lz2_table tb;
+            uint32_t tl = 0u, ti;
+
+            if (mentions(a, (lz2_term)n->a, e, d - 1u)) return 1;
+            if (mentions(a, (lz2_term)n->b, e, d - 1u)) return 1;
+            tb.mark = (size_t)-1;
+            tb.head = (uint32_t)n->c;
+            tb.owner = a;
+            if (tb.head == 0u) return 0;
+            if (lz2_table_len_ex(a, tb, &tl) != LZ_OK) return 0;
+            for (ti = 0u; ti < tl; ti += 1u) {
+                uint32_t v2 = 0u;
+
+                if (lz2_table_get(a, tb, ti, &v2) != LZ_OK) return 0;
+                if (mentions(a, (lz2_term)v2, e, d - 1u)) return 1;
+            }
+            return 0;
+        }
+        case LZ2_T_FIX: {
+            /*  `a` = 5 元引用表；`b` / `c` 必为 0（`arena_invariant` 保证）。 */
+            lz2_table tb;
+            uint32_t tl = 0u, ti;
+
+            tb.mark = (size_t)-1;
+            tb.head = (uint32_t)n->a;
+            tb.owner = a;
+            if (tb.head == 0u) return 0;
+            if (lz2_table_len_ex(a, tb, &tl) != LZ_OK) return 0;
+            for (ti = 0u; ti < tl; ti += 1u) {
+                uint32_t v2 = 0u;
+
+                if (lz2_table_get(a, tb, ti, &v2) != LZ_OK) return 0;
+                if (mentions(a, (lz2_term)v2, e, d - 1u)) return 1;
+            }
+            return 0;
+        }
+        case LZ2_T_IND: {
+            /*  三张表：`params` / `indices` / `ctors`。
+             *
+             *  `ctors` 的表元是 `Pi` 链，链里可以提到本 `Ind` —— 那正是递归归纳类型
+             *  最常见的形态，也是本函数存在的理由。 */
+            lz2_table tb;
+            uint32_t tl = 0u, ti;
+            uint32_t f;
+
+            for (f = 0u; f < 3u; f += 1u) {
+                tb.mark = (size_t)-1;
+                tb.head = (f == 0u) ? (uint32_t)n->a
+                        : (f == 1u) ? (uint32_t)n->b
+                                    : (uint32_t)n->c;
+                tb.owner = a;
+                if (tb.head == 0u) continue;
+                if (lz2_table_len_ex(a, tb, &tl) != LZ_OK) return 0;
+                for (ti = 0u; ti < tl; ti += 1u) {
+                    uint32_t v2 = 0u;
+
+                    if (lz2_table_get(a, tb, ti, &v2) != LZ_OK) return 0;
+                    if (mentions(a, (lz2_term)v2, e, d - 1u)) return 1;
+                }
+            }
+            return 0;
+        }
         case LZ2_TAG_COUNT:
             break;                          /* 编译期哨兵：新 tag 会在本行失配 */
     }
