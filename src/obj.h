@@ -857,6 +857,37 @@ typedef void (*lz2_obj_survey_cb)(void *ctx, const lz2_obj_survey_rec *rec);
 lz2_err lz2_obj_survey(const lz2_obj_pool *p, lz2_obj_survey_cb cb, void *ctx,
                        uint32_t *out_live, uint32_t *out_anomalies);
 
+/* Whole-pool serialisation.
+ *
+ * ## What is serialised
+ *
+ * The declarations: for each object, its slot, cid, type id, refcount, handle count,
+ * meta word, info mask and flags. The stream carries **no inter-object references**,
+ * so loading it reconstructs the same table without needing to resolve anything.
+ *
+ * ## The boundary that matters
+ *
+ * **A pool that contains a type object (`KIND`) cannot be saved.**
+ *
+ * `lz2_obj_save` scans first and returns `LZ_E_BAD_REF` if any live object is a kind.
+ * This is a deliberate simplification -- the stream format has no way to carry a
+ * kind's field layout -- and the refusal is loud (nothing is written).
+ *
+ * The consequence is worth stating plainly, because it is not obvious from the API:
+ * **once the kernel's own type objects have been registered, the pool is no longer
+ * serialisable.** A caller who registers kinds and later calls `lz2_obj_save` gets
+ * `LZ_E_BAD_REF` and has no in-band way to learn why.
+ *
+ * ## The load side
+ *
+ * `lz2_obj_load` has a branch for kind-shaped records, but `lz2_obj_save` never emits
+ * them, so that branch cannot be reached from a stream this kernel writes. It exists
+ * for streams produced elsewhere, and it rejects them with `LZ_E_OBJ_NOT_FOUND` --
+ * it does not reconstruct kinds.
+ *
+ * (An earlier comment claimed the round trip worked. It did not, and the failure was
+ * reachable in the documented configuration. The branch is now described for what it
+ * is: a rejection path, not a reconstruction path.) */
 lz2_err lz2_obj_save(const lz2_obj_pool *p, const lz2_obj_io *io);
 lz2_err lz2_obj_load(lz2_obj_pool *p, const lz2_obj_io *io);
 
