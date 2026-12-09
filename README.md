@@ -2,6 +2,69 @@
 
 A minimal, auditable CIC (Calculus of Inductive Constructions) kernel in C11.
 
+## Why this kernel exists
+
+**It is a kernel and nothing else. Every piece of complexity that can be moved out has been
+moved out, and the caller decides everything that can be decided by a caller.**
+
+This is a design commitment, not a stage of development. It has consequences that are worth
+stating before anything else, because a reader who expects a type checker will be
+disappointed and a reader who expects a kernel will find exactly what they came for.
+
+### The complexity lives with the caller, on purpose
+
+There is no allocator in this kernel. There is no file I/O, no OS interface, no runtime, no
+global state, no threading model, no error recovery policy, no default configuration, no
+command line. Terms live in an arena the caller owns; pools live in memory the caller
+supplies; budgets are passed in by value; the reduction hooks that would unfold a constant
+are function pointers the caller installs.
+
+That list is not an apology for missing features. Each entry is a decision the caller is
+better placed to make than the kernel is:
+
+    memory    the caller knows its budget; the kernel does not, and should not guess
+    failure   a three-valued answer hands "cannot decide" back instead of picking a default
+    policy    which constants to unfold, how much budget, when to retry -- all the caller
+    platform  no OS calls, so it fits a kernel module, an embedded device or a browser
+
+### The caller is not an ordinary user
+
+This kernel is not for someone who wants to check a proof. It is for someone building the
+thing that checks proofs — a type checker, a proof assistant, an elaborator, a compiler
+front end. Such a caller has opinions about memory, about failure, about performance, and
+about what "cannot decide" should mean in their system. A kernel that answers those
+questions for them is a kernel they cannot use.
+
+> Freedom here is not "a few fewer parameters". It is "the kernel does not decide for you".
+
+An ordinary user would find this interface unusable: nothing works until they have supplied
+storage, installed hooks and decided what to do with a third answer. That is the price of the
+freedom, and it is paid by exactly the people who want the freedom.
+
+### What the kernel refuses to hide
+
+The same commitment shows up in places that are easy to hide behind convenience:
+
+* **A three-valued judgment is never folded into two.** `INC` ("cannot decide") is a distinct
+  answer, not an error and not a default. A caller who wants two values must decide which way
+  to collapse it — and that decision changes what their system means.
+* **Errors are enumerated, not swallowed.** Every failure has a name, and `lz2_err_name`
+  covers every one of them, so a caller can react to a specific failure instead of a generic
+  one.
+* **Budgets are visible.** Steps and depth are separate quantities because they mean
+  different things, and running out of one is not the same as running out of the other.
+* **No silent truncation.** Exceeding a limit is a named error, never a shortened answer.
+
+### What this costs
+
+The kernel is harder to embed than a battery-included library, and the README cannot make
+that go away. Everything the caller must decide is a decision they can get wrong, and the
+kernel will not catch them: the criteria in `tests/` describe what the kernel promises, not
+what a caller's configuration will do.
+
+That is the trade this project chose. It is stated first because it explains every other
+choice below.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) for the full text.
