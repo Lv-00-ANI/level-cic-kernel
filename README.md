@@ -55,6 +55,38 @@ The same commitment shows up in places that are easy to hide behind convenience:
   different things, and running out of one is not the same as running out of the other.
 * **No silent truncation.** Exceeding a limit is a named error, never a shortened answer.
 
+### Instances and processes
+
+The kernel keeps **no process-level mutable state**. Everything an instance needs lives in
+values the caller owns: the arena, the pool control block, the pool's slot array, the
+budgets, the hook table. A scan of the sources finds no mutable file-scope variable outside
+the test-only diagnostic counters and one counter inside `#ifdef LZ2_DBG_NAME`.
+
+The consequences are the ones people actually ask for:
+
+* **Several instances in one process.** Instantiate two arenas and two pools and use them
+  independently; neither notices the other. `tests/test_instance_isolation.c` pins this.
+* **One instance per process, several processes.** Nothing is shared, so nothing needs a
+  lock. Two processes running the kernel at once cannot interfere.
+* **Many instances acting as one kernel.** This is a composition the caller performs, not
+  something the kernel does for them, and it works because there is no hidden state to
+  reconcile.
+
+#### The boundary: handles are arena-local
+
+A term handle means nothing outside the arena that issued it. Two fresh arenas both number
+their first `Sort` as the same handle value -- the same number denotes different terms in
+each. So when several instances are glued together, the caller must **translate handles at
+the boundary**; comparing handles across arenas is meaningless, and passing one arena's
+handle to another arena's function is a caller error that the kernel cannot detect.
+
+This is the same trade as everywhere else in this document: the kernel does not track which
+arena a handle came from, because doing so would mean carrying state the caller did not ask
+for. The cost is that the boundary is the caller's responsibility.
+
+Object handles are different: they live in a pool, and a pool's handles are likewise
+meaningful only against that pool.
+
 ### What this costs
 
 The kernel is harder to embed than a battery-included library, and the README cannot make
