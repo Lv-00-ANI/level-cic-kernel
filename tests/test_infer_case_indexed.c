@@ -31,7 +31,7 @@
 #include <stdio.h>
 
 static lz2_arena g_a;
-static _Alignas(8) unsigned char g_abuf[1u << 20];
+static _Alignas(8) unsigned char g_abuf[LZ2_ARENA_MIN(60000u)];
 static _Alignas(8) unsigned char g_thstore[LZ2_THETA_MAX_BYTES];
 static lz2_term g_tt[64];
 static uint32_t g_nn[64];

@@ -265,7 +265,7 @@ int main(void)
         /* a DIFFERENT arena => its pointer does not match the declaration's
          * recorded origin, so the adapter must not answer . */
         {
-            static _Alignas(8) unsigned char a9buf[1u << 16];
+            static _Alignas(8) unsigned char a9buf[LZ2_ARENA_MIN(4000u)];
             ck(lz2_arena_init(&a9, a9buf, sizeof a9buf, 4000u) == LZ_OK,
                "D8: second arena");
         }

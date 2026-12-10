@@ -25,7 +25,8 @@
 
 #include <stdio.h>
 
-static unsigned char g_buf[1u << 20];
+/* 从容量派生：节点 16→20 字节后，手写的 1 MiB 不够 cap = 60000。 */
+static unsigned char g_buf[LZ2_ARENA_MIN(60000u)];
 static lz2_term g_th_types[64];
 static uint32_t g_th_names[64];
 /* THETA-POOL-01：Θ 的存储由**本测试**提供（infer.c 里已无全局池）。

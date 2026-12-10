@@ -576,14 +576,27 @@ int main(void) {
             a->tbl[a->ntbl - 1u].v = c7;
         }
 
-        /* 场景 3：**ctors 为空** ⇒ BAD_REF（`Ind` 的不变量 ①） */
+        /*  场景 3：**ctors 为空** —— 语义已改（标准 CIC 允许零构造子）。
+         *
+         *  构造器放行；但**未声明 arity** 的空 `Ind` 与 `lz2_ind_begin` 的半成品
+         *  同形 ⇒ `lz2_ind_wellformed` 判 BAD_REF、`arena_invariant` 判 INTERNAL。
+         *  这里把两个新答案都钉住，再用 `lz2_ind_abort` 把它撤掉，让主机 arena
+         *  对后面的 invariant 断言保持绿（撤销前提：三表全空 + 是最后一个节点，
+         *  两条都成立 —— 本段没有再分配项节点）。
+         *
+         *  声明了 arity 的零构造子（`Empty`）是合法的，由 `test_ind_arity.c` 钉。 */
         {
             lz2_table tempty;
-            lz2_term out = 123u;
-            ck(lz2_table_new(a, &tempty) == LZ_OK, "F: 空 ctors");
-            ck(lz2_ind(a, tp, ti, tempty, &out) == LZ_E_BAD_REF,
-               "F: ctors 为空 ⇒ BAD_REF");
-            ck(out == LZ2_TERM_NONE, "F: 空 ctors 失败 ⇒ *out = NONE");
+            lz2_term out = LZ2_TERM_NONE;
+            ck(lz2_table_new(a, &tempty) == LZ_OK, "F: 空 ctors 表");
+            ck(lz2_ind(a, tp, ti, tempty, &out) == LZ_OK,
+               "**F: ctors 为空 ⇒ 允许构造**（改前 BAD_REF）");
+            ck(out != LZ2_TERM_NONE, "F: 空 ctors 成功 ⇒ 拿到句柄");
+            ck(lz2_ind_wellformed(a, out) == LZ_E_BAD_REF,
+               "F: 未声明 arity 的空 Ind ⇒ wellformed BAD_REF（半成品同形）");
+            ck(lz2_arena_invariant(a) == LZ_E_INTERNAL,
+               "F: 且 invariant 报 INTERNAL（与 wellformed 同一口径）");
+            ck(lz2_ind_abort(a, out) == LZ_OK, "F: abort 撤掉半成品");
         }
 
         ck(lz2_arena_invariant(a) == LZ_OK, "F: 主机 arena 不变量仍绿");

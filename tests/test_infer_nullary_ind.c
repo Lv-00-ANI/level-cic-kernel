@@ -21,10 +21,19 @@
  *   1  `Nat` built the standard way (`Ind(params=[], indices=[], ctors=[Nat])`) type checks
  *   2  its constructor type is reported, and the inductive's own level is used
  *   3  a nullary inductive with TWO constructors both typed by it also checks
- *   4  negative control: an empty constructor table is still rejected
+ *   4  an empty constructor table is now ALLOWED (standard CIC: `Empty : Type :=`);
+ *      without an arity the universe is unknown, so `infer` says INC/CUT_LEVEL --
+ *      NOT a vacuous `Sort 0`
  *   5  negative control: a constructor whose declared position count disagrees with the
  *      inductive's params+indices is still rejected
  *   6  a parameterised inductive is unaffected (its tail is already a spine)
+ *
+ * ## Criterion 4 changed meaning (deliberate)
+ *
+ * It used to assert "an empty ctor table is rejected". Standard CIC allows zero-constructor
+ * inductives, so that assertion pinned a limitation rather than a rule. Construction is now
+ * accepted; what must NOT happen is that the empty table silently yields a universe. With no
+ * arity there is nothing to derive it from, so the honest answer is INC.
  */
 #include "infer.h"
 #include "term.h"
@@ -123,11 +132,23 @@ int main(void)
     v = inf(nat2);
     ck(v.kind == LZ2_V_YES, "**3: 两个构造子都被自身类型化时仍然 YES**");
 
-    /* ---- 4: negative control -- empty constructor table ---- */
+    /* ---- 4: empty constructor table -- legal shape, universe unknown ---- *
+     *
+     * Standard CIC allows `Inductive Empty : Type :=`. Construction therefore succeeds
+     * (the shape checks in `lz2_ind` no longer reject it). What is pinned here is the
+     * OTHER half: with no arity declared and no ctors to join, `infer` must not invent
+     * `Sort 0` -- an empty join is not evidence of Prop. It must say INC/CUT_LEVEL.
+     *
+     * The declared counterpart (`lz2_ind_decl` with arity = Sort 1) is pinned in
+     * `test_ind_arity.c`; that is where a zero-ctor inductive gets a real universe.
+     */
     {
-        lz2_term bad = mk_ind(NULL, 0u, NULL, 0u, NULL, 0u, &e);
+        lz2_term empty_ind = mk_ind(NULL, 0u, NULL, 0u, NULL, 0u, &e);
 
-        ck(e != LZ_OK && bad == 0, "**4: 空构造子表仍被拒绝**（放宽没有放过它）");
+        ck(e == LZ_OK && empty_ind != 0, "**4: 空构造子表可以构造**（标准 CIC 允许）");
+        v = inf(empty_ind);
+        ck(v.kind == LZ2_V_INC && v.cut == LZ2_CUT_LEVEL,
+           "**4: 未声明 arity 时 infer 给 INC/CUT_LEVEL**（空 join 不得给出 Sort 0）");
     }
 
     /* ---- 5: negative control -- the tail is neither a spine, an Ind, nor a Sort ---- */

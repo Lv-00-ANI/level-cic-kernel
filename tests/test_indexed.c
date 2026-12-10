@@ -373,7 +373,13 @@ int main(void) {
         ck_err(e, LZ_E_BAD_REF, "④c 参数个数 ≠ params 长度 ⇒ BAD_REF");
     }
     {
-        /* `ctors` 为空 ⇒ BAD_REF（`lz2_ind` 的构造时义务，新入口也必须守） */
+        /*  **④d 改语义**：零构造子不再是"构造时义务"。
+         *
+         * 标准 CIC 的 `Inductive Empty : Type :=` 合法，`params`/`indices` 非空
+         * 而 `ctors` 空同样合法（`Inductive Vec (A:Type) : Nat -> Type :=`）。
+         * 形状规则对空构造子表**空真**（没有构造子要校），不是静默放行：一份
+         * 声明是否**完整**由 arity 判（`lz2_ind_wellformed`），不由形状判。
+         * 这里钉住"新入口也放行"，即与 `lz2_ind` / `lz2_ind_set_tables` 同答案。 */
         lz2_term pv[1], iv[1];
         lz2_table pt, it, ct;
         lz2_term out = LZ2_TERM_NONE;
@@ -384,7 +390,8 @@ int main(void) {
         it = tbl(a, iv, 1u);
         ct = tbl(a, NULL, 0u);
         e = lz2_ind_indexed(a, pt, it, ct, &out);
-        ck_err(e, LZ_E_BAD_REF, "④d 零构造子 ⇒ BAD_REF（不是\"循环没进就全过\"）");
+        ck_err(e, LZ_OK, "④d 零构造子 ⇒ OK（形状层放行；完整性由 arity 判）");
+        ck(out != LZ2_TERM_NONE, "④d 零构造子的 Ind 真的建成了");
     }
 
     /* ================================================================== */

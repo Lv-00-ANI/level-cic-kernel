@@ -700,9 +700,28 @@ static int obj_name_hash(const lz2_arena *a, lz2_term root, uint32_t *out)
             if (n->a != LZ2_TERM_NONE) { stack[sp] = (lz2_term)n->a; sp += 1u; }
             break;
         case LZ2_T_IND: {
-            /* a = param table, b = index table, c = ctor table */
+            /* a = param table, b = index table, c = ctor table,
+             * d = arity（本归纳自己的类型；0 = 未声明） */
             lz2_table tabs[3];
             uint32_t ti;
+
+            /*  **`d` 必须进哈希**，理由与三张表相同：名字索引的键是
+             *  "结构 ⇒ 桶"，而 `struct_eq` 现在把 `d` 算进结构
+             *  （`Ind(Sort 1)` 与 `Ind(Sort 2)` 不是同一个类型）。
+             *  漏掉它，两个 arity 不同的同名声明会落进同一个桶，`locate`
+             *  把它们当成"同一个结构" ⇒ 重名冲突被静默接受。
+             *
+             *  arity 是**一个项**，所以把句柄压栈让通用循环哈希它的结构；
+             *  未声明时异或一个固定标记，免得"有 arity"与"没有 arity"在
+             *  标记上撞成同一个值（撞了也只是多一次结构比较，但让键尽量
+             *  区分得开是这张表的用途）。 */
+            if (n->d != 0u) {
+                if (sp + 1u > LZ2_OBJ_NAME_HASH_NODES) return 0;
+                stack[sp] = (lz2_term)n->d;
+                sp += 1u;
+            } else {
+                h ^= 0x27D4EB2Fu;
+            }
 
             tabs[0].mark = 0u; tabs[0].head = (uint32_t)n->a; tabs[0].owner = a;
             tabs[1].mark = 0u; tabs[1].head = (uint32_t)n->b; tabs[1].owner = a;

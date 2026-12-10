@@ -225,6 +225,29 @@ struct lz2_tnode {
     uint32_t a;
     uint32_t b;
     uint32_t c;
+    /*  **`d`：`Ind` 自己的类型（arity），别的 tag 恒为 0。**
+     *
+     *  CIC 的归纳声明有名字、参数、索引、**arity** 与构造子五部分；本节点原本只有
+     *  参数 / 索引 / 构造子三张表，缺 arity ⇒ 归纳自身的宇宙无处可查，只能从构造子
+     *  签名反推（`zero : Nat` 的尾是裸 `Ind`，反推不出 ⇒ INC）。
+     *
+     *  `d` 就是那块缺失的声明：一个**项**，其共域是 `Sort`（`Π(p̄). Π(ī). Sort l`，
+     *  或直接 `Sort l`）。它是"这个归纳住哪个宇宙"的**第一手**答案，而不是从构造子
+     *  推出来的估计。
+     *
+     *  取值：
+     *    `LZ2_TERM_NONE` ⇒ **未声明**。此时退化成旧行为：能推就推，推不出给 INC。
+     *    有效句柄         ⇒ 该句柄必须**严格小于本节点**（构造器保证；`arena_invariant`
+     *                      全量复查）。因此 arity 的分配必须早于 `Ind` 节点。
+     *
+     *  **其他 tag 的 `d` 必须恒为 0**：`term.c` 的每个构造器都显式写它
+     *  （`alloc_node` 不清零，靠构造器写；不写成"默认 0"是刻意的 —— 新增构造器时
+     *  漏写会被 `arena_invariant` 抓到，而不是读到上一轮 arena 的残留字节）。
+     *
+     *  为什么加在节点里而不是塞进表：arity 是**一个**项，与三张表正交；塞表会
+     *  让"第 0 元是 arity"成为每个读者的约定（P-47.1 的反面）。代价是所有节点
+     *  从 16 字节变 20 字节（见 `01-architecture.md` 的布局说明）。 */
+    uint32_t d;
 };
 
 /* **flags 的位**（必须封闭 —— 与 `lz2_tag` 不同，它不是 switch 的对象，
@@ -470,8 +493,10 @@ void lz2_table_discard(lz2_arena *a, lz2_table *t);
  *   AUTO 与 MANUAL **共用同一个构造子、同一套规则**（CAPABILITY-GRADIENT §0 的判据）。
  *
  * ## 不变量
- *   ① `ctors` **非空**（CIC 不允许零构造子的归纳类型 —— 它是空类型，
- *      而空类型由 `∀(A:Type).A` 表达，不需要 `Ind`）
+ *   ① `ctors` **可以为空**：标准 CIC 的 `Inductive Empty : Type :=` 是合法的。
+ *      但**未声明 arity 的空 `Ind`** 与 `lz2_ind_begin` 的半成品在形状上不可区分
+ *      ⇒ `lz2_ind_wellformed` / `lz2_arena_invariant` 仍把它判为不完整声明
+ *      （见 `lz2_ind_decl` 的说明）。要表达空类型，用 `lz2_ind_decl`。
  *   ② 表元的所有元素**严格先于**本节点（见上面"顺序必须先填后建"）
  *   ③ `params` / `indices` **可以为空**（AUTO 档；零参数归纳如 `Bool`）
  *
@@ -483,9 +508,50 @@ void lz2_table_discard(lz2_arena *a, lz2_table *t);
  *     那要先改 P-04 的适用范围，不是在这里加字段。
  *
  * ## 错误码
- *   `LZ_E_BAD_REF` —— 表句柄无效 / 元素不先于本节点 / `ctors` 为空 */
+ *   `LZ_E_BAD_REF` —— 表句柄无效 / 元素不先于本节点
+ *
+ * 本入口**不声明 arity**（`d = LZ2_TERM_NONE`）。要声明归纳的宇宙，用
+ * `lz2_ind_decl`；两个入口共用同一套表检查与同一个节点构造。 */
 lz2_err lz2_ind(lz2_arena *a, lz2_table params, lz2_table indices,
                 lz2_table ctors, lz2_term *out);
+
+/* `lz2_ind_decl(arity, params, indices, ctors)` —— 带 arity 的归纳声明。
+ *
+ * ## 与 `lz2_ind` 的唯一差别
+ *
+ *   本入口把 `arity` 写进节点的 `d`。其余检查（表句柄、表元先于本节点）逐字相同。
+ *
+ *     `lz2_ind(a, p, i, c, &out)`              ⇒  `d = LZ2_TERM_NONE`
+ *     `lz2_ind_decl(a, ar, p, i, c, &out)`     ⇒  `d = ar`
+ *
+ * ## `arity` 的形状（语义由判定层检查，本入口只查句柄）
+ *
+ *   一个**项**，其共域是 `Sort`：
+ *
+ *     `Sort l`                        —— 零参数零索引的归纳（`Nat : Type`）
+ *     `Π(p1:P1). … Π(īk). Sort l`     —— 一般形，`l` 是归纳自己的层级
+ *
+ *   `arity == LZ2_TERM_NONE` 合法，等价于调 `lz2_ind`（"未声明"）。
+ *
+ * ## 为什么 arity 必须**先于**本节点分配
+ *
+ *   与三张表的表元同一条理由（K-2.6：项图无环）。`arena_invariant` 断言
+ *   `d == 0 || d < 本节点`，构造器在这里就拒绝前向引用，而不是等全量自检。
+ *
+ * ## 空构造子 + arity
+ *
+ *   这是"空类型"的**唯一**合法表示路径：`ctors` 空且 `d != NONE` 时，
+ *   `lz2_ind_wellformed` 接受它，`infer` 用 arity 的共域给出宇宙。
+ *   未声明 arity 的空 `Ind` 可以被**构造**（形状层不拒绝），但没有宇宙可推
+ *   ⇒ `infer` 给 `INC/CUT_LEVEL`，`wellformed` 给 `BAD_REF`。
+ *
+ * ## 错误码
+ *   `LZ_E_BAD_REF` —— 表句柄无效 / 表元不先于本节点 / `arity` 不是有效项
+ *                     或**不**严格先于本节点
+ *   `LZ_E_INTERNAL` —— NULL 指针 */
+lz2_err lz2_ind_decl(lz2_arena *a, lz2_term arity,
+                     lz2_table params, lz2_table indices,
+                     lz2_table ctors, lz2_term *out);
 
 /* `Construct(ind, idx, args)` —— 第 `idx` 个构造子的**实例**。
  *
@@ -625,19 +691,33 @@ int      lz2_is_letin(const lz2_arena *a, lz2_term t);
  *
  *   `lz2_try_ind_params` 对空表**返回 `LZ_OK` 且 `*out` 是空表**（`head == 0`）
  *   —— 因为 `Ind` 的 `params`/`indices` **允许为空**（AUTO 档）。
- *   而 `lz2_try_ind_ctors` 对空表同样返回 `LZ_OK`：**"ctors 非空"是 `lz2_ind`
- *   的构造时义务，不是访问时的形状**（访问器只回答"是什么"，不回答"合不合法"）。
+ *   而 `lz2_try_ind_ctors` 对空表同样返回 `LZ_OK`：**"ctors 非空"不是 `Ind` 的
+ *   形状不变量**（标准 CIC 允许零构造子；未声明 arity 的空 `Ind` 只是"不完整"，
+ *   由 `lz2_ind_wellformed` 判）。访问器只回答"是什么"，不回答"合不合法"。
  *   ⇒ 需要判合法性的调用者用 `lz2_ind_wellformed`（下面是判据入口）。 */
 
 lz2_err lz2_try_ind_params(const lz2_arena *a, lz2_term t, lz2_table *out);
 lz2_err lz2_try_ind_indices(const lz2_arena *a, lz2_term t, lz2_table *out);
 lz2_err lz2_try_ind_ctors(const lz2_arena *a, lz2_term t, lz2_table *out);
 
-/* `Ind` 的两个**派生判定**（不变量，不是新语义）：
+/* `Ind` 的 **arity**（`d`）。
+ *
+ *   `LZ_OK` + `*out == LZ2_TERM_NONE` ⇒ 未声明（旧形态，语义不变）
+ *   `LZ_OK` + `*out` 是项句柄        ⇒ 声明了 arity（`lz2_ind_decl` 写入）
+ *   非 `Ind` / 坏句柄                ⇒ `LZ_E_BAD_REF`，`*out = LZ2_TERM_NONE`
+ *
+ * 为什么"未声明"不报错：`LZ2_TERM_NONE` 是 `Ind` 的合法取值（兼容旧形态），
+ * 与 `lz2_try_ind_ctors` 对空表返回 OK 同一条口径 —— 访问器只回答形状。 */
+lz2_err lz2_try_ind_arity(const lz2_arena *a, lz2_term t, lz2_term *out);
+
+/* `Ind` 的三个**派生判定**（不变量，不是新语义）：
  *   `lz2_ind_is_indexed`  1 = `indices` 非空（MANUAL 档 G2）/ 0 = AUTO 档
  *                         失败（非 Ind / 坏句柄）⇒ 返回 0，同时 `*err` 非 OK
- *   `lz2_ind_wellformed`  `LZ_OK` = 满足 §不变量（`ctors` 非空 + 表元先于本节点）
- *                         否则 `LZ_E_BAD_REF`（形状不合法）/ 坏句柄也是它 */
+ *   `lz2_ind_wellformed`  `LZ_OK` = 满足 §不变量（**非空 ctors，或已声明 arity**；
+ *                         表元先于本节点）否则 `LZ_E_BAD_REF` / 坏句柄也是它
+ *
+ *   最后那条"或已声明 arity"是零构造子的入口：`Empty : Type :=` 的空 `ctors`
+ *   与半成品同形，唯一能区分它们的事实就是 arity。 */
 lz2_err lz2_ind_is_indexed(const lz2_arena *a, lz2_term t, int *out);
 lz2_err lz2_ind_wellformed(const lz2_arena *a, lz2_term t);
 
@@ -652,9 +732,40 @@ lz2_err lz2_ind_wellformed(const lz2_arena *a, lz2_term t);
  *                         `> h`（前向引用）**仍拒绝**
  *
  *  `lz2_ind_begin` 之后、`set_tables` 之前，该节点**不** wellformed
- *   （`ctors` 空）⇒ 判定层拒绝 ⇒ 半成品不会被当真。
- *  `set_tables` 只能调一次（三张表必须全空）⇒ 不可改。 */
+ *   （`ctors` 空**且未声明 arity**）⇒ 判定层拒绝 ⇒ 半成品不会被当真。
+ *  `set_tables` 只能调一次（三张表中至少一张非空 ⇒ 已填；三张都空的调用不改变
+ *   任何字段，因而不构成"填过一次"）。
+ *
+ *  **诚实边界**：`lz2_ind_begin` 没有 arity 参数 ⇒ 它造出的 `Ind` 恒为"未声明"，
+ *   回填出来的空 `Ind` 因此是一个半成品而不是 `Empty`。需要 arity 的递归声明用
+ *   `lz2_ind_decl_begin`（下一个入口）：递归归纳的构造子类型必须引用本节点，
+ *   而 `lz2_ind_decl` 要求表元先于节点 ⇒ 那是唯一能表达"自引用 + arity"的路径。 */
 lz2_err lz2_ind_begin(lz2_arena *a, lz2_term *out);
+
+/*  `lz2_ind_decl_begin(a, arity, out)` —— `lz2_ind_begin` 的**带 arity** 版本。
+ *
+ *  与 `lz2_ind_begin` 逐位相同（三张表全空、不可重复设），只多写一个 `d`：
+ *
+ *      lz2_ind_decl_begin(a, arity, &h);
+ *      ... 建构造子类型（可以引用 h）...
+ *      lz2_ind_set_tables(a, h, params, indices, ctors);
+ *
+ *  ⇒ 这是递归归纳（`Nat := O | S Nat`）**唯一**能带 arity 的构造路径：
+ *  `lz2_ind_decl` 要求表元严格先于节点，而 `S : Pi(Nat, Nat)` 的 `Pi` 必须在
+ *  `Nat` 之后分配。
+ *
+ *  前置条件与 `lz2_ind_decl` 的 arity 相同：`NONE` 或**严格先于**本节点的合法项。
+ *  `lz2_ind_abort` **不接受**带 arity 的节点（它可能是合法的 `Empty`，不是半成品）。
+ *
+ *  **注意**：`decl_begin` 之后、`set_tables` 之前的节点，按"空 ctors + 已声明
+ *  arity"已经是一份合法的 `Empty` —— `lz2_ind_wellformed` 会给 `LZ_OK`。这不是
+ *  漏洞：那个时刻它**确实**可以被当作 `Empty : arity` 使用；后续 `set_tables`
+ *  只是把它细化成有构造子的声明（`ctors` 从空变非空），不改变 arity。
+ *
+ *  ## 错误码
+ *    `LZ_E_BAD_REF`  —— arity 不是有效项 / 不严格先于本节点
+ *    `LZ_E_INTERNAL` —— NULL 指针 / arena 满（`LZ_E_ARENA_FULL`） */
+lz2_err lz2_ind_decl_begin(lz2_arena *a, lz2_term arity, lz2_term *out);
 lz2_err lz2_ind_set_tables(lz2_arena *a, lz2_term ind, lz2_table params,
                            lz2_table indices, lz2_table ctors);
 

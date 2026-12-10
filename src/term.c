@@ -501,6 +501,7 @@ lz2_err lz2_sort(lz2_arena *a, lz2_level l, lz2_term *out) {
     n->a = (uint32_t)l;
     n->b = 0u;
     n->c = 0u;
+    n->d = 0u;      /* d 只属于 Ind；其他 tag 必须恒 0（arena_invariant 断言） */
     if (out) *out = a->nterms;
     return LZ_OK;
 }
@@ -520,6 +521,7 @@ lz2_err lz2_var(lz2_arena *a, uint32_t idx, lz2_term *out) {
     n->a = idx;
     n->b = 0u;
     n->c = 0u;
+    n->d = 0u;      /* 非 Ind ⇒ 0 */
     if (out) *out = a->nterms;
     return LZ_OK;
 }
@@ -538,6 +540,7 @@ lz2_err lz2_const(lz2_arena *a, uint32_t obj, lz2_term *out) {
     n->a = obj;
     n->b = 0u;
     n->c = 0u;
+    n->d = 0u;      /* 非 Ind ⇒ 0 */
     if (out) *out = a->nterms;
     return LZ_OK;
 }
@@ -571,6 +574,7 @@ lz2_err lz2_pi(lz2_arena *a, lz2_term dom, lz2_term cod, uint32_t name,
     n->a = dom;
     n->b = cod;
     n->c = name;
+    n->d = 0u;      /* 非 Ind ⇒ 0 */
     if (out) *out = a->nterms;
     return LZ_OK;
 }
@@ -604,6 +608,7 @@ lz2_err lz2_lam(lz2_arena *a, lz2_term dom, lz2_term bod, uint32_t name,
     n->a = dom;
     n->b = bod;
     n->c = name;
+    n->d = 0u;      /* 非 Ind ⇒ 0 */
     if (out) *out = a->nterms;
     return LZ_OK;
 }
@@ -636,6 +641,7 @@ lz2_err lz2_app(lz2_arena *a, lz2_term fn, lz2_term arg, lz2_term *out) {
     n->a = fn;
     n->b = arg;
     n->c = 0u;
+    n->d = 0u;      /* 非 Ind ⇒ 0 */
     if (out) *out = a->nterms;
     return LZ_OK;
 }
@@ -717,7 +723,7 @@ static lz2_err table_ok_any(const lz2_arena *a, lz2_table t) {
 }
 
 static lz2_err mk_hdr(lz2_arena *a, lz2_tag tag, uint32_t fa, uint32_t fb,
-                      uint32_t fc, lz2_term *out) {
+                      uint32_t fc, uint32_t fd, lz2_term *out) {
     struct lz2_tnode *n;
     lz2_err e = alloc_node(a, &n);
     if (e != LZ_OK) return e;
@@ -727,32 +733,54 @@ static lz2_err mk_hdr(lz2_arena *a, lz2_tag tag, uint32_t fa, uint32_t fb,
     n->a = fa;
     n->b = fb;
     n->c = fc;
+    /*  `fd` 是 `Ind` 的 arity；其余四个表头 tag 一律传 0。
+     *
+     *  `alloc_node` 不清零 ⇒ 这一行是"其他 tag 的 d == 0"这条不变量的**唯一**
+     *  来源。传参形式比"分配后按 tag 补写"强：新增调用者必须显式给出 `fd`，
+     *  漏给会在编译期被 `-Werror` 之外的坐标发现（参数个数不符），而不是
+     *  在运行时读到一个旧节点留下的 d。 */
+    n->d = fd;
     if (out) *out = a->nterms;
     return LZ_OK;
 }
 
-lz2_err lz2_ind(lz2_arena *a, lz2_table params, lz2_table indices,
-                lz2_table ctors, lz2_term *out) {
+/* arity 的前置条件：`NONE` 或**严格先于本节点**的合法项句柄。
+ *
+ *  `arity >= a->nterms + 1` 是"本节点将得到的句柄"；等价于禁止前向/自引用。
+ *  两个入口（`ind_build` 与 `lz2_ind_decl_begin`）共用这一份判定。 */
+static lz2_err arity_pre_ok(const lz2_arena *a, lz2_term arity) {
+    if (arity == LZ2_TERM_NONE) return LZ_OK;
+    if (!valid_term(a, arity)) return LZ_E_BAD_REF;
+    if (arity >= a->nterms + 1u) return LZ_E_BAD_REF;
+    return LZ_OK;
+}
+
+/* `lz2_ind` 与 `lz2_ind_decl` 的公共实现：两者的**唯一**差别是 `arity`。
+ *
+ * 若各写一遍，三张表的"先检查、后分配"（失败时 arena 里不留孤儿表头）会在两份
+ * 代码里各自演化 —— 其中一份迟早会先分配再检查。 */
+static lz2_err ind_build(lz2_arena *a, lz2_term arity, lz2_table params,
+                         lz2_table indices, lz2_table ctors, lz2_term *out) {
     lz2_err e;
-    uint32_t n_ctors;
 
     if (a == NULL) return LZ_E_INTERNAL;
     if (out == NULL) return LZ_E_INTERNAL;
     *out = LZ2_TERM_NONE;
 
-    /* `ctors` 不得为空。空归纳类型由 `∀(A:Type).A` 表达，不需要 `Ind`
-     * （CIC 的惯例）。这是构造时的义务：空的 `Ind` 进去就是非法项，不应
-     * 等到 infer 才拒绝。用 `_ex` 版本：坏链必须报 `BAD_REF`，而不是被
-     * 数成 0 后碰巧落到"ctors 为空"那条分支上（错误码相同，原因不同）。 */
-    e = lz2_table_len_ex(a, ctors, &n_ctors);
-    if (e != LZ_OK) return e;
-    if (n_ctors == 0u) return LZ_E_BAD_REF;
+    /*  `ctors` **不再**要求非空：标准 CIC 的 `Inductive Empty : Type :=` 合法。
+     *
+     *  空 `ctors` 与 `lz2_ind_begin` 的半成品同形，区分它们的事实是 **arity**
+     *  （`lz2_ind_wellformed` / `arena_invariant` 用这一条，不看本函数）。
+     *  本函数只回答"形状能不能建"：地址与句柄都合法就建出来。
+     *
+     *  没有 `ctors` 长度检查了：表链的合法性（坏句柄 / 环）由下面的
+     *  `table_pre_ok` 逐元判定，重复数一次长度只会多一个可以不同步的量。 */
 
-    /* 三个表的元素都必须先于本节点。
-     * 先检查、后分配节点：若先分配再检查，失败时 arena 里会留下一个孤儿
-     * 表头（arena 不回收）。它不破坏正确性，但会使 `nterms` 与"构造成功的
-     * 次数"不一致，测试难以断言。检查用 `a->nterms + 1u`（本节点将得到的
-     * 句柄）。 */
+    /*  三张表的元素都必须先于本节点。
+     *  先检查、后分配节点：若先分配再检查，失败时 arena 里会留下一个孤儿
+     *  表头（arena 不回收）。它不破坏正确性，但会使 `nterms` 与"构造成功的
+     *  次数"不一致，测试难以断言。检查用 `a->nterms + 1u`（本节点将得到的
+     *  句柄）。 */
     e = table_pre_ok(a, params, a->nterms + 1u);
     if (e != LZ_OK) return e;
     e = table_pre_ok(a, indices, a->nterms + 1u);
@@ -760,7 +788,27 @@ lz2_err lz2_ind(lz2_arena *a, lz2_table params, lz2_table indices,
     e = table_pre_ok(a, ctors, a->nterms + 1u);
     if (e != LZ_OK) return e;
 
-    return mk_hdr(a, LZ2_T_IND, params.head, indices.head, ctors.head, out);
+    /*  arity 与表元同一条不变量：**严格先于本节点**。
+     *
+     *  不在这里判"它的共域是不是 Sort"：那是判定层的事（`infer` 需要时用
+     *  `lz2_whnf_typing` + `try_sort_level` 取层级）。构造器判形状，判定层判
+     *  语义 —— 与 `lz2_ind` 不判签名形状、正性同一条分界。 */
+    e = arity_pre_ok(a, arity);
+    if (e != LZ_OK) return e;
+
+    return mk_hdr(a, LZ2_T_IND, params.head, indices.head, ctors.head,
+                  (uint32_t)arity, out);
+}
+
+lz2_err lz2_ind(lz2_arena *a, lz2_table params, lz2_table indices,
+                lz2_table ctors, lz2_term *out) {
+    /* "未声明 arity"：与 CIC 扩展之前的语义逐位相同（`d == LZ2_TERM_NONE`）。 */
+    return ind_build(a, LZ2_TERM_NONE, params, indices, ctors, out);
+}
+
+lz2_err lz2_ind_decl(lz2_arena *a, lz2_term arity, lz2_table params,
+                     lz2_table indices, lz2_table ctors, lz2_term *out) {
+    return ind_build(a, arity, params, indices, ctors, out);
 }
 
 lz2_err lz2_construct(lz2_arena *a, lz2_term ind, uint32_t idx,
@@ -778,7 +826,7 @@ lz2_err lz2_construct(lz2_arena *a, lz2_term ind, uint32_t idx,
      *   `ind` 可以是 `Const`（对象层引用），内核在这一层查不到构造子表。
      *   强行判会逼着调用者先解析对象层，而那是 infer 的职责。
      *   因此构造器只存下标，越界由 infer 拒绝。 */
-    return mk_hdr(a, LZ2_T_CONSTRUCT, ind, idx, args.head, out);
+    return mk_hdr(a, LZ2_T_CONSTRUCT, ind, idx, args.head, 0u, out);
 }
 
 lz2_err lz2_case(lz2_arena *a, lz2_term motive, lz2_term scrut,
@@ -794,7 +842,7 @@ lz2_err lz2_case(lz2_arena *a, lz2_term motive, lz2_term scrut,
 
     /* `branches` 可以为空：CIC 的消去子对零构造子的归纳类型本来就没有
      * 分支。长度与构造子数的一致性由 infer 判。 */
-    return mk_hdr(a, LZ2_T_CASE, motive, scrut, branches.head, out);
+    return mk_hdr(a, LZ2_T_CASE, motive, scrut, branches.head, 0u, out);
 }
 
 lz2_err lz2_fix(lz2_arena *a, lz2_table refs, lz2_term *out) {
@@ -858,7 +906,7 @@ lz2_err lz2_fix(lz2_arena *a, lz2_table refs, lz2_term *out) {
      * 永远一致，而 arena 不可变只是当前的性质；靠不变性维持的冗余会成为
      * 第二份真相。`refs` 只有 5 个元素，`lz2_try_fix_r` 走一次链即可取到，
      * 用 O(5) 的读取换取少一条不变量。 */
-    return mk_hdr(a, LZ2_T_FIX, refs.head, 0u, 0u, out);
+    return mk_hdr(a, LZ2_T_FIX, refs.head, 0u, 0u, 0u, out);
 }
 
 lz2_err lz2_letin(lz2_arena *a, lz2_term ty, lz2_term val, lz2_term bod,
@@ -883,6 +931,7 @@ lz2_err lz2_letin(lz2_arena *a, lz2_term ty, lz2_term val, lz2_term bod,
     n->a = ty;
     n->b = val;
     n->c = bod;
+    n->d = 0u;      /* 非 Ind ⇒ 0 */
     if (out) *out = a->nterms;
     return LZ_OK;
 }
@@ -1170,6 +1219,17 @@ lz2_err lz2_try_ind_ctors(const lz2_arena *a, lz2_term t, lz2_table *out) {
     return LZ_OK;
 }
 
+lz2_err lz2_try_ind_arity(const lz2_arena *a, lz2_term t, lz2_term *out) {
+    const struct lz2_tnode *n;
+    lz2_err e;
+    if (out == NULL) return LZ_E_INTERNAL;
+    *out = LZ2_TERM_NONE;
+    e = node_of_tag(a, t, LZ2_T_IND, &n);
+    if (e != LZ_OK) return e;
+    *out = (lz2_term)n->d;
+    return LZ_OK;
+}
+
 lz2_err lz2_ind_is_indexed(const lz2_arena *a, lz2_term t, int *out) {
     const struct lz2_tnode *n;
     lz2_err e;
@@ -1192,9 +1252,17 @@ lz2_err lz2_ind_wellformed(const lz2_arena *a, lz2_term t) {
     e = node_of_tag(a, t, LZ2_T_IND, &n);
     if (e != LZ_OK) return e;
 
-    /* `ctors` 非空。访问器不替调用者判这条（它只回答"是什么"），而本函数
-     * 是合法性的入口，因此在这里判。 */
-    if (n->c == 0u) return LZ_E_BAD_REF;
+    /*  **"非空 ctors 或已声明 arity"**。
+     *
+     *  标准 CIC 允许 `Inductive Empty : Type :=`，所以空 ctors 本身不是缺陷。
+     *  但空 ctors 的节点与 `lz2_ind_begin` 的半成品**在形状上不可区分**：
+     *  三张表都是 0。区分它们的事实只有 arity —— 一份真正的声明说得出自己
+     *  住哪个宇宙（`lz2_ind_decl`），半成品说不出（`d == NONE`）。
+     *
+     *  ⇒ 未声明 arity 的空 `Ind` 仍判 `BAD_REF`（它是半成品）；声明了 arity
+     *  的空 `Ind` 判 OK（它是 `Empty`）。这不是"多一条规则"，而是零构造子
+     *  放宽之后唯一还成立的区分方式。 */
+    if (n->c == 0u && n->d == 0u) return LZ_E_BAD_REF;
 
     /* 每张表的元素都必须先于本节点。`params` / `indices` 要求严格先于；
      * `ctors` 只要求元素是有效项句柄，不查次序（与 `lz2_ind_set_tables`、
@@ -1217,7 +1285,24 @@ lz2_err lz2_ind_wellformed(const lz2_arena *a, lz2_term t) {
 lz2_err lz2_ind_begin(lz2_arena *a, lz2_term *out) {
     if (a == NULL || out == NULL) return LZ_E_INTERNAL;
     *out = LZ2_TERM_NONE;
-    return mk_hdr(a, LZ2_T_IND, 0u, 0u, 0u, out);
+    /* arity = NONE：回填路径**无法声明** arity（`term.h` 的 `lz2_ind_begin`
+     * 说明）。因此回填出来的空 `Ind` 不是 `Empty`，而是一个半成品。 */
+    return mk_hdr(a, LZ2_T_IND, 0u, 0u, 0u, 0u, out);
+}
+
+lz2_err lz2_ind_decl_begin(lz2_arena *a, lz2_term arity, lz2_term *out) {
+    lz2_err e;
+
+    if (a == NULL || out == NULL) return LZ_E_INTERNAL;
+    *out = LZ2_TERM_NONE;
+    /* 与 `lz2_ind_begin` 逐位相同，**只多一个 arity**。
+     *
+     * 这是递归归纳唯一能带 arity 的路径：构造子的类型必须引用本节点，而
+     * `lz2_ind_decl` 要求表元先于节点 ⇒ `Nat := Ind_decl(arity=Sort 1,
+     * ctors=[Pi(Nat,Nat)])` 只能在节点已存在之后填表。 */
+    e = arity_pre_ok(a, arity);
+    if (e != LZ_OK) return e;
+    return mk_hdr(a, LZ2_T_IND, 0u, 0u, 0u, (uint32_t)arity, out);
 }
 
 /*  填入三张表。前置条件：三张表都为空；否则返回 `LZ_E_BAD_REF`，
@@ -1232,13 +1317,21 @@ lz2_err lz2_ind_set_tables(lz2_arena *a, lz2_term ind, lz2_table params,
     e = node_of_tag(a, ind, LZ2_T_IND, &cn);
     if (e != LZ_OK) return LZ_E_BAD_REF;
     n = (struct lz2_tnode *)cn;          /* arena 可写；与 lz2_ind 同一手法 */
-    /* 不可重复设：三张表必须全空。 */
+    /* 不可重复设：三张表中至少一张非空 ⇒ 已经填过。
+     *
+     *  **三张表全空的调用可以重复**。这是零构造子放宽的代价，且被写成事实而
+     *  不是回避：空集写进空槽不改变任何字段，因此不存在可观察的"填过一次"
+     *  记号；硬要造一个（新 flag 位）只为了拒绝一次幂等调用。判据
+     *  `test_ind_backfill` 的 D4 现在断言这条（非空之后才锁死）。
+     *
+     *  半成品的区分不在这里：`lz2_ind_begin` 之后 arity 恒为 NONE，而
+     *  `lz2_ind_wellformed` / `arena_invariant` 要求"ctors 非空 **或** 已声明
+     *  arity" ⇒ 回填路径必须给出非空 ctors，否则节点仍是不完整声明。 */
     if (n->a != 0u || n->b != 0u || n->c != 0u) return LZ_E_BAD_REF;
-    /* `ctors` 不得为空。空 `ctors` 的 `Ind` 本来就不合法（`lz2_ind` 同样
-     * 拒绝），若在此放行，"三张表全空"的判据仍会成立，本函数便可被反复
-     * 调用，"只能设一次"的契约不成立，遗留的半成品也会被当作合法项。
-     */
-    if (ctors.head == 0u) return LZ_E_BAD_REF;
+    /*  `ctors` **允许为空**（`Inductive Empty : Type :=`）。因此这里不再拒绝
+     *  空表 —— 拒绝它会把"零构造子"再次变成不可表示。
+     *  但回填路径没有 arity 参数 ⇒ 空 ctors 的回填结果仍是不完整声明
+     *  （`wellformed` 判 BAD_REF）。这一点写在 `term.h` 的 `lz2_ind_begin` 处。 */
     /* `params` / `indices` 的元素必须严格先于 `ind`；`ctors` 只检查元素是
      * 有效项句柄，不检查次序。
      *
@@ -1284,6 +1377,10 @@ lz2_err lz2_ind_abort(lz2_arena *a, lz2_term ind) {
     if (e != LZ_OK) return LZ_E_BAD_REF;
     /* 只能撤未填的；已填的是已发布的类型 */
     if (cn->a != 0u || cn->b != 0u || cn->c != 0u) return LZ_E_BAD_REF;
+    /*  已声明 arity 的空 `Ind` 是**一条完整声明**（`Empty`），不是半成品。
+     *  零构造子放宽之后，"三张表全空"不再等于"未发布" ⇒ 这一条是 abort
+     *  不撤回合法 `Empty` 的唯一依据。 */
+    if (cn->d != 0u) return LZ_E_BAD_REF;
     /* 必须是最后一个节点，因此不可能有人引用它。 */
     if ((uint32_t)ind != (uint32_t)a->nterms) return LZ_E_BAD_REF;
     n = (struct lz2_tnode *)cn;
@@ -1292,6 +1389,7 @@ lz2_err lz2_ind_abort(lz2_arena *a, lz2_term ind) {
     n->a = 0u;
     n->b = 0u;
     n->c = 0u;
+    n->d = 0u;
     a->nterms -= 1u;
     return LZ_OK;
 }
@@ -1696,6 +1794,18 @@ static int struct_eq_core(const lz2_arena *a, lz2_term x, lz2_term y, int *undec
                 uint32_t lx = 0u;
                 uint32_t ly = 0u;
 
+                /*  **`d`（arity）参与比较**：两个归纳的构造子可以逐位相同而
+                 *  arity 不同（`Nat : Sort 1` 与 `Nat' : Sort 2` 是不同类型）。
+                 *  arity 是**一个项**，因此按项比较（入栈递归），不是按句柄：
+                 *  两个结构相同的 arity 即使分配到不同句柄也相等
+                 *  （`two : Ind_decl(Sort 1, …)` 两次应当相等）。
+                 *  一侧 NONE、一侧有 arity ⇒ 两侧 d 不同（0 vs 句柄）⇒ 走这条
+                 *  ⇒ 0 节点与有 arity 的节点**不**结构相等。 */
+                if (nx->d != ny->d) {
+                    if (lz2_rem_short(sp, 1u, cap)) EQ_UND();
+                    sx[sp] = (lz2_term)nx->d; sy[sp] = (lz2_term)ny->d;
+                    sp += 1u;
+                }
                 if (nx->a != ny->a) {
                     /* 表头相同 ⇒ 同一张链 ⇒ 必然相等；不同 ⇒ 逐元比 */
                     tx = lz2_table_view(a, nx->a);
@@ -1917,9 +2027,16 @@ int lz2_struct_eq_slow(const lz2_arena *a, lz2_term x, lz2_term y) {
              */
             case LZ2_T_IND:
             {
+                /* 与快版逐字对齐：`d`（arity）先比，再逐表比。
+                 * arity 是项，按项入栈（不是按句柄）。 */
                 const uint32_t xs[3] = { nx->a, nx->b, nx->c };
                 const uint32_t ys[3] = { ny->a, ny->b, ny->c };
                 uint32_t f;
+                if (nx->d != ny->d) {
+                    if (lz2_rem_short(sp, 1u, cap)) return 0;
+                    stk_x[sp] = (lz2_term)nx->d; stk_y[sp] = (lz2_term)ny->d;
+                    sp += 1u;
+                }
                 for (f = 0u; f < 3u; f += 1u) {
                     lz2_table tx;
                     lz2_table ty;
@@ -2127,6 +2244,14 @@ int lz2_struct_size_bounded(const lz2_arena *a, lz2_term t, uint32_t limit,
         if (cnt > limit) return 0;
         if (!ss_push_children(e, st, &sp, cap)) return 0;
         if ((lz2_tag)e->tag == LZ2_T_IND) {
+            /*  `d`（arity）也是子项：`struct_eq` 会比较它，因此节点计数必须
+             *  把它算进去。否则"两侧尺寸都 ≤ N ⇒ struct_eq 不可能耗尽预算"
+             *  这条推理会在带 arity 的 `Ind` 上失效（尺寸被少算一个子树）。 */
+            if (e->d != 0u) {
+                if (sp >= cap) return 0;
+                st[sp] = (lz2_term)e->d;
+                sp += 1u;
+            }
             if (!ss_push_table(a, e->a, st, &sp, cap)) return 0;
             if (!ss_push_table(a, e->b, st, &sp, cap)) return 0;
             if (!ss_push_table(a, e->c, st, &sp, cap)) return 0;
@@ -2170,6 +2295,22 @@ lz2_err lz2_arena_invariant(const lz2_arena *a) {
 
         if (n->tag > (uint8_t)LZ2_T_LETIN) return LZ_E_INTERNAL;
 
+        /*  **`d` 的形状（全 tag 公共检查）**。
+         *
+         *  `d` 只属于 `Ind`：它的 arity 是一个项，句柄必须合法且**严格小于**
+         *  本节点（与表元同一条无环依据）。其余十个 tag 的 `d` 必须为 0 ——
+         *  `alloc_node` 不清零，因此这条断言真正检查的是"每个构造器都写了它"。
+         *
+         *  两个方向都要断言：
+         *    · `Ind` 的 `d` 是前向/自引用（`>= i`）⇒ 节点坏了；
+         *    · 非 `Ind` 的 `d != 0` ⇒ 有人写错了 tag 或漏了初始化。
+         *  后者正是判据里"构造一个坏节点"能触发的分支。 */
+        if (n->tag == (uint8_t)LZ2_T_IND) {
+            if (n->d != LZ2_TERM_NONE && n->d >= i) return LZ_E_INTERNAL;
+        } else if (n->d != 0u) {
+            return LZ_E_INTERNAL;
+        }
+
         switch ((lz2_tag)n->tag) {
             case LZ2_T_SORT:
             case LZ2_T_VAR:
@@ -2191,9 +2332,14 @@ lz2_err lz2_arena_invariant(const lz2_arena *a) {
                 /* 这四个 tag 都必须带表头标志（`LetIn` 是唯一不带的新构造子）。 */
                 if (n->flags != (uint8_t)LZ2_F_HDR) return LZ_E_INTERNAL;
 
-                /* `Ind` 的 `ctors`（`c`）非空；其余三个各自的特有不变量在
-                 * 下面按 tag 判。 */
-                if (n->tag == (uint8_t)LZ2_T_IND && n->c == 0u) {
+                /*  **空 ctors 只在"未声明 arity"时算坏**。
+                 *
+                 *  零构造子归纳（`Empty`）是合法的，它与 `lz2_ind_begin` 的
+                 *  半成品同形；区分它们的事实只有 arity。断言与
+                 *  `lz2_ind_wellformed` 同一口径（那两处规则必须一致）。
+                 *  其余三个表头 tag 的特有不变量在下面按 tag 判。 */
+                if (n->tag == (uint8_t)LZ2_T_IND && n->c == 0u &&
+                    n->d == 0u) {
                     return LZ_E_INTERNAL;
                 }
                 /* `Fix` 的 `b` / `c` 必须是 0（5 个字段全在 `a` 的表里）。 */

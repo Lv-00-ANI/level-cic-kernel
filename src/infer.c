@@ -1112,9 +1112,79 @@ static lz2_verdict inf_ind_tables(inf_ctx *c, lz2_term ind, lz2_table *params,
         lz2_table_len_ex(c->a, *ctors, n_ctors) != LZ_OK) {
         return lz2_v_err(LZ_E_BAD_REF, ind);
     }
-    /* `ctors` 非空是 `lz2_ind` 的构造时义务。走到这里还是 0 ⇒ 下面的循环
-     * 一次也不进 ⇒ "看起来验过了"的静默放行 ⇒ 当场拒绝。 */
-    if (*n_ctors == 0u) return lz2_v_err(LZ_E_BAD_REF, ind);
+    /*  **`ctors` 可以为空**（`Inductive Empty : Type :=`）。
+     *
+     *  这里只读表，不判"零构造子合不合法"：合法性由 `lz2_ind_wellformed` 判
+     *  （空 ctors + 未声明 arity = 半成品），宇宙由 `inf_ind` 判（零构造子时
+     *  只剩 arity 一个来源）。曾经在这里拒绝空表，那会让 `Empty` 无法被推断
+     *  —— 而拒绝本身不是"构造子的义务"，是把一条语义判断放在了读者里。 */
+    return lz2_v_yes();
+}
+
+/* ---------------------------------------------------------------------
+ * `Ind` 的 arity（`d`）⇒ 归纳自己的层级
+ * ---------------------------------------------------------------------
+ *
+ * 标准 CIC 的归纳声明带 arity：一个项，其共域是 `Sort`。
+ *
+ *     `Sort l`                        —— 零参数零索引（`Nat : Type 0` ⇒ `l = 1`）
+ *     `Π(p1:P1). … Π(īk). Sort l`     —— 一般形
+ *
+ * ## 为什么取的是**共域的 Sort 层级**，不是 arity 自己的层级
+ *
+ *   `I : Π(p̄). Sort l` 时 `I p̄ : Sort l` ⇒ 归纳自己住 `l`，而那句 `Π` 作为
+ *   一个**类型**的层级是 `l`（Π 的层级取域/共域类型层级的较大者，共域
+ *   `Sort l` 的类型是 `Sort (l+1)`……）。本函数只回答"归纳的结果宇宙是
+ *   哪一层"：沿 Π 链走到体，`infer` 出它的类型，再取 `Sort` 的层数。
+ *   这一步交给 `lz2_whnf_typing` + `lz2_try_sort_level`（与
+ *   `inf_sig_tail_level` 同一条取值路径），不在这里重写层级算术。
+ *
+ * ## 出口
+ *
+ *   `arity == LZ2_TERM_NONE` ⇒ `*out_has = 0`，`*out_lvl` / `*out_cod` 无意义
+ *   否则                     ⇒ `*out_has = 1`，`*out_lvl = l`，
+ *                              `*out_cod` = 归一后的 `Sort l` 项
+ *
+ *   体的类型归一后不是 `Sort` ⇒ `INC/CUT_LEVEL`（H-B3-1 的"不猜"）：
+ *   `arity` 的共域按定义必须是宇宙，取不出来说明这份声明坏或表达不出来。
+ *   坏句柄 / Π 链成环       ⇒ `BAD_REF`。
+ */
+static lz2_verdict inf_arity_level(inf_ctx *c, lz2_term arity,
+                                   uint32_t *out_lvl, lz2_term *out_cod,
+                                   int *out_has) {
+    lz2_term cur = arity;
+    lz2_term w = LZ2_TERM_NONE;
+    uint32_t steps = 0u;
+    lz2_verdict v;
+
+    *out_lvl = 0u;
+    *out_cod = LZ2_TERM_NONE;
+    *out_has = 0;
+
+    if (arity == LZ2_TERM_NONE) return lz2_v_yes();
+
+    /* 沿 Π 链走到体。上限只防"无限长"（每层至少占一个节点），**不是**语义上限。 */
+    while (lz2_is_pi(c->a, cur)) {
+        lz2_term bod = LZ2_TERM_NONE;
+        if (steps >= c->a->nterms) return lz2_v_err(LZ_E_BAD_REF, arity);
+        if (lz2_try_binding_bod(c->a, cur, &bod) != LZ_OK ||
+            bod == (uint32_t)LZ2_TERM_NONE) {
+            return lz2_v_err(LZ_E_BAD_REF, arity);
+        }
+        cur = bod;
+        steps += 1u;
+    }
+
+    v = lz2_whnf_typing(c->a, c->env, &c->dl, c->fuel, cur, &w, &c->fuel);
+    if (!lz2_v_is_yes(v)) return v;
+    if (lz2_try_sort_level(c->a, w, out_lvl) != LZ_OK) {
+        return lz2_v_inc(LZ2_CUT_LEVEL, arity);
+    }
+    /*  共域的**项**（一个 Sort）也交回去：`inf_ind_step` 的自引用短路要把
+     *  "本归纳的类型"push 进 Θ，而不是只记一个层号。取归一后的 `w`（它是
+     *  `Sort l`），这样 push 的是解码后的形状，不是原始表达式。 */
+    *out_cod = w;
+    *out_has = 1;
     return lz2_v_yes();
 }
 
@@ -1312,7 +1382,40 @@ typedef struct {
     lz2_table indices_t;   /* = Ind.indices（**类型**表，Q2） */
     uint32_t  n_params;
     uint32_t  n_indices;
+    /*  ---- 自引用短路所需的四个量（arity 已声明时才有意义）----
+     *
+     *  递归归纳的构造子域就是归纳自己（`succ : Nat -> Nat` 的域是 `Nat`）。
+     *  若对这一格调 `inf(域)`，它会回到 `inf_ind(自己)` ⇒ 深度耗尽
+     *  ⇒ `INC/CUT_DEPTH`。但声明了 arity 时它的类型是**已知的**
+     *  （arity 的共域），不需要再推。 */
+    lz2_term ind;          /* 正在推断的这个 `Ind`（句柄） */
+    lz2_term arity_cod;    /* arity 的共域（`Sort l` 项） */
+    uint32_t  arity_lvl;   /* 那个 Sort 的层数 */
+    uint32_t  n_sig;       /* arity 的 Π 层数 = n_params + n_indices */
+    int       has_arity;
 } inf_ind_st;
+
+/*  `ty` 是不是"本归纳的**饱和**应用串"。
+ *
+ *    n_sig == 0：`ty` 必须**就是** `ind` 本身（裸归纳，零个实参）。
+ *    n_sig >  0：`ty` 必须是以 `ind` 为头的应用串，且**恰好** n_sig 个实参。
+ *
+ *  为什么要求"恰好"而不是">="：多一个实参的族出现是**畸形声明**；把它当成
+ *  饱和出现会静默给它一个类型（arity 的共域），从而放过一份坏声明。
+ *  宁可退回旧的 `inf(ty)` 路径（那里会 INC 或拒绝）。
+ *
+ *  少于 n_sig（部分应用，例如 `Vec` 还没给索引）不走短路：它的类型是 arity
+ *  剩下的 Π 链，不是共域 Sort；本函数不构造那个链。 */
+static int inf_domain_is_self(inf_ctx *c, lz2_term ty, lz2_term ind,
+                              uint32_t n_sig) {
+    uint32_t nargs;
+
+    if (n_sig == 0u) return (ty == ind) ? 1 : 0;
+    if (!lz2_is_app(c->a, ty)) return 0;
+    nargs = lz2_get_app_num_args(c->a, ty);
+    if (nargs != n_sig) return 0;
+    return (lz2_get_app_fn(c->a, ty) == ind) ? 1 : 0;
+}
 
 /* 把一个 `lz2_err` 落地成本文件的**统一裁决口径**（YES 之外的那一半）。
  *
@@ -1425,17 +1528,34 @@ static lz2_verdict inf_ind_step(inf_ctx *c, void *stv, uint32_t y,
     uint32_t lv = 0u;
     lz2_verdict v;
 
-    v = inf(c, ty, &ty_ty);
-    if (!lz2_v_is_yes(v)) return v;
+    /*  **自引用域短路**：`succ : Nat -> Nat` 的域就是 `Nat`。
+     *
+     *  对这一格调 `inf(ty)` ⇒ `infer(Nat)` ⇒ `inf_ind(Nat)` ⇒ 又走一遍
+     *  `succ` 的签名 ⇒ … ⇒ 深度耗尽 ⇒ `INC/CUT_DEPTH`。这正是修复前递归归纳
+     *  无法被类型化的原因。
+     *
+     *  声明了 arity 时它的类型是**已知的**：`Nat : Sort l`（arity 的共域）。
+     *  ⇒ 直接给出 `ty_ty` 与 `lv`，不再重新推断自己。②（与参数声明对齐）与
+     *  ③（叠层）仍然照走 —— 短路只替换"这个域的类型从哪来"。
+     *
+     *  未声明 arity 时 `has_arity == 0` ⇒ 走旧路径（行为逐位不变）。 */
+    if (st->has_arity != 0 &&
+        inf_domain_is_self(c, ty, st->ind, st->n_sig)) {
+        ty_ty = st->arity_cod;
+        lv = st->arity_lvl;
+    } else {
+        v = inf(c, ty, &ty_ty);
+        if (!lz2_v_is_yes(v)) return v;
+
+        v = lz2_whnf_typing(c->a, c->env, &c->dl, c->fuel, ty_ty, &w, &c->fuel);
+        if (!lz2_v_is_yes(v)) return v;
+        if (lz2_try_sort_level(c->a, w, &lv) != LZ_OK) {
+            /* 依赖域 ⇒ H-B3-1：**不猜**。 */
+            return lz2_v_inc(LZ2_CUT_LEVEL, ty);
+        }
+    }
     /*  交回给 `walk`：第 y 层域的**类型**（`walk` 用它 push 进 Θ） */
     if (ty_ty_out != NULL) *ty_ty_out = ty_ty;
-
-    v = lz2_whnf_typing(c->a, c->env, &c->dl, c->fuel, ty_ty, &w, &c->fuel);
-    if (!lz2_v_is_yes(v)) return v;
-    if (lz2_try_sort_level(c->a, w, &lv) != LZ_OK) {
-        /* 依赖域 ⇒ H-B3-1：**不猜**。 */
-        return lz2_v_inc(LZ2_CUT_LEVEL, ty);
-    }
 
     /* ② 与声明的投影对齐（类型 vs 类型） */
     if (y < st->n_params + st->n_indices) {
@@ -1463,16 +1583,40 @@ static lz2_verdict inf_ind_step(inf_ctx *c, void *stv, uint32_t y,
 }
 
 /* 签名链**体**的宇宙：`体 = Sort b` ⇒ `lv ← lz2_level_of_pi(lv, b+1)`；
- * 体是应用串（有位置）⇒ **不动**。
+ * 体是应用串（有位置）或裸归纳 ⇒ 用**声明的**归纳层级（见下）。
  *
  *  体是**依赖的**（既不是 Sort 也不是应用串）⇒ INC + LEVEL：那要问
- *   `infer(体)`，而 `infer(App(… I …))` 会回到 `infer(Ind)` ⇒ 循环。 */
-static lz2_verdict inf_sig_tail_level(inf_ctx *c, lz2_term body, uint32_t *lv) {
+ *   `infer(体)`，而 `infer(App(… I …))` 会回到 `infer(Ind)` ⇒ 循环。
+ *
+ * ## `has_family_lvl`：尾部按**声明的**层级计算
+ *
+ *   声明了 arity 时，归纳住哪一层是**已知**的（`family_lvl`）。于是尾部
+ *   `I p̄ ī`（应用串）与裸 `Ind` 都贡献这个层级：
+ *
+ *       `zero : Nat`   ⇒ 没有域层，尾部 `Nat : Sort 1` ⇒ `lv = 1`
+ *       `cons : Nat → Nat` ⇒ 域层给 max(...)，尾部再取 max(·, 1)
+ *
+ *   公式与 `Sort b` 那条同形：体是 `Sort family_lvl` 时它的类型是
+ *   `Sort (family_lvl)`（家族本身就有 `Sort family_lvl`），所以传
+ *   `lz2_level_of_pi(*lv, family_lvl)` —— 不是 `family_lvl + 1`（那会多抬一级）。
+ *
+ *   注意这个 `lv` **不**决定归纳自己的宇宙（那是 `inf_ind_sort` 里 arity 的
+ *   共域层，权威值）；它的用途是让"这条签名有多高"与声明一致，供校验与将来
+ *   的递归器签名使用。
+ *
+ *   未声明 arity 时保持旧行为：尾部不贡献层级，归纳的宇宙由调用方从
+ *   构造子域 join 出来（推不出就给 INC）。 */
+static lz2_verdict inf_sig_tail_level(inf_ctx *c, lz2_term body,
+                                      int has_family_lvl, uint32_t family_lvl,
+                                      uint32_t *lv) {
     lz2_term w = LZ2_TERM_NONE;
     lz2_lvl b = 0u;
     lz2_verdict v;
 
-    if (lz2_is_app(c->a, body)) return lz2_v_yes();
+    if (lz2_is_app(c->a, body)) {
+        if (has_family_lvl != 0) *lv = lz2_level_of_pi(*lv, family_lvl);
+        return lz2_v_yes();
+    }
 
     /*  **尾部是裸归纳时，行为必须与"应用串"完全一致。**
      *
@@ -1485,11 +1629,15 @@ static lz2_verdict inf_sig_tail_level(inf_ctx *c, lz2_term body, uint32_t *lv) {
      *  ⇒ `INC/CUT_LEVEL`。
      *
      *  标准 CIC 里 `zero : Nat` 必须能被类型化，所以这里不是"放松"，是把同一条规则
-     *  补到它本来就该覆盖的形状上。归纳自身的级别由调用方持有，本函数不引入新层级。 */
+     *  补到它本来就该覆盖的形状上。声明了 arity 时这个层级是**已知的**；未声明时
+     *  本函数仍不引入新层级（旧行为）。 */
     {
         const struct lz2_tnode *nd = lz2_get(c->a, body);
 
-        if (nd != NULL && nd->tag == (uint8_t)LZ2_T_IND) return lz2_v_yes();
+        if (nd != NULL && nd->tag == (uint8_t)LZ2_T_IND) {
+            if (has_family_lvl != 0) *lv = lz2_level_of_pi(*lv, family_lvl);
+            return lz2_v_yes();
+        }
     }
 
     v = lz2_whnf_typing(c->a, c->env, &c->dl, c->fuel, body, &w, &c->fuel);
@@ -1531,14 +1679,35 @@ static lz2_verdict inf_sig_tail_level(inf_ctx *c, lz2_term body, uint32_t *lv) {
  *
  *   ⇒ 任何一条不满足 ⇒ 那个 `Ind` **自相矛盾** ⇒ 拒绝。
  *    `Ind` 是同一份声明的**三份投影** ⇒ 这个拒绝是**推断时**的义务
- *     （构造时 `lz2_ind` 不查 —— 那是 P-59 的构造时义务，`sig.c` 只管形状）。 */
+ *     （构造时 `lz2_ind` 不查 —— 那是 P-59 的构造时义务，`sig.c` 只管形状）。
+ *
+ * ## `has_arity` / `arity_lvl`：声明的宇宙是**权威**，不是下界
+ *
+ *   声明了 arity 时，归纳的**结果宇宙**就是 arity 的共域层（`arity_lvl`）：
+ *   `I p̄ ī : Sort arity_lvl`。因此 `best = arity_lvl`，逐构造子的 `lv` **不参与**
+ *   `best` 的合成。
+ *
+ *   为什么不能 join：两个 `lv` 量的单位不同。`arity_lvl` 是**共域** `Sort l` 的
+ *   层；而逐构造子的 `lv` 是整条签名（一个 Π 类型）的层级（第 y 层取的是域类型
+ *   的层）。`List : Π(A:Sort 1). Sort 1` 的共域层是 1，而 `nil : Π(A:Type). List A`
+ *   那条签名的 `lv` 是 2 —— 把 2 拿去当共域层会得到 `List : Π(A). Sort 2`，
+ *   与声明的 arity 不是同一个类型。实测（probe）：join 版本给 codlevel=2，
+ *   arity 声明的是 Sort 1。
+ *
+ *   逐构造子的遍历**仍然照走**：`inf_walk_sig` 逐层 `infer(域)` 并与
+ *   `params`/`indices` 对齐（②），那是对"这份声明的三张表自洽"的校验。
+ *   它只是不再决定宇宙。
+ *
+ *   零构造子时没有任何 join 项，`best = arity_lvl` 也是唯一可能的答案。
+ *   未声明 arity 时 `best` 从 0 起步、逐构造子 join —— 与修改前**逐位相同**。 */
 static lz2_verdict inf_ind_sort(inf_ctx *c, lz2_term t, lz2_table params,
                                 lz2_table indices, uint32_t n_params,
                                 uint32_t n_indices, lz2_table ctors,
-                                uint32_t n_ctors, lz2_term *out) {
+                                uint32_t n_ctors, int has_arity,
+                                uint32_t arity_lvl, lz2_term arity_cod,
+                                lz2_term *out) {
     uint32_t n_sig = n_params + n_indices;
-    uint32_t best = 0u;
-    uint32_t n_used = 0u;
+    uint32_t best = (has_arity != 0) ? arity_lvl : 0u;
     uint32_t ci;
     uint32_t j;
     lz2_verdict v;
@@ -1563,23 +1732,29 @@ static lz2_verdict inf_ind_sort(inf_ctx *c, lz2_term t, lz2_table params,
          *   `Ind(params=[Prop], ctors=[Sort 4])` 给 YES。） */
         if (n_binds < n_sig) return lz2_v_err(LZ_E_BAD_REF, ctor);
         if (n_sig > 0u && n_pos != n_sig) return lz2_v_err(LZ_E_BAD_REF, ctor);
-        n_used += 1u;
 
         st.params_t = params;
         st.indices_t = indices;
         st.n_params = n_params;
         st.n_indices = n_indices;
+        st.ind = t;
+        st.arity_cod = arity_cod;
+        st.arity_lvl = arity_lvl;
+        st.n_sig = n_sig;
+        st.has_arity = has_arity;
 
         v = inf_walk_sig(c, ctor, n_binds, inf_ind_step, &st, &lv);
         if (!lz2_v_is_yes(v)) return v;
 
-        v = inf_sig_tail_level(c, body, &lv);
+        v = inf_sig_tail_level(c, body, has_arity, arity_lvl, &lv);
         if (!lz2_v_is_yes(v)) return v;
 
-        /* join：取**最宽**的（单调性由 `lz2_level_geq` 判，不自己写 `<`）。 */
-        if (n_used == 1u) {
-            best = lv;
-        } else if (lz2_level_geq(lv, best)) {
+        /* join：取**最宽**的（单调性由 `lz2_level_geq` 判，不自己写 `<`）。
+         * 起点可能非 0（arity 声明的层），因此第一轮也走 join —— 写成
+         * "第一轮直接赋值"会把 arity 覆盖掉。
+         *
+         * 声明了 arity 时**不 join**：共域层由声明给出（见上面的"权威"说明）。 */
+        if (has_arity == 0 && lz2_level_geq(lv, best)) {
             best = lv;
         }
     }
@@ -1623,13 +1798,21 @@ static lz2_verdict inf_ind_sort(inf_ctx *c, lz2_term t, lz2_table params,
  *
  * ## ② 宇宙与一致性：`inf_ind_sort`
  *
+ *   归纳自己的层级有两个来源，优先级不同：
+ *     · **arity**（`d`，`lz2_ind_decl` 写入）—— 声明说的就是它，是**下界**
+ *     · 构造子签名的**域** —— 没有 arity 时唯一的来源（旧行为）
+ *
+ *   零构造子把第二来源变成空集：没有构造子可 join。此时只有 arity 能给出
+ *   宇宙；没有 arity 就没有任何信息 ⇒ `INC/CUT_LEVEL`（而不是"空 join 得
+ *   `Sort 0`"这个**假 YES**）。
+ *
  * ## 拒绝 vs INC
  *
- *   `LZ_E_BAD_REF`（**确定**不合法）：坏句柄 / `ctors` 空 / 元素不是项 /
+ *   `LZ_E_BAD_REF`（**确定**不合法）：坏句柄 / 元素不是项 /
  *     与签名自相矛盾（`inf_ind_sort` 的三条）
  *   `LZ_E_STUCK`（**确定**不是类型）：某层的域类型与声明不等（`lz2_inf_ty_eq`）
  *   INC + `LZ2_CUT_LEVEL`（**不猜**，H-B3-1 / H-B3-3）：依赖域 / 依赖体 /
- *     元素推不出宇宙
+ *     元素推不出宇宙 / **零构造子且未声明 arity**
  *
  *   ⇒ "INC 不是拒绝"在这里有真实代价：一个依赖归纳会被判成"无法判定"
  *     而不是"非法"。方向**窄**（不造假定理），完备性差。 */
@@ -1637,6 +1820,10 @@ static lz2_verdict inf_ind(inf_ctx *c, lz2_term t, lz2_term *out) {
     lz2_table params;
     lz2_table indices;
     lz2_table ctors;
+    lz2_term arity = LZ2_TERM_NONE;
+    lz2_term arity_cod = LZ2_TERM_NONE;
+    int has_arity = 0;
+    uint32_t arity_lvl = 0u;
     uint32_t n_params = 0u;
     uint32_t n_indices = 0u;
     uint32_t n_ctors = 0u;
@@ -1684,8 +1871,24 @@ static lz2_verdict inf_ind(inf_ctx *c, lz2_term t, lz2_term *out) {
     (void)params;
     (void)indices;
 
+    /*  ---- 读 arity 并取它的共域层级 -------------------------------- */
+    if (lz2_try_ind_arity(c->a, t, &arity) != LZ_OK) {
+        return lz2_v_err(LZ_E_BAD_REF, t);
+    }
+    v = inf_arity_level(c, arity, &arity_lvl, &arity_cod, &has_arity);
+    if (!lz2_v_is_yes(v)) return v;
+
+    /*  零构造子：没有 join 项 ⇒ 宇宙**只能**由 arity 给出。
+     *
+     *  未声明 arity 时这里必须给 INC，不能继续走下去：`inf_ind_sort` 从 0
+     *  起步，空 join 让 `best` 保持 0 ⇒ `Sort 0` ⇒ `Empty : Prop`，那是从一个
+     *  空前提推出的结论（假 YES 的一种）。方向必须落在"判不了"上。 */
+    if (n_ctors == 0u && has_arity == 0) {
+        return lz2_v_inc(LZ2_CUT_LEVEL, t);
+    }
+
     return inf_ind_sort(c, t, params, indices, n_params, n_indices,
-                        ctors, n_ctors, out);
+                        ctors, n_ctors, has_arity, arity_lvl, arity_cod, out);
 }
 
 /* 未饱和的 `Construct`（`nargs < n_sig`）的类型 = **剩余部分的 `Pi` 链**。

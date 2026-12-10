@@ -25,14 +25,20 @@
  *   它会红"：`bad_ind_wellformed()` 是错误实现 —— 它只问"这是不是一个 `Ind`
  *   节点"，不问"三张表填没填" ⇒ `begin` 之后的半成品被判 **LZ_OK**。
  *   ↯ 反向变异实测：删掉 `src/term.c` 的 `lz2_ind_wellformed` 里的
- *     `if (n->c == 0u) return LZ_E_BAD_REF;` ⇒ 本判据非 0 退出。
+ *     `if (n->c == 0u && n->d == 0u) return LZ_E_BAD_REF;` ⇒ 本判据非 0 退出。
+ *     （`begin` 出来的节点 `d == NONE`，所以 `d` 这一半不改变本判据的结论；
+ *     它的用途是让**声明了 arity 的**零构造子 `Empty` 通过 —— 见
+ *     `test_ind_arity.c`。两半合起来才是"零构造子合法、半成品不合法"。）
  */
 #include "term.h"
 
 #include <stdio.h>
 
 static lz2_arena g_a;
-static _Alignas(8) unsigned char g_abuf[1u << 20];
+/*  用 `LZ2_ARENA_MIN` 而不是手写字节数：节点从 16 字节长到 20 字节（加了 `Ind.d`），
+ *  手写的 `1u << 20` 会在 term_cap = 60000 时刚好不够 ⇒ `arena_init` 失败而本文件
+ *  的 `(void)` 把它吞掉 ⇒ 44 条断言全部无声失败。缓冲区大小必须从容量派生。 */
+static _Alignas(8) unsigned char g_abuf[LZ2_ARENA_MIN(60000u)];
 static int g_pass = 0;
 static int g_fail = 0;
 
@@ -69,9 +75,9 @@ static lz2_table tbl(const lz2_term *vals, uint32_t n)
 
 /*  违规样例（判据 F 的缺陷形态）：合法性只看"这是不是一个 `Ind` 节点"。
  *
- *  正确判定（`lz2_ind_wellformed`）还要求 `ctors` 非空 —— 那一条正是
- *  "半成品不得被看见"的载体。把它删掉之后，`lz2_ind_begin` 刚分配出来的
- *  空壳会被当成已发布的类型。 */
+ *  正确判定（`lz2_ind_wellformed`）还要求"ctors 非空**或**已声明 arity" ——
+ *  那一条正是"半成品不得被看见"的载体（`begin` 出来的节点两样都没有）。
+ *  把它删掉之后，`lz2_ind_begin` 刚分配出来的空壳会被当成已发布的类型。 */
 static lz2_err bad_ind_wellformed(const lz2_arena *a, lz2_term t)
 {
     return lz2_is_ind(a, t) ? LZ_OK : LZ_E_BAD_REF;   /* ← 缺 "ctors 非空" */
@@ -148,7 +154,17 @@ int main(void)
                           tbl(cv, 0u)) == LZ_E_BAD_REF,
        "set_tables(坏句柄) ⇒ BAD_REF");
 
-    /* ---- D4：空 `ctors` 必须被拒，且因此"只能调一次"才成立 ---- */
+    /* ---- D4：空 `ctors` —— **放宽了**，且"只能设一次"仍在 --------------- *
+     *
+     * `Inductive Empty : Type :=` 是标准 CIC 的合法声明，所以 `set_tables` 不再
+     * 拒绝空 `ctors`。代价必须写成事实：三张表全空的写入不改变任何字段，因此
+     * 空集**不锁死**节点（幂等调用可以重复）。一旦有一张表非空，"只能设一次"
+     * 照旧成立 —— 那才是可观察的"填过"。
+     *
+     * 半成品的区分不在本函数：`lz2_ind_begin` 的 arity 恒为 NONE，而
+     * `lz2_ind_wellformed` / `arena_invariant` 要求"ctors 非空**或**已声明
+     * arity" ⇒ 回填出来的空 `Ind` 仍是不完整声明（判据 F / D5-半成品覆盖）。
+     */
     {
         lz2_term d4 = 0;
         lz2_term none[1];
@@ -159,12 +175,12 @@ int main(void)
         e = lz2_ind_begin(&g_a, &d4);
         ck(e == LZ_OK, "D4: begin ⇒ OK");
         e = lz2_ind_set_tables(&g_a, d4, emp, emp, emp);
-        ck(e == LZ_E_BAD_REF,
-           "D4: 空 ctors ⇒ BAD_REF【修前 OK ⇒ 且可反复调 ⇒ 契约不成立】");
-        /* 拒绝之后**仍然可以**填合法的（失败是原子的） */
+        ck(e == LZ_OK,
+           "D4: 空 ctors ⇒ **OK**（零构造子合法；改前是 BAD_REF）");
+        /* 空集没有写任何字段 ⇒ 之后仍能填非空的（不是"失败原子"，是"空集无痕"） */
         cv[0] = ty;
         e = lz2_ind_set_tables(&g_a, d4, emp, emp, tbl(cv, 1u));
-        ck(e == LZ_OK, "D4: 拒绝空 ctors 后仍能填合法的（失败原子）");
+        ck(e == LZ_OK, "D4: 空集不锁死；随后填非空 ⇒ OK");
         /* 填完之后**再**调一次（含空表）⇒ 必须拒绝 */
         e = lz2_ind_set_tables(&g_a, d4, emp, emp, emp);
         ck(e == LZ_E_BAD_REF, "D4: 已填后再调 ⇒ BAD_REF");

@@ -275,10 +275,16 @@ static lz2_err shape_core(const lz2_arena *a, lz2_table params,
     if (table_n(a, indices, &n_indices) != LZ_OK) return LZ_E_BAD_REF;
     if (table_n(a, ctors, &n_ctors) != LZ_OK) return LZ_E_BAD_REF;
 
-    /* `ctors` 非空是构造时的义务。这里复查一次的理由：零构造子时下面的循环一次也
-     * 不进 ⇒ 全部通过 —— 那是一条"看起来验过了"的静默放行。 */
-    if (n_ctors == 0u) return LZ_E_BAD_REF;
-
+    /*  **`ctors` 可以为空**：标准 CIC 的 `Inductive Empty : Type :=` 是合法声明。
+     *
+     *  曾经在这里拒绝零构造子，理由是"下面的循环一次也不进 ⇒ 看起来验过了"。
+     *  零构造子合法之后那条理由不再成立 —— 没有构造子，就没有形状需要校：这是
+     *  **空真**，不是静默放行。它是否是一份**完整**声明由 arity 决定
+     *  （`lz2_ind_wellformed`：空 ctors + 未声明 arity = 半成品），不归本函数管。
+     *
+     *  ⇒ 三个构造入口（`lz2_ind`、`lz2_ind_decl`、`lz2_ind_set_tables`）与两个
+     *  形状入口（`lz2_ind_indexed`、`lz2_check_inductive_sig`，都走本函数）
+     *  现在对空构造子表给同一个答案：形状层放行。 */
 
     /*  索引表为空时不加形状规则（`ctor_shape_ok` 不跑）。这是"不收紧"的唯一实现位置，
      * 两个入口都经过这里。
@@ -596,7 +602,8 @@ lz2_err lz2_construct_indices(lz2_arena *a, lz2_term ind, uint32_t idx,
 /*  受检的声明路径                                                  */
 /* ==================================================================== */
 /*
- * `lz2_ind` 只做结构检查：ctors 非空、表元先于本节点。它不查签名形状，也不查正性。
+ * `lz2_ind` 只做结构检查：表元先于本节点（`ctors` 可以为空 —— 零构造子合法）。
+ * 它不查签名形状，也不查正性。
  * 一个不查正性的内核是不健全的：`Bad := mk (Bad -> Sort0)` 可以被声明，而它让归纳原理
  * 非归纳。本函数把"良构 + 正性"收到一个出口。
  *

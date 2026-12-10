@@ -47,7 +47,7 @@ static _Alignas(8) unsigned char g_buf[1u << 16];
  * 修前它用 `rt1` 这种**不存在的句柄**做夹具，
  * 而那正是 R187 要禁止的形态。 */
 static lz2_arena g_oa;
-static _Alignas(8) unsigned char g_oabuf[1u << 16];
+static _Alignas(8) unsigned char g_oabuf[LZ2_ARENA_MIN(4000u)];
 static _Alignas(8) unsigned char g_poolbuf[512];
 
 /* ------------------------------------------------------------------ */

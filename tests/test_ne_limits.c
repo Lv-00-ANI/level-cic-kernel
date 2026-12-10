@@ -150,7 +150,9 @@ static int ne_fresh(ne_arena *na)
  * 取 2000000 留余量（`LZ2_ARENA_MIN` 还要 64 字节）。 */
 static int lz2_fresh(lz2_arena *a)
 {
-    return lz2_arena_init(a, g_lz2_buf, sizeof g_lz2_buf, 500000u) == LZ_OK;
+    /* 8 MiB / sizeof(struct lz2_tnode)(20 B) = 419430 个项 ⇒ 取 400000 留余量
+     * （节点从 16 字节长到 20 字节后 500000 装不下）。 */
+    return lz2_arena_init(a, g_lz2_buf, sizeof g_lz2_buf, 400000u) == LZ_OK;
 }
 
 /* ------------------------------------------------------------------ */

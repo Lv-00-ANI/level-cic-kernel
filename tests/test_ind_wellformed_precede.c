@@ -56,7 +56,8 @@
 #include <stdio.h>
 
 static lz2_arena g_a;
-static _Alignas(8) unsigned char g_abuf[1u << 20];
+/* 从容量派生（节点 16→20 字节后，手写的 1 MiB 不够 cap = 60000）。 */
+static _Alignas(8) unsigned char g_abuf[LZ2_ARENA_MIN(60000u)];
 static int g_pass = 0;
 static int g_fail = 0;
 

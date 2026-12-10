@@ -533,13 +533,18 @@ static void group_c(void) {
 
     printf("\n组 C：边界（必须 UNKNOWN ⇒ 拒绝）\n");
 
-    /* C-1 零构造子：`lz2_ind` 就拒绝 ⇒ 这里测的是"拒绝"这个**结果**
-     *     （`mk_ind` 返回 NONE + BAD_REF） */
+    /*  **C-1 改语义**：零构造子现在**可以构造**（标准 CIC 的 `Empty : Type :=`）。
+     *
+     *  但本格构造的是**未声明 arity** 的空 `Ind` —— 它与 `lz2_ind_begin` 的
+     *  半成品同形，`lz2_ind_wellformed` 判 BAD_REF，正性入口因此仍给 UNKNOWN。
+     *  （声明了 arity 的 `Empty` 会得 POS_OK：没有构造子要判，空真。）
+     *  ⇒ 本格钉住的是"放宽构造**没有**把正性变成接受一切"。 */
     reset();
     s1 = mk_sort1();
     ind = mk_ind(NULL, 0u, NULL, 0u, NULL, 0u, &e);
-    ok("C-1 零构造子：`lz2_ind` 返回 BAD_REF", e == LZ_E_BAD_REF);
-    ok_eq("C-1 零构造子 ⇒ 未建成 ⇒ NONE ⇒ UNKNOWN",
+    ok("C-1 零构造子：`lz2_ind` 现在放行（改前 BAD_REF）", e == LZ_OK &&
+       ind != LZ2_TERM_NONE);
+    ok_eq("C-1 未声明 arity 的空 Ind ⇒ 半成品同形 ⇒ UNKNOWN",
           lz2_check_positivity(&g_a, ind, SELF), LZ2_POS_UNKNOWN);
 
     /* C-2 坏句柄 */

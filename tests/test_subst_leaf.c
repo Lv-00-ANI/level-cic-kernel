@@ -52,7 +52,7 @@
 
 #include <stdio.h>
 
-static unsigned char g_buf[1u << 21];
+static unsigned char g_buf[LZ2_ARENA_MIN(120000u)];
 static int g_fail = 0;
 static int g_pass = 0;
 

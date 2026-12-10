@@ -26,7 +26,10 @@
 
 #include <stdio.h>
 
-static unsigned char g_buf[1u << 20];
+/*  从**容量**派生字节数。手写的 `1u << 20` 在节点从 16 字节长到 20 字节
+ *  （`Ind.d`）之后不再够 term_cap = 60000：`arena_init` 失败而被 `(void)`
+ *  吞掉 ⇒ 整份判据无声退出。 */
+static unsigned char g_buf[LZ2_ARENA_MIN(60000u)];
 static ne_node g_ne_nodes[20000];
 static char    g_ne_names[1u << 16];
 

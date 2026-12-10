@@ -599,12 +599,28 @@ static lz2_err rw_ind(lz2_arena *a, lz2_term e, lz2_rewrite_fn f, void *ctx,
     uint32_t s;
     lz2_err err;
     int changed = 0;
+    lz2_term arity = LZ2_TERM_NONE;
 
     err = lz2_try_ind_params(a, e, &tin[0]);
     if (err != LZ_OK) return err;
     err = lz2_try_ind_indices(a, e, &tin[1]);
     if (err != LZ_OK) return err;
     err = lz2_try_ind_ctors(a, e, &tin[2]);
+    if (err != LZ_OK) return err;
+
+    /*  **arity 原样带上。**
+     *
+     *  重建 `Ind` 必须给出与原件相同的 `d`，否则 `lift` / 代换会把一个
+     *  `Nat : Sort 1` 变成 `Nat : 未声明` —— 一个静默的语义降级（宇宙从
+     *  `Type 0` 掉回"推不出"）。`lz2_struct_eq` 把 `d` 算进结构，所以
+     *  "重建后仍与原件结构相等"这条判据也会当场变红。
+     *
+     *  **诚实边界**：arity **不参与**本函数的遍历 —— 它不像三张表那样被
+     *  lift / 代换。对今天的声明形态够用（arity 的共域是 `Sort l`，`l` 是
+     *  具体层级；参数域里的 `Var` 指向 `Ind` 外层，而 `Ind` 本身不开 binder
+     *  ⇒ 顶层 lift 不变，嵌套在 binder 之下时会滞留旧视角）。把它也重走一遍
+     *  需要给 arity 一个"与表元同层"的遍历位置；那是下一步，不是本次改动。 */
+    err = lz2_try_ind_arity(a, e, &arity);
     if (err != LZ_OK) return err;
 
     for (s = 0u; s < 3u; s += 1u) {
@@ -689,10 +705,16 @@ static lz2_err rw_ind(lz2_arena *a, lz2_term e, lz2_rewrite_fn f, void *ctx,
         return LZ_OK;
     }
 
-    err = lz2_ind(a, tout[0], tout[1], tout[2], out);
+    /*  重建必须用**同一个**入口：有 arity 的走 `lz2_ind_decl`，否则走
+     *  `lz2_ind`。写成 `lz2_ind` 一处会静默丢掉 arity；写成总有 arity 的
+     *  入口会把旧形态变成"声明的 d = 0"，与逐字节相同的要求冲突。 */
+    if (arity != LZ2_TERM_NONE) {
+        err = lz2_ind_decl(a, arity, tout[0], tout[1], tout[2], out);
+    } else {
+        err = lz2_ind(a, tout[0], tout[1], tout[2], out);
+    }
     return err;
 }
-
 /*  重入版本：多一个 `depth`。公开入口 `lz2_rewrite` 等于 `depth = 0`。
  *
  * 为什么是加性的（多一个入口）而不是改签名：已有调用点分布在 `subst.c`、`sig.c` 与
