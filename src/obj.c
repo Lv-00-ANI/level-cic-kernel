@@ -499,6 +499,96 @@ uint32_t lz2_obj_count(const lz2_obj_pool *p)
     return (p == NULL) ? 0u : p->live;
 }
 
+/*  克隆一个池：把 `src` 的槽区、索引区与全部条目复制到 `dst`，并把条目记录的
+ *  归属重绑到 `dst_arena`。
+ *
+ *  ## 为什么需要它
+ *
+ *  并行检查的形态是"单线程装好一份环境，再分发给多个 worker"。项区可以逐字节复制
+ *  （句柄是索引不是指针），但池不行：条目的 `arena_id` 存的是**签发它的 arena 指针**，
+ *  `epoch` 存的是那个 arena 的世代，二者在每次写载荷时交叉校验（`arena_id` 不匹配
+ *  或 `epoch` 不符即拒绝）。所以逐字节复制出来的副本一操作就被拒。
+ *
+ *  这不是"校验太严"，是池必须知道自己属于哪个 arena。因此克隆的语义是**重绑归属**：
+ *  副本属于新 arena，条目指向的项因此必须存在于与 `dst_arena` 结构相同的 arena 里
+ *  （即调用者同时克隆了 arena，或重放了同样的项）。这条前提本函数无法检查，写在契约里。
+ *
+ *  ## 清空顺序
+ *
+ *  `magic` 最后写。中途失败时 `dst` 保持"未初始化"，不会自称可用 —— 与 `init` 同一纪律。
+ */
+lz2_err lz2_obj_pool_clone(lz2_obj_pool *dst, void *buf, size_t len,
+                           const lz2_obj_pool *src, const lz2_arena *dst_arena)
+{
+    uint32_t ic, idx_bytes, i;
+    size_t need;
+    const char *src_buf;
+
+    if (dst == NULL || buf == NULL || src == NULL) return LZ_E_INTERNAL;
+    if (dst_arena == NULL) return LZ_E_INTERNAL;
+    if (src->magic != LZ2_OBJ_POOL_MAGIC) return LZ_E_BAD_REF;
+    if (src->cap == 0u || src->ents == NULL) return LZ_E_BAD_REF;
+    if (lz2_arena_alive(dst_arena) == 0) return LZ_E_BAD_REF;
+
+    ic = obj_idx_cap(src->cap);
+    idx_bytes = (uint32_t)obj_idx_bytes(src->cap);
+    need = (size_t)3u * (size_t)idx_bytes +
+           (size_t)src->cap * sizeof(struct lz2_obj_ent);
+    if (len < need) return LZ_E_ARENA_FULL;
+    if (((uintptr_t)buf & 7u) != 0u) return LZ_E_ARENA_ALIGN;
+    if (((uintptr_t)dst & 7u) != 0u) return LZ_E_ARENA_ALIGN;
+
+    /*  `dst` 与 `buf` 不得重叠，理由同 `init`：控制块会被写，槽区随后铺开。 */
+    {
+        const char *pb = (const char *)dst;
+        const char *pe = pb + sizeof(struct lz2_obj_pool);
+        const char *bb = (const char *)buf;
+        const char *be = bb + len;
+
+        if (bb < pe && pb < be) return LZ_E_INTERNAL;
+    }
+
+    /*  `src` 的缓冲区基址由 `ents` 反推：布局是 [key|slot|entries]。
+     *
+     *  只校验可验证的性质（对齐与容量），**不比较两个无关对象的地址大小** ——
+     *  `src` 与它的缓冲区通常是两块独立的调用者内存，它们的相对地址顺序是未定义的。 */
+    src_buf = (const char *)src->ents - (size_t)3u * (size_t)idx_bytes;
+    if (((uintptr_t)src_buf & 7u) != 0u) return LZ_E_ARENA_ALIGN;
+    (void)ic;
+
+    /*  逐字节复制，不用 `memcpy`：本模块的依赖面只有 stdio，引入 string.h 只为一次
+     *  复制不划算，而这个循环在编译后与 `memcpy` 同形。 */
+    {
+        char *d = (char *)buf;
+        const char *s = src_buf;
+        size_t k;
+
+        for (k = 0u; k < need; k += 1u) d[k] = s[k];
+    }
+
+    dst->cap = src->cap;
+    dst->used = src->used;
+    dst->live = src->live;
+    dst->free_head = src->free_head;
+    dst->free_count = src->free_count;
+    dst->retired_mask = src->retired_mask;
+    dst->ents = (struct lz2_obj_ent *)(void *)(
+        (char *)buf + (size_t)3u * (size_t)idx_bytes);
+
+    /*  重绑归属。只改记录了归属的条目：`arena_id == 0` 是空闲槽，保持为 0。 */
+    for (i = 0u; i < dst->cap; i += 1u) {
+        struct lz2_obj_ent *e = &dst->ents[i];
+
+        if (e->arena_id != 0u) {
+            e->arena_id = (uintptr_t)dst_arena;
+            e->epoch = lz2_arena_gen(dst_arena);
+        }
+    }
+
+    dst->magic = LZ2_OBJ_POOL_MAGIC;
+    return LZ_OK;
+}
+
 /* ------------------------------------------------------------------ */
 /* L2：操作                                                            */
 /*  取槽只有一处实现。

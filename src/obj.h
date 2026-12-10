@@ -207,6 +207,23 @@ lz2_obj_pool *lz2_obj_pool_placement_new(void *buf);
  * On success the pool's identity marker is written last, after every check, so a rejected
  * call does not leave a pool that claims to be initialised. */
 lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap);
+/* Clone a pool into a fresh buffer, rebinding every entry's ownership to
+ * dst_arena.
+ *
+ * The slots, the two index arrays and every entry are copied byte for byte. rena_id
+ * and epoch are then rewritten to the destination arena, because those two fields are
+ * what every payload write validates against: a pool belongs to exactly one arena, and a
+ * byte copy that kept the old pointer would be rejected on first use.
+ *
+ * PRECONDITION the kernel cannot check: the term handles stored in payload / 	y /
+ * meta must exist in an arena structurally identical to dst_arena -- normally the
+ * caller clones the arena too, in which case indices stay valid.
+ *
+ * On failure dst is left uninitialised (magic is written last), so a failed clone can
+ * never be mistaken for a usable pool. */
+lz2_err lz2_obj_pool_clone(lz2_obj_pool *dst, void *buf, size_t len,
+                           const lz2_obj_pool *src, const lz2_arena *dst_arena);
+
 
 /* The number of objects currently alive (allocated and not released). Diagnostic. */
 uint32_t lz2_obj_count(const lz2_obj_pool *p);
