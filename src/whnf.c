@@ -172,7 +172,8 @@ lz2_err lz2_delta_add(lz2_delta *d, uint32_t obj) {
 lz2_fuel lz2_fuel_default(void) {
     lz2_fuel f;
     f.red = 100000u;
-    f.depth = LZ2_MAX_STRUCT_DEPTH;
+    f.depth = LZ2_MAX_STRUCT_DEPTH;       /* 递减预算：whnf 消耗 */
+    f.depth_cap = LZ2_MAX_STRUCT_DEPTH;   /* 绝对上界：infer/conv 读 */
     return f;
 }
 
@@ -1278,6 +1279,13 @@ static lz2_verdict whnf_named(lz2_arena      *a,
      * is clamped. Deeper recursion then only DECREMENTS, so 0 means SPENT at the
      * recursion site. */
     if (fuel_io.depth == 0u || fuel_io.depth > 64u) fuel_io.depth = 64u;
+
+    /* The absolute ceiling is a separate value and is normalised the same way: 0 means
+     * "use the build-time cap", and a caller cannot raise it past the cap the stacks were
+     * sized for. It is not decremented -- that is `depth`'s job. */
+    if (fuel_io.depth_cap == 0u || fuel_io.depth_cap > (uint32_t)LZ2_MAX_STRUCT_DEPTH) {
+        fuel_io.depth_cap = (uint32_t)LZ2_MAX_STRUCT_DEPTH;
+    }
 
     if (env != NULL) {
         ops.get_type = env->get_type ? env->get_type : no_type;

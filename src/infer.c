@@ -3587,7 +3587,11 @@ static lz2_verdict inf(inf_ctx *c, lz2_term t, lz2_term *out) {
     }
     c->fuel.red -= 1u;
 
-    if (c->depth >= LZ2_MAX_STRUCT_DEPTH) {
+    /*  Same two bounds as `conv`: the build-time ceiling, and the caller's
+     *  `fuel.depth_cap` (via `lz2_depth_cap`, so 0 means "unset"). `fuel.depth` is a
+     *  budget that `whnf` spends, not a ceiling. */
+    if (c->depth >= LZ2_MAX_STRUCT_DEPTH ||
+        c->depth >= lz2_depth_cap(c->fuel)) {
         return lz2_v_inc(LZ2_CUT_DEPTH, t);
     }
     c->depth += 1u;

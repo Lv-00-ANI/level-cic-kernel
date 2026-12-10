@@ -155,17 +155,54 @@ lz2_err   lz2_delta_add(lz2_delta *d, uint32_t obj);
 
 /* The reduction budget.
  *
- *   red    steps for the current frame; exhausting it yields INC/CUT_FUEL
- *   depth  recursion depth; exhausting it yields INC/CUT_DEPTH
+ *   red     steps for the current frame; exhausting it yields INC/CUT_FUEL
+ *   depth   a **decrementing** depth budget: each descent consumes one, and hitting zero
+ *           yields INC/CUT_DEPTH. `whnf` consumes it for its own sub-calls (a `Case`
+ *           scrutinee, a `Fix` argument).
+ *   depth_cap
+ *           an **absolute** ceiling on recursion depth, independent of how much budget
+ *           is left. `infer` and `conv` compare their own depth counters against this.
+ *
+ * Why two numbers instead of one
+ *
+ *   They answer different questions. `depth` asks "how much deeper may this one traversal
+ *   go before it must stop and say INC?" -- it is spent as the traversal proceeds, so two
+ *   sibling sub-calls cannot both use the whole allowance. `depth_cap` asks "how deep may
+ *   any traversal go at all?" -- a fixed bound derived from how the explicit stacks were
+ *   sized, which does not shrink as work is done.
+ *
+ *   Folding them into one field, which is what this struct used to do, means the second
+ *   question is answered by whatever the first one has left over. That is how a `conv`
+ *   comparison ended up measuring a value that `whnf` had already decremented.
  *
  * A budget is not semantics: it bounds work, not the set of terms that have a normal
  * form. Hence its exhaustion is INC, never NO. */
 typedef struct lz2_fuel {
     uint32_t red;
-    uint32_t depth;
+    uint32_t depth;       /* decrementing budget: consumed by whnf */
+    uint32_t depth_cap;   /* absolute ceiling: read by infer and conv */
 } lz2_fuel;
 
 lz2_fuel lz2_fuel_default(void);
+
+/* The absolute depth ceiling in force for a given budget.
+ *
+ * `LZ2_MAX_STRUCT_DEPTH` is what the explicit stacks were sized for, so no call may
+ * exceed it. A caller may ask for **less** by setting `fuel.depth_cap`; this returns
+ * that value. A caller cannot raise it.
+ *
+ * `0` means "use the build-time ceiling" -- and that case is evaluated **here**, in the
+ * comparison, rather than only at the entry points. A caller that fills `lz2_fuel` with a
+ * partial initialiser, or that calls `infer`/`conv` directly instead of going through
+ * `whnf`, would otherwise present `depth_cap == 0` and be told the depth is already
+ * exhausted. Zero has to mean "unset", not "no room", or every such caller breaks. */
+static inline uint32_t lz2_depth_cap(lz2_fuel f)
+{
+    if (f.depth_cap != 0u && f.depth_cap < (uint32_t)LZ2_MAX_STRUCT_DEPTH) {
+        return f.depth_cap;
+    }
+    return (uint32_t)LZ2_MAX_STRUCT_DEPTH;
+}
 
 /* ------------------------------------------------------------------ */
 /* whnf                                                               */

@@ -163,7 +163,18 @@ static lz2_verdict conv_core_rec(lz2_arena     *a,
                                  int            norm,
                                  lz2_whnf_cache *cache) {
     /* Lock (3): structural depth gate. */
-    if (depth >= LZ2_MAX_STRUCT_DEPTH) return lz2_v_inc(LZ2_CUT_DEPTH, t);
+    /*  Two bounds, both must hold:
+     *    ① the build-time ceiling (the explicit stacks were sized for it)
+     *    ② uel.depth_cap, which lets a caller ask for LESS
+     *
+     *  uel.depth is not consulted here: it is a decrementing budget that whnf
+     *  spends on its own sub-calls, so by the time this runs it may already be smaller
+     *  than the depth we are at. Reading it as a ceiling is what made this gate
+     *  intermittently report CUT_DEPTH on a value somebody else had spent. */
+    if (depth >= LZ2_MAX_STRUCT_DEPTH ||
+        depth >= lz2_depth_cap(fuel)) {
+        return lz2_v_inc(LZ2_CUT_DEPTH, t);
+    }
     return conv_core_fuel(a, env, delta, hooks, depth + 1u, rpi_depth, fuel,
                           t, u, norm, 0, cache);
 }
