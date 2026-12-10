@@ -247,7 +247,6 @@ lz2_err lz2_arena_init(lz2_arena *a, void *buf, size_t cap, lz2_term term_cap) {
 
     a->base = (unsigned char *)buf;
     a->cap = cap;
-    a->used = 0u;
     a->nterms = 0u;
     a->term_cap = term_cap;
     {

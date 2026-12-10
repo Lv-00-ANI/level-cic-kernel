@@ -897,10 +897,14 @@ lz2_err lz2_obj_survey(const lz2_obj_pool *p, lz2_obj_survey_cb cb, void *ctx,
  *
  * ## The load side
  *
- * `lz2_obj_load` has a branch for kind-shaped records, but `lz2_obj_save` never emits
- * them, so that branch cannot be reached from a stream this kernel writes. It exists
- * for streams produced elsewhere, and it rejects them with `LZ_E_OBJ_NOT_FOUND` --
- * it does not reconstruct kinds.
+ * `lz2_obj_save` never emits a kind-shaped record, so a stream this kernel writes cannot
+ * contain one. A stream produced elsewhere can, and `lz2_obj_load` rejects it with
+ * `LZ_E_BAD_REF`. It does not reconstruct kinds.
+ *
+ * This paragraph used to say the rejection was `LZ_E_OBJ_NOT_FOUND`. It is not, and a
+ * documented error code that the implementation never returns sends a caller looking for
+ * the wrong failure. Measured, not inferred: a hand-built stream with one record
+ * tampered to `type_id = KIND` returns `LZ_E_BAD_REF`.
  *
  * (An earlier comment claimed the round trip worked. It did not, and the failure was
  * reachable in the documented configuration. The branch is now described for what it

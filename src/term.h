@@ -262,10 +262,24 @@ struct lz2_table_ent {
     uint32_t next;  /* 下一个表元（0 = 链尾） */
 };
 
+/*  **布局：两个活区在缓冲区的两端，中间是空隙。**
+ *
+ *      表区  [base .......... base + ntbl*sizeof(tbl_ent))
+ *      空隙
+ *      项区  [... terms ......... terms + nterms*sizeof(tnode))
+ *
+ *  ⇒ **没有"已用字节数"这个量。** 一个数描述不了两端，而单看 `nterms` 或 `ntbl`
+ *  都只是其中一区的长度。
+ *
+ *  这里原本有一个 `size_t used` 字段，`lz2_arena_init` 把它置 0 之后**再没有人写过**。
+ *  它对调用者是一个陷阱：按它去复制 arena 会复制零字节，副本里的句柄全部指向零内存，
+ *  而 `Sort 0` 恰好是一个合法的项 ⇒ 判定给出**假 YES**。这不是假设，是实测发生过的。
+ *
+ *  ⇒ 字段已删除。复制一个 arena 的正确做法是复制上面两个活区，偏移按 `terms` / `tbl`
+ *  两个指针自己算，而不是按任何"用量"计数字段。 */
 typedef struct lz2_arena {
     unsigned char   *base;
     size_t           cap;
-    size_t           used;
     lz2_term         nterms;
     lz2_term         term_cap;
     struct lz2_tnode *terms;
