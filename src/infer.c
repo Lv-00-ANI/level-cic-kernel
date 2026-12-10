@@ -1474,6 +1474,24 @@ static lz2_verdict inf_sig_tail_level(inf_ctx *c, lz2_term body, uint32_t *lv) {
 
     if (lz2_is_app(c->a, body)) return lz2_v_yes();
 
+    /*  **尾部是裸归纳时，行为必须与"应用串"完全一致。**
+     *
+     *  这个函数的规则是：签名尾部若是归纳应用 `I p̄ ī`，它**不贡献层级** ——
+     *  归纳自身的宇宙由声明决定，不由构造子的域逐层推。
+     *
+     *  一个**零元**归纳（`Nat`、`False` 这类无参数无索引的）的构造子类型就是它自己：
+     *  `zero : Nat` 的体是裸 `Ind` 节点。那是**零个实参的应用串**，与上面那条同义，
+     *  但 `lz2_is_app` 看不到它（它不是 `App` 节点）⇒ 一路走到下面的 Sort 检查
+     *  ⇒ `INC/CUT_LEVEL`。
+     *
+     *  标准 CIC 里 `zero : Nat` 必须能被类型化，所以这里不是"放松"，是把同一条规则
+     *  补到它本来就该覆盖的形状上。归纳自身的级别由调用方持有，本函数不引入新层级。 */
+    {
+        const struct lz2_tnode *nd = lz2_get(c->a, body);
+
+        if (nd != NULL && nd->tag == (uint8_t)LZ2_T_IND) return lz2_v_yes();
+    }
+
     v = lz2_whnf_typing(c->a, c->env, &c->dl, c->fuel, body, &w, &c->fuel);
     if (!lz2_v_is_yes(v)) return v;
     if (lz2_try_sort_level(c->a, w, &b) != LZ_OK) {
