@@ -127,7 +127,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                                   lz2_term       u,
                                   int            norm,
                                   int            top,
-                                  lz2_whnf_cache *cache);
+                                  lz2_whnf_cache *cache, lz2_lvl_ws *lws);
 
 /*  R-PI 的**本体**，比公开入口 `lz2_conv_rpi` 多一个 `cache` 形参。
  *
@@ -143,7 +143,7 @@ static lz2_verdict conv_rpi_impl(lz2_arena     *a,
                                  uint32_t       rpi_depth,
                                  lz2_term       t,
                                  lz2_term       u,
-                                 lz2_whnf_cache *cache);
+                                 lz2_whnf_cache *cache, lz2_lvl_ws *lws);
 
 /* 结构递归：`depth`（结构深度）与 `rpi_depth`（R-PI 嵌套）**都**透传。
  *
@@ -161,7 +161,7 @@ static lz2_verdict conv_core_rec(lz2_arena     *a,
                                  lz2_term       t,
                                  lz2_term       u,
                                  int            norm,
-                                 lz2_whnf_cache *cache) {
+                                 lz2_whnf_cache *cache, lz2_lvl_ws *lws) {
     /* Lock (3): structural depth gate. */
     /*  Two bounds, both must hold:
      *    ① the build-time ceiling (the explicit stacks were sized for it)
@@ -176,7 +176,7 @@ static lz2_verdict conv_core_rec(lz2_arena     *a,
         return lz2_v_inc(LZ2_CUT_DEPTH, t);
     }
     return conv_core_fuel(a, env, delta, hooks, depth + 1u, rpi_depth, fuel,
-                          t, u, norm, 0, cache);
+                          t, u, norm, 0, cache, lws);
 }
 
 /*  一个 conv "进入点" = R-PI 然后结构比较。
@@ -198,7 +198,7 @@ static lz2_verdict conv_entry(lz2_arena     *a,
                               lz2_fuel       fuel,
                               lz2_term       t,
                               lz2_term       u,
-                              lz2_whnf_cache *cache) {
+                              lz2_whnf_cache *cache, lz2_lvl_ws *lws) {
     /*  **内层入口的自反短路**。公开入口有"`t == u` 且预算非空 ⇒ YES"
      * （见 `lz2_conv`），**内层入口没有** —— 而 `infer` 的回调路径可以从
      * 内层进来 ⇒ "自己与自己比"还往下走，在 conv ↔ infer 互递归里反复重入
@@ -206,11 +206,11 @@ static lz2_verdict conv_entry(lz2_arena     *a,
     if (t == u && hooks->fuel->red > 0u && lz2_get(a, t) != NULL) return lz2_v_yes();   /*  a handle must be readable to be reflexive */
 
     {
-        lz2_verdict r = conv_rpi_impl(a, env, delta, hooks, rpi_depth, t, u, cache);
+        lz2_verdict r = conv_rpi_impl(a, env, delta, hooks, rpi_depth, t, u, cache, lws);
         if (lz2_v_is_inc(r)) return r;      /* Inconclusive 不是 No */
         if (lz2_v_is_yes(r)) return r;
     }
-    return conv_core_rec(a, env, delta, hooks, depth, rpi_depth, fuel, t, u, 0, cache);
+    return conv_core_rec(a, env, delta, hooks, depth, rpi_depth, fuel, t, u, 0, cache, lws);
 }
 
 
@@ -225,11 +225,11 @@ static lz2_verdict conv_entry_norm(lz2_arena     *a,
                                    lz2_fuel       fuel,
                                    lz2_term       t,
                                    lz2_term       u,
-                                   lz2_whnf_cache *cache) {
-    lz2_verdict r = conv_rpi_impl(a, env, delta, hooks, rpi_depth, t, u, cache);
+                                   lz2_whnf_cache *cache, lz2_lvl_ws *lws) {
+    lz2_verdict r = conv_rpi_impl(a, env, delta, hooks, rpi_depth, t, u, cache, lws);
     if (lz2_v_is_inc(r)) return r;
     if (lz2_v_is_yes(r)) return r;
-    return conv_core_rec(a, env, delta, hooks, depth, rpi_depth, fuel, t, u, 1, cache);
+    return conv_core_rec(a, env, delta, hooks, depth, rpi_depth, fuel, t, u, 1, cache, lws);
 }
 
 /* ------------------------------------------------------------------ */
@@ -262,9 +262,9 @@ static lz2_verdict conv_field_pair(lz2_arena     *a,
                                    lz2_fuel       sub,
                                    lz2_term       tx,
                                    lz2_term       ux,
-                                   lz2_whnf_cache *cache) {
+                                   lz2_whnf_cache *cache, lz2_lvl_ws *lws) {
     if (tx == ux) return lz2_v_yes();
-    return conv_entry(a, env, delta, hooks, depth, rpi_depth, sub, tx, ux, cache);
+    return conv_entry(a, env, delta, hooks, depth, rpi_depth, sub, tx, ux, cache, lws);
 }
 
 /* 两张表逐元比（`empty` 时两边都必须是空表）。 */
@@ -277,7 +277,7 @@ static lz2_verdict conv_table_pair(lz2_arena     *a,
                                    lz2_fuel       sub,
                                    lz2_table      tx,
                                    lz2_table      ty,
-                                   lz2_whnf_cache *cache) {
+                                   lz2_whnf_cache *cache, lz2_lvl_ws *lws) {
     uint32_t lx = 0u;
     uint32_t ly = 0u;
     uint32_t k;
@@ -308,7 +308,7 @@ static lz2_verdict conv_table_pair(lz2_arena     *a,
         if (hooks->fuel->red == 0u) return lz2_v_inc(LZ2_CUT_FUEL, 0u);
         hooks->fuel->red -= 1u;
         sub.red = hooks->fuel->red;
-        r = conv_field_pair(a, env, delta, hooks, depth, rpi_depth, sub, vx, vy, cache);
+        r = conv_field_pair(a, env, delta, hooks, depth, rpi_depth, sub, vx, vy, cache, lws);
         if (!lz2_v_is_yes(r)) return r;
     }
     return lz2_v_yes();
@@ -323,7 +323,7 @@ static lz2_verdict conv_fields_conv(lz2_arena     *a,
                                     lz2_fuel       sub,
                                     lz2_term       t,
                                     lz2_term       u,
-                                    lz2_whnf_cache *cache) {
+                                    lz2_whnf_cache *cache, lz2_lvl_ws *lws) {
     const struct lz2_tnode *nt = lz2_get(a, t);
     const struct lz2_tnode *nu = lz2_get(a, u);
     lz2_verdict r;
@@ -336,19 +336,19 @@ static lz2_verdict conv_fields_conv(lz2_arena     *a,
         if (nt->b != nu->b || nt->c != nu->c) return lz2_v_inc(LZ2_CUT_UNKNOWN, t);
         return conv_table_pair(a, env, delta, hooks, depth, rpi_depth, sub,
                                lz2_table_view(a, nt->a),
-                               lz2_table_view(a, nu->a), cache);
+                               lz2_table_view(a, nu->a), cache, lws);
     }
 
     /* CASE：motive / scrut 是项，branches 是表 */
     r = conv_field_pair(a, env, delta, hooks, depth, rpi_depth, sub,
-                        nt->a, nu->a, cache);
+                        nt->a, nu->a, cache, lws);
     if (!lz2_v_is_yes(r)) return r;
     r = conv_field_pair(a, env, delta, hooks, depth, rpi_depth, sub,
-                        nt->b, nu->b, cache);
+                        nt->b, nu->b, cache, lws);
     if (!lz2_v_is_yes(r)) return r;
     return conv_table_pair(a, env, delta, hooks, depth, rpi_depth, sub,
                            lz2_table_view(a, nt->c),
-                           lz2_table_view(a, nu->c), cache);
+                           lz2_table_view(a, nu->c), cache, lws);
 }
 
 /* ------------------------------------------------------------------ */
@@ -377,7 +377,7 @@ static lz2_verdict conv_ctor_mixed(lz2_arena     *a,
                                    lz2_fuel       sub,
                                    lz2_term       t,
                                    lz2_term       u,
-                                   lz2_whnf_cache *cache);
+                                   lz2_whnf_cache *cache, lz2_lvl_ws *lws);
 
 static lz2_verdict conv_ctor_mixed(lz2_arena     *a,
                                    const lz2_env *env,
@@ -388,14 +388,14 @@ static lz2_verdict conv_ctor_mixed(lz2_arena     *a,
                                    lz2_fuel       sub,
                                    lz2_term       t,
                                    lz2_term       u,
-                                   lz2_whnf_cache *cache) {
+                                   lz2_whnf_cache *cache, lz2_lvl_ws *lws) {
     const struct lz2_tnode *nt = lz2_get(a, t);
     const struct lz2_tnode *nu = lz2_get(a, u);
 
     if (nt == NULL || nu == NULL) return lz2_v_err(LZ_E_BAD_REF, t);
     if (nt->tag == nu->tag) {
         return conv_fields_conv(a, env, delta, hooks, depth, rpi_depth,
-                                sub, t, u, cache);
+                                sub, t, u, cache, lws);
     }
     if ((nt->tag == (uint8_t)LZ2_T_CASE || nt->tag == (uint8_t)LZ2_T_FIX) &&
         (nu->tag == (uint8_t)LZ2_T_CASE || nu->tag == (uint8_t)LZ2_T_FIX)) {
@@ -627,7 +627,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                                   lz2_term       u,
                                   int            norm,
                                   int            top,
-                                  lz2_whnf_cache *cache) {
+                                  lz2_whnf_cache *cache, lz2_lvl_ws *lws) {
     lz2_term tw = LZ2_TERM_NONE;
     lz2_term uw = LZ2_TERM_NONE;
     lz2_verdict v;
@@ -812,7 +812,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                 /* 与 `case LZ2_T_LAM` 的 R-η 左**逐字**同一动作：
                  * `conv_entry(..., rpi_depth, sub, f, uw)`（域/体之外，不 +1）。 */
                 return conv_entry(a, env, delta, hooks, depth, rpi_depth, sub,
-                                  f, uw, cache);
+                                  f, uw, cache, lws);
             }
         }
         /*  **这个早出口必须先问 App 的头是否被闸**。
@@ -850,7 +850,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
     if (nu->tag == (uint8_t)LZ2_T_LAM && nt->tag != (uint8_t)LZ2_T_LAM) {
         lz2_term f = LZ2_TERM_NONE;
         if (conv_eta(a, uw, &f)) {
-            return conv_entry(a, env, delta, hooks, depth, rpi_depth, sub, tw, f, cache);
+            return conv_entry(a, env, delta, hooks, depth, rpi_depth, sub, tw, f, cache, lws);
         }
         /*  **右 R-η 失败后不能直接 NO**。
          *
@@ -877,15 +877,28 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
     }
 
     switch ((lz2_tag)nt->tag) {
-        case LZ2_T_SORT:
-            /* Conv.lean:155 -- .sort l1, .sort l2 => Level.equiv l1 l2
-             *  tag 不符时**不能**无条件 NO —— 若 `u` 是
-             *   CASE/FIX/LETIN/LAM，它可能归约成 Sort ⇒ 走 `conv_any_gated`。 */
+        case LZ2_T_SORT: {
+            lz2_lvl lu = 0u, lv = 0u;
+            lz2_verdict rv;
+            lz2_err le;
+            lz2_lscope sc;
+            /* Conv.lean:155 -- .sort l1, .sort l2 => Level.equiv l1 l2 */
             if (nu->tag != (uint8_t)LZ2_T_SORT) {
                 return conv_default(nt->tag, nu->tag, uw);
             }
-            return lz2_level_equiv((lz2_lvl)nt->a, (lz2_lvl)nu->a)
-                       ? lz2_v_yes() : lz2_v_no();
+            if (lz2_try_sort_level(a, tw, &lu) != LZ_OK ||
+                lz2_try_sort_level(a, uw, &lv) != LZ_OK) {
+                return lz2_v_err(LZ_E_BAD_REF, tw);
+            }
+            /* The comparison sees a level template; the declaration scope is
+             * enforced where the template is built (`_scoped`), so the two
+             * exposed parameters are admitted here. */
+            sc.n_params = 0xFFFFFFFFu;
+            le = lz2_level_equiv_ex(a, lws, sc, lu, lv, &rv);
+            if (le != LZ_OK) return lz2_v_err(le, tw);
+            if (lz2_v_is_inc(rv)) rv.at = tw;
+            return rv;
+        }
 
         case LZ2_T_VAR:
             /* Conv.lean:156 -- .var x, .var y => natEqName x y
@@ -910,12 +923,12 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                 /*  域的递归是 conv 进入点 ⇒ 走 `conv_entry`（R-PI + 结构比较），
                  *  不是裸的 `conv_core_rec`。 */
                 r1 = conv_entry(a, env, delta, hooks, depth, rpi_depth, sub,
-                                nt->a, nu->a, cache);
+                                nt->a, nu->a, cache, lws);
                 if (!lz2_v_is_yes(r1)) return r1;
                 /* 进入点（Π 的体）：`rpi_depth + 1u` 是 **Lock (2)** 的
                  * 两处递增处之一。删掉 `+ 1u` ⇒ `LZ2_MAX_RPI_DEPTH` 变成死路径。 */
                 return conv_entry(a, env, delta, hooks, depth, rpi_depth + 1u,
-                                  sub, nt->b, nu->b, cache);
+                                  sub, nt->b, nu->b, cache, lws);
             }
             break;
 
@@ -927,19 +940,19 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                 lz2_verdict r1;
                 /* 同 Π：域与体各是一个进入点。 */
                 r1 = conv_entry(a, env, delta, hooks, depth, rpi_depth, sub,
-                                nt->a, nu->a, cache);
+                                nt->a, nu->a, cache, lws);
                 if (!lz2_v_is_yes(r1)) return r1;
                 /* 进入点（**λ 的体**，与上面 Π 的体那一处配对）：
                  * 两处的 `rpi_depth + 1u` 都不可删。 */
                 return conv_entry(a, env, delta, hooks, depth, rpi_depth + 1u,
-                                  sub, nt->b, nu->b, cache);
+                                  sub, nt->b, nu->b, cache, lws);
             }
             /* Conv.lean:170-189 -- R-eta (left): t is a lam, u is not. */
             {
                 lz2_term f = LZ2_TERM_NONE;
                 if (conv_eta(a, tw, &f)) {
                     return conv_entry(a, env, delta, hooks, depth, rpi_depth, sub,
-                                         f, uw, cache);
+                                         f, uw, cache, lws);
                 }
                 /*  收缩失败时**两侧都要问**：只问 `nu` 一侧会让
                  *  `conv(Sort, lam)` = INC 而 `conv(lam, Sort)` = NO
@@ -962,17 +975,17 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                  * ⇒ fn 可以用 `conv_entry_norm`（它的 whnf 是恒等），
                  *   **实参必须走 `conv_entry`**。 */
                 r1 = conv_entry_norm(a, env, delta, hooks, depth, rpi_depth, sub,
-                                     nt->a, nu->a, cache);
+                                     nt->a, nu->a, cache, lws);
                 if (!lz2_v_is_yes(r1)) return r1;
                 return conv_entry(a, env, delta, hooks, depth, rpi_depth, sub,
-                                  nt->b, nu->b, cache);
+                                  nt->b, nu->b, cache, lws);
             }
             /* Conv.lean:186-189 -- R-eta (left) also covers .lam vs .app. */
             {
                 lz2_term f = LZ2_TERM_NONE;
                 if (conv_eta(a, tw, &f)) {
                     return conv_entry(a, env, delta, hooks, depth, rpi_depth, sub,
-                                         f, uw, cache);
+                                         f, uw, cache, lws);
                 }
                 /*  收缩失败时**两侧都要问**：只问 `nu` 一侧会让
                  *  `conv(Sort, lam)` = INC 而 `conv(lam, Sort)` = NO
@@ -1067,7 +1080,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                     lz2_try_construct_args(a, uw, &tb) != LZ_OK) {
                     return lz2_v_err(LZ_E_INTERNAL, tw);
                 }
-                return conv_table_pair(a, env, delta, hooks, depth, rpi_depth, sub, ta, tb, cache);
+                return conv_table_pair(a, env, delta, hooks, depth, rpi_depth, sub, ta, tb, cache, lws);
             }
 
             /*  这里用"**比较是否完成**"，不用"尺寸代理"。
@@ -1145,13 +1158,13 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
                 return lz2_v_inc(LZ2_CUT_FUEL, tw);
             }
             r = conv_entry(a, env, delta, hooks, depth, rpi_depth, sub,
-                           nt->a, nu->a, cache);
+                           nt->a, nu->a, cache, lws);
             if (!lz2_v_is_yes(r)) return r;
             r = conv_entry(a, env, delta, hooks, depth, rpi_depth, sub,
-                           nt->b, nu->b, cache);
+                           nt->b, nu->b, cache, lws);
             if (!lz2_v_is_yes(r)) return r;
             return conv_entry(a, env, delta, hooks, depth, rpi_depth, sub,
-                              nt->c, nu->c, cache);
+                              nt->c, nu->c, cache, lws);
         }
 
         case LZ2_T_CASE:
@@ -1172,7 +1185,7 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
              * 这是**更窄**的方向（可能多出 INC），不是更宽。代价是 indexed
              * `Case` 支持之后 conv 的调用次数上升，INC 随之增多。 */
             return conv_ctor_mixed(a, env, delta, hooks, depth, rpi_depth,
-                                   sub, tw, uw, cache);
+                                   sub, tw, uw, cache, lws);
 
         case LZ2_TAG_COUNT:
             /* 11 个构造子全部在上面枚举了；走到这里说明 tag 被写坏了
@@ -1231,7 +1244,7 @@ static lz2_verdict conv_core_top(lz2_arena     *a,
                                   uint32_t       depth,
                                   lz2_term       t,
                                   lz2_term       u,
-                                  lz2_whnf_cache *cache) {
+                                  lz2_whnf_cache *cache, lz2_lvl_ws *lws) {
     lz2_fuel fuel;
     if (a == NULL || hooks == NULL || hooks->fuel == NULL) {
         return lz2_v_err(LZ_E_INTERNAL, t);
@@ -1239,7 +1252,7 @@ static lz2_verdict conv_core_top(lz2_arena     *a,
     fuel = *hooks->fuel;
     /* 公开入口的语义是**结构比较**（Conv.lean 的 convCore）⇒ `rpi_depth`
      * 从这里起步是 0，而**内部**的 Π/λ 分支会递增。 */
-    return conv_core_fuel(a, env, delta, hooks, depth, 0u, fuel, t, u, 0, 1, cache);
+    return conv_core_fuel(a, env, delta, hooks, depth, 0u, fuel, t, u, 0, 1, cache, lws);
 }
 
 lz2_verdict lz2_conv_core(lz2_arena     *a,
@@ -1249,7 +1262,10 @@ lz2_verdict lz2_conv_core(lz2_arena     *a,
                           uint32_t       depth,
                           lz2_term       t,
                           lz2_term       u) {
-    return conv_core_top(a, env, delta, hooks, depth, t, u, NULL);
+    lz2_lvl_ws ws;
+    unsigned char buf[LZ2_LEVEL_WS_BYTES];
+    (void)lz2_lvl_ws_init(&ws, buf, sizeof buf);
+    return conv_core_top(a, env, delta, hooks, depth, t, u, NULL, &ws);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1263,7 +1279,7 @@ static lz2_verdict conv_rpi_impl(lz2_arena     *a,
                                  uint32_t       rpi_depth,
                                  lz2_term       t,
                                  lz2_term       u,
-                                 lz2_whnf_cache *cache) {
+                                 lz2_whnf_cache *cache, lz2_lvl_ws *lws) {
     lz2_term tp = LZ2_TERM_NONE;
     lz2_term tq = LZ2_TERM_NONE;
     lz2_verdict r;
@@ -1325,7 +1341,7 @@ static lz2_verdict conv_rpi_impl(lz2_arena     *a,
     /*  这里也是**嵌套**上下文（`lz2_conv_rpi` 在每一层都被调用），所以不能走
      * `lz2_conv_core`（它写死 `top = 1`）。度量：不改时，结构相同的 100 层类型对
      * 在 red = 3 就通过（只可能来自顶层捷径），改后需要 red = 640。 */
-    r = conv_core_fuel(a, env, delta, hooks, 0u, 0u, *hooks->fuel, tp, tq, 0, 0, cache);
+    r = conv_core_fuel(a, env, delta, hooks, 0u, 0u, *hooks->fuel, tp, tq, 0, 0, cache, lws);
     if (lz2_v_is_inc(r)) return r;          /* Inconclusive is not No. */
     if (!lz2_v_is_yes(r)) return lz2_v_no();
 
@@ -1360,7 +1376,7 @@ static lz2_verdict conv_rpi_impl(lz2_arena     *a,
                 * 就不成立 —— 每个嵌套层的类型比较都会拿到捷径，而捷径同时省燃料。
                 * 度量：嵌套的 100 层相等子对，无钩子时需要 fuel 102，装了钩子只需 10。
                 * ⇒ 直接调 `conv_core_fuel` 并传 `top = 0`。 */
-                : conv_core_fuel(a, env, delta, hooks, 0u, 0u, *hooks->fuel, t, u, 0, 0, cache);
+                : conv_core_fuel(a, env, delta, hooks, 0u, 0u, *hooks->fuel, t, u, 0, 0, cache, lws);
 }
 
 /*  `convRPI` 的公开入口：签名不变，因此**没有**记忆化表。
@@ -1375,19 +1391,23 @@ lz2_verdict lz2_conv_rpi(lz2_arena     *a,
                          uint32_t       rpi_depth,
                          lz2_term       t,
                          lz2_term       u) {
-    return conv_rpi_impl(a, env, delta, hooks, rpi_depth, t, u, NULL);
+    lz2_lvl_ws ws;
+    unsigned char buf[LZ2_LEVEL_WS_BYTES];
+    (void)lz2_lvl_ws_init(&ws, buf, sizeof buf);
+    return conv_rpi_impl(a, env, delta, hooks, rpi_depth, t, u, NULL, &ws);
 }
 
 /* ------------------------------------------------------------------ */
 /* Conv.lean -- conv = RPI || core                                     */
 /* ------------------------------------------------------------------ */
 
-lz2_verdict lz2_conv(lz2_arena     *a,
-                     const lz2_env *env,
-                     lz2_delta     *delta,
-                     const lz2_conv_hooks *hooks,
-                     lz2_term       t,
-                     lz2_term       u) {
+static lz2_verdict conv_top_impl(lz2_arena     *a,
+                                 const lz2_env *env,
+                                 lz2_delta     *delta,
+                                 const lz2_conv_hooks *hooks,
+                                 lz2_term       t,
+                                 lz2_term       u,
+                                 lz2_lvl_ws    *ws) {
     lz2_verdict r;
     /*  ===== 记忆化表：**一次判定一块表**，就放在本函数的栈上 =====
      *
@@ -1432,7 +1452,7 @@ lz2_verdict lz2_conv(lz2_arena     *a,
      *  本条**不替代**它：`conv(natA, natB)`（**两个不同**的递归 `Ind`）**仍然会挂**
      *  —— 那需要真正的环防护，本条只把"同一句柄"这一情形短路掉。 */
     if (t == u && hooks->fuel->red > 0u && lz2_get(a, t) != NULL) return lz2_v_yes();   /*  a handle must be readable to be reflexive */
-    r = conv_rpi_impl(a, env, delta, hooks, 0u, t, u, cache_p);
+    r = conv_rpi_impl(a, env, delta, hooks, 0u, t, u, cache_p, ws);
     if (lz2_v_is_yes(r)) return r;
     /*  R-PI 的 `INC` **也**要退回结构比较。
      *
@@ -1454,7 +1474,35 @@ lz2_verdict lz2_conv(lz2_arena     *a,
      *  这不引入假 YES：`lz2_conv_core` 是**纯结构**判定（无反 R-PI），它说 YES
      *  就真的是结构相等 ⇒ 无论 R-PI 怎么答，YES 都成立。
      *  ⇒ 方向永远是**变窄**，多出来的 YES 只来自结构相等这个**可证**的理由。 */
-    return conv_core_top(a, env, delta, hooks, 0u, t, u, cache_p);
+    return conv_core_top(a, env, delta, hooks, 0u, t, u, cache_p, ws);
+}
+
+/* Public entry with an optional caller workspace.  `ws == NULL` falls back to
+ * a bounded stack workspace; a symbolic level comparison that exhausts it
+ * yields INC/CUT_RESOURCE, never NO. */
+lz2_verdict lz2_conv_ws(lz2_arena     *a,
+                        const lz2_env *env,
+                        lz2_delta     *delta,
+                        const lz2_conv_hooks *hooks,
+                        lz2_lvl_ws    *ws,
+                        lz2_term       t,
+                        lz2_term       u) {
+    if (ws != NULL) return conv_top_impl(a, env, delta, hooks, t, u, ws);
+    {
+        lz2_lvl_ws local;
+        unsigned char buf[LZ2_LEVEL_WS_BYTES];
+        (void)lz2_lvl_ws_init(&local, buf, sizeof buf);
+        return conv_top_impl(a, env, delta, hooks, t, u, &local);
+    }
+}
+
+lz2_verdict lz2_conv(lz2_arena     *a,
+                     const lz2_env *env,
+                     lz2_delta     *delta,
+                     const lz2_conv_hooks *hooks,
+                     lz2_term       t,
+                     lz2_term       u) {
+    return lz2_conv_ws(a, env, delta, hooks, NULL, t, u);
 }
 
 int lz2_conv_tristate(lz2_arena     *a,

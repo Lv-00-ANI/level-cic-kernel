@@ -52,6 +52,7 @@
 #define LZ2_TERM_H
 
 #include "config.h"
+#include "level_rep.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -75,6 +76,10 @@ typedef enum {
 
     /* 归约 / 判定 */
     LZ_E_STUCK           = 32,
+    /* 层级算术的具体部分越过 `LZ2_LVL_MAX`。与 `LZ_E_STUCK` 分开：
+     * 前者是"算出来装不下"，后者是"推不出层级"。旧 `lz2_level_succ`
+     * 仍用 `ok = 0` 表达同一事实；新 `_ex` 接口返回本码。 */
+    LZ2_E_LEVEL_OVERFLOW = 33,
 
     /* 对象 */
     LZ_E_OBJ_NOT_FOUND   = 64,
@@ -148,8 +153,9 @@ typedef enum {
 /* **构造子个数**（不是容量，是语义）—— 用 enum 表达，与 lz2_tag 同族。
  *  它是 `_Static_assert` 与 switch 覆盖检查的锚点。 */
 
-/* 层级：0 = Prop，n+1 = Type n。没有 imax（K-2.7 / K-2.8）。 */
-typedef unsigned int lz2_level;
+/* 层级的兼容 typedef：旧源码仍可写 `lz2_level`，值类型已于 P1 迁为 64 位
+ * `lz2_lvl`（见 `level_rep.h`）。 */
+typedef lz2_lvl lz2_level;
 
 /* 项句柄：32 位索引（1-based，0 = 无效） */
 typedef uint32_t lz2_term;
@@ -262,7 +268,33 @@ struct lz2_tnode {
  *   它同时是**判据的载体**：`LZ2_F_HDR` 只能出现在恰好 4 个 tag 上。 */
 enum lz2_flags {
     LZ2_F_NONE = 0,
-    LZ2_F_HDR  = 1
+    LZ2_F_HDR  = 1,
+    /* Sort：`a` 是 1-based 层级节点句柄而非具体层级。只能出现在 Sort。 */
+    LZ2_F_SORT_LVL = 2,
+    /* Const：`b` 是 level 实参链表头（P4 接线；P1 只保留位与不变量）。
+     * 只能出现在 Const。 */
+    LZ2_F_CONST_LVLS = 4
+};
+
+/* Level nodes.  A node stores two complete level values because a level
+ * expression can refer to arbitrary sublevels.  Nodes are immutable and
+ * 1-based; their children must already exist at allocation time. */
+struct lz2_lnode {
+    uint8_t  tag;        /* lz2_lv_tag */
+    uint8_t  flags;      /* reserved; must be 0 */
+    uint16_t reserved;   /* must be 0 */
+    uint32_t hash;       /* 0 = not computed (optional cache) */
+    lz2_lvl  a;
+    lz2_lvl  b;
+};
+
+/* A level-argument list node (1-based, linked list, last allocated first).
+ * P4 will attach these to Const; P1 makes the region and clone real so that a
+ * later Const cannot silently lose its arguments across an arena copy. */
+struct lz2_lvlist {
+    lz2_lvl  level;
+    uint32_t next;
+    uint32_t reserved;
 };
 
 /* ------------------------------------------------------------------ */
@@ -312,6 +344,14 @@ typedef struct lz2_arena {
     uint32_t         ntbl;       /* 已用表元数 */
     uint32_t         tbl_cap;    /* 表元容量 */
 
+    /* ---- 层级区（P1：独立于 term/tbl 的第三、第四个区域）---- */
+    struct lz2_lnode  *levels;   /* 层级节点数组（1-based） */
+    uint32_t           nlevels;
+    uint32_t           level_cap;
+    struct lz2_lvlist *lvls;     /* level 实参链表节点（1-based） */
+    uint32_t           nlvls;
+    uint32_t           lvl_cap;
+
     /* OBJ-ARENA-GEN : the arena owns its generation.
      *
      * An epoch supplied by the CALLER was not an identity: two different arenas
@@ -344,7 +384,49 @@ uint32_t lz2_arena_gen(const lz2_arena *a);
     (sizeof(struct lz2_tnode) * (size_t)(term_cap) \
      + LZ2_TABLE_BYTES_FOR(term_cap) + 64u)
 
+/* P1 extended minimum: term region + level-node region + level-list region +
+ * table region + alignment slack.  Old `LZ2_ARENA_MIN` stays exactly as it was
+ * and describes the old concrete-only arena. */
+#define LZ2_ARENA_MIN_EX(term_cap, level_cap, lvl_cap) \
+    (sizeof(struct lz2_tnode) * (size_t)(term_cap) \
+     + sizeof(struct lz2_lnode) * (size_t)(level_cap) \
+     + sizeof(struct lz2_lvlist) * (size_t)(lvl_cap) \
+     + LZ2_TABLE_BYTES_FOR(term_cap) + 64u)
+
 lz2_err lz2_arena_init(lz2_arena *a, void *buf, size_t cap, lz2_term term_cap);
+
+/* Same as `lz2_arena_init` but declares the level-node and level-list
+ * capacities.  `level_cap == lvl_cap == 0` is the compatibility mode in which
+ * only concrete levels can be stored. */
+lz2_err lz2_arena_init_ex(lz2_arena *a, void *buf, size_t cap,
+                          lz2_term term_cap,
+                          uint32_t level_cap, uint32_t lvl_cap);
+
+/* Arena checkpoints.  The old rewind only rolled back terms and tables; the
+ * `_ex` form also rolls back the two level regions.  A level mark may only be
+ * used when no published term references the rolled-back level nodes. */
+struct lz2_arena_mark {
+    lz2_term nterms;
+    uint32_t ntbl;
+    uint32_t nlevels;
+    uint32_t nlvls;
+};
+typedef struct lz2_arena_mark lz2_arena_mark;
+
+/* C has one namespace for typedefs and functions, so the checkpoint type and
+ * the checkpoint function cannot both be plain identifiers.  The function has
+ * an internal name and a function-like macro preserves the documented call
+ * spelling `lz2_arena_mark(a, &m)` while `lz2_arena_mark m;` remains a type. */
+void lz2_arena_mark_fn(const lz2_arena *a, lz2_arena_mark *m);
+void lz2_arena_rewind_ex(lz2_arena *a, lz2_arena_mark m);
+#define lz2_arena_mark(a, m) lz2_arena_mark_fn((a), (m))
+
+/* Clone every live region (terms, tables, level nodes, level lists).  Level
+ * handles are indices and contain no pointers, so copying the arrays is
+ * sufficient.  The target's generation is issued by its own initialization;
+ * the source's generation is not copied. */
+lz2_err lz2_arena_clone(lz2_arena *dst, void *buf, size_t cap,
+                        const lz2_arena *src);
 
 
 /* ------------------------------------------------------------------ */
@@ -352,6 +434,23 @@ lz2_err lz2_arena_init(lz2_arena *a, void *buf, size_t cap, lz2_term term_cap);
 /* ------------------------------------------------------------------ */
 
 lz2_err lz2_sort(lz2_arena *a, lz2_level l, lz2_term *out);
+
+/* Construct a Sort and check that every `param i` in `l` satisfies
+ * `i < sc.n_params`.  Concrete levels and handles both accepted; only the
+ * scope check differs from `lz2_sort`. */
+lz2_err lz2_sort_scoped(lz2_arena *a, lz2_lscope sc, lz2_lvl l, lz2_term *out);
+
+/* Allocate one level node.  Children (when handles) must already exist in
+ * this arena; `LZ_E_ARENA_FULL` means the level-node region is exhausted.
+ * This is the only level-node writer; `level.c` uses it to build expressions. */
+lz2_err lz2_level_node_new(lz2_arena *a, lz2_lv_tag tag,
+                           lz2_lvl x, lz2_lvl y, lz2_lvl *out);
+
+/* Level-argument list nodes.  `next` is a 1-based lvlist handle or 0. */
+lz2_err lz2_lvlist_cons(lz2_arena *a, lz2_lvl level, uint32_t next,
+                        uint32_t *out);
+lz2_err lz2_lvlist_get(const lz2_arena *a, uint32_t h,
+                       lz2_lvl *level, uint32_t *next);
 lz2_err lz2_var(lz2_arena *a, uint32_t idx, lz2_term *out);
 lz2_err lz2_const(lz2_arena *a, uint32_t obj, lz2_term *out);
 lz2_err lz2_pi(lz2_arena *a, lz2_term dom, lz2_term cod, uint32_t name,
@@ -835,7 +934,7 @@ lz2_err lz2_try_fix_f(const lz2_arena *a, lz2_term t, lz2_term *out);
  *
  *  `lz2_binding_name` 的 0 也是"没有名字"，语义上尚可容忍；
  *   但它与其它七个同形，所以一起标记。 */
-lz2_level lz2_sort_level(const lz2_arena *a, lz2_term t);
+lz2_lvl lz2_sort_level(const lz2_arena *a, lz2_term t);
 uint32_t  lz2_bvar_idx(const lz2_arena *a, lz2_term t);
 uint32_t  lz2_const_obj(const lz2_arena *a, lz2_term t);
 lz2_term  lz2_app_fn(const lz2_arena *a, lz2_term t);
@@ -870,7 +969,13 @@ uint32_t  lz2_binding_name(const lz2_arena *a, lz2_term t);
  * ## 为什么 `t` 是 `lz2_term` 而不是 `const lz2_term`
  *
  *   与本文件其它访问器一致（它们都是值传递）。不是笔误。 */
-lz2_err lz2_try_sort_level(const lz2_arena *a, lz2_term t, lz2_level *out);
+lz2_err lz2_try_sort_level(const lz2_arena *a, lz2_term t, lz2_lvl *out);
+
+/* Structural hash of a level, independent of node handles: two structurally
+ * equal levels (even built twice) get the same hash.  Returns 1 on success and
+ * writes `*out`; returns 0 when the tree exceeds the traversal budget, in
+ * which case callers skip the hash bucket rather than treating it as a value. */
+int lz2_level_hash(const lz2_arena *a, lz2_lvl l, uint32_t *out);
 lz2_err lz2_try_bvar_idx(const lz2_arena *a, lz2_term t, uint32_t *out);
 lz2_err lz2_try_const_obj(const lz2_arena *a, lz2_term t, uint32_t *out);
 lz2_err lz2_try_app_fn(const lz2_arena *a, lz2_term t, lz2_term *out);

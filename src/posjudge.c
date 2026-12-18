@@ -2272,7 +2272,7 @@ int lz2_eta_contract(lz2_arena *a, lz2_term t, lz2_term *out,
 int lz2_infer_no_ctx(lz2_arena *a, lz2_term t, lz2_term *out)
 {
     /* **X-19 第二步**：守卫与取值合并。 */
-    lz2_level lv = 0u;
+    lz2_lvl lv = 0u;
     if (lz2_try_sort_level(a, t, &lv) == LZ_OK) {
         /* **LVL-OVF**：走唯一的 `+1`。到顶时无法构造 `Sort (lv+1)`
          * ⇒ 保守地返回 0（"推不出"），不回绕成 `Sort 0`。 */

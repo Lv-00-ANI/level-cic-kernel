@@ -130,6 +130,10 @@ struct lz2_inf_ctx {
     uint32_t       delta_buf[NE_MAX_DELTA];
     lz2_fuel       fuel;
     uint32_t       depth;
+    /* P3 level-decision workspace.  Embedded so a checking session reuses one
+     * scratch buffer (no per-comparison allocation, no global state). */
+    lz2_lvl_ws     lws;
+    unsigned char  lws_buf[LZ2_LEVEL_WS_BYTES];
 };
 
 typedef struct lz2_inf_ctx inf_ctx;

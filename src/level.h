@@ -40,12 +40,12 @@
 #ifndef LZ2_LEVEL_H
 #define LZ2_LEVEL_H
 
+#include "term.h"
 #include "theta.h"
 
-/* 0 = Prop, n+1 = Type n. */
-typedef unsigned int lz2_lvl;
-
-/* The two semantic constants of the representation.
+/* P1: the value type is `lz2_lvl` (64-bit, see level_rep.h).  LZ2_LVL_PROP
+ * and LZ2_LVL_TYPE0 are the two semantic constants; LZ2_LVL_MAX is the largest
+ * concrete value.
  *
  * They are not tunable thresholds and therefore do not belong in config.h: the state-
  * ments "Prop is level 0" and "Type 0 is level 1" are part of the typing rule, not a
@@ -157,5 +157,53 @@ int lz2_level_geq(lz2_lvl l1, lz2_lvl l2);
 
 /* Strict ordering. Diagnostic and sorting only; no decision depends on it. */
 int lz2_level_lt(lz2_lvl l1, lz2_lvl l2);
+
+/* ==================================================================== */
+/* P2/P3: level expressions, normalization and three-valued decisions   */
+/* ==================================================================== */
+
+/* Scratch workspace.  The kernel never allocates: every intermediate map,
+ * entry, key and condition-set node comes out of this caller-owned buffer.  A
+ * call restores `used` before returning, so one workspace can be reused across
+ * a whole checking session.  An exhausted workspace is a resource result
+ * (INC/CUT_RESOURCE at the decision layer), never a negative answer. */
+typedef struct lz2_lvl_ws {
+    unsigned char *mem;
+    size_t cap;
+    size_t used;
+} lz2_lvl_ws;
+
+lz2_err lz2_lvl_ws_init(lz2_lvl_ws *ws, void *buf, size_t cap);
+
+/* Expression constructors.  A concrete operand stays a concrete value; a
+ * symbolic one allocates an arena node.  `LZ2_E_LEVEL_OVERFLOW` means a
+ * concrete part or successor count would exceed LZ2_LVL_MAX. */
+lz2_err lz2_level_param(lz2_arena *a, uint32_t idx, lz2_lvl *out);
+lz2_err lz2_level_succ_ex(lz2_arena *a, lz2_lvl l, lz2_lvl *out);
+lz2_err lz2_level_max_ex(lz2_arena *a, lz2_lvl u, lz2_lvl v, lz2_lvl *out);
+lz2_err lz2_level_imax_ex(lz2_arena *a, lz2_lvl u, lz2_lvl v, lz2_lvl *out);
+
+/* Normalization into an arena node (may return LZ_E_ARENA_FULL).  The result
+ * is in the Géran canonical form; normalize is idempotent up to structural
+ * identity of the canonical expression. */
+lz2_err lz2_level_normalize_ex(lz2_arena *a, lz2_lvl_ws *ws,
+                               lz2_lscope sc, lz2_lvl l, lz2_lvl *out);
+
+/* Three-valued equivalence / ordering.  Both return LZ_OK with `*out` set to
+ * YES/NO/INC (INC carries LZ2_CUT_RESOURCE or LZ2_CUT_LEVEL); a malformed
+ * handle or out-of-scope parameter is reported as an lz2_err and no verdict is
+ * written.  A NULL/insufficient workspace yields INC, never NO. */
+lz2_err lz2_level_equiv_ex(const lz2_arena *a, lz2_lvl_ws *ws,
+                           lz2_lscope sc, lz2_lvl u, lz2_lvl v,
+                           lz2_verdict *out);
+lz2_err lz2_level_leq_ex(const lz2_arena *a, lz2_lvl_ws *ws,
+                         lz2_lscope sc, lz2_lvl u, lz2_lvl v,
+                         lz2_verdict *out);
+
+/* Pi level rule in its unified form: imax(dom_sort, cod_sort).  The old
+ * `lz2_level_of_pi` stays as the concrete fast/compatibility path. */
+lz2_err lz2_level_of_pi_ex(lz2_arena *a, lz2_lvl_ws *ws,
+                           lz2_lvl dom_sort, lz2_lvl cod_sort,
+                           lz2_lvl *out);
 
 #endif /* LZ2_LEVEL_H */

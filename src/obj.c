@@ -657,11 +657,58 @@ static int obj_name_hash(const lz2_arena *a, lz2_term root, uint32_t *out)
         h ^= (uint32_t)n->tag * 0x9E3779B1u;
         h = (h << 7) | (h >> 25);
         switch ((lz2_tag)n->tag) {
-        case LZ2_T_SORT:                       /* a = level, b/c unused */
-        case LZ2_T_VAR:                        /* a = de Bruijn index */
-        case LZ2_T_CONST:                      /* a = const id */
+        case LZ2_T_SORT: {                      /* a = concrete or level handle */
+            uint32_t lh = 0u;
+            lz2_lvl lv;
+            if ((n->flags & (uint8_t)LZ2_F_SORT_LVL) != 0u) {
+                lv = LZ2_LVL_MAKE_HANDLE(n->a);
+                h ^= (uint32_t)n->flags * 0x9E3779B1u;
+                h *= 0x01000193u;
+            } else {
+                lv = (lz2_lvl)n->a;
+                if (n->flags != 0u) {
+                    h ^= (uint32_t)n->flags * 0x9E3779B1u;
+                    h *= 0x01000193u;
+                }
+            }
+            if (!lz2_level_hash(a, lv, &lh)) return 0;
+            h ^= lh;
+            h *= 0x01000193u;
+            break;
+        }
+        case LZ2_T_VAR:                         /* a = de Bruijn index */
             h += (uint32_t)n->a * 0x85EBCA77u;
             break;
+        case LZ2_T_CONST: {                     /* a = const id; b = level args */
+            h += (uint32_t)n->a * 0x85EBCA77u;
+            if ((n->flags & (uint8_t)LZ2_F_CONST_LVLS) != 0u) {
+                uint32_t cur = n->b;
+                uint32_t count = 0u;
+                h ^= (uint32_t)n->flags * 0x9E3779B1u;
+                h = (h << 7) | (h >> 25);
+                while (cur != 0u) {
+                    lz2_lvl lv = 0u;
+                    uint32_t nx = 0u;
+                    const struct lz2_lvlist *le;
+                    uint32_t lh = 0u;
+                    if (cur > a->nlvls || a->lvls == NULL) return 0;
+                    le = &a->lvls[cur - 1u];
+                    lv = le->level;
+                    nx = le->next;
+                    if (!lz2_level_hash(a, lv, &lh)) return 0;
+                    h ^= lh;
+                    h = (h << 7) | (h >> 25);
+                    cur = nx;
+                    count += 1u;
+                    if (count > a->nlvls) return 0;
+                }
+                h ^= count * 0x9E3779B1u;
+            } else if (n->flags != 0u) {
+                h ^= (uint32_t)n->flags * 0x9E3779B1u;
+                h = (h << 7) | (h >> 25);
+            }
+            break;
+        }
         case LZ2_T_PI:
         case LZ2_T_LAM:
         case LZ2_T_APP:

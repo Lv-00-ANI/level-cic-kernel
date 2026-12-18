@@ -45,8 +45,11 @@ static lz2_lvl bad_level_of_pi(lz2_lvl dom_sort, lz2_lvl cod_ty_lvl) {
 }
 
 static lz2_lvl bad_level_succ(lz2_lvl l, int *ok) {
+    /* P1 后 `lz2_lvl` 是 64 位，`l + 1u` 在 MAX 上不再回绕；此反例要模拟的仍是
+     * 旧 32 位表示的缺陷，所以显式截回低 32 位再 +1。 */
+    uint32_t x = (uint32_t)l;
     if (ok != NULL) { *ok = 1; }   /* 错误就在这里：MAX 也报 ok */
-    return l + 1u;                 /* ……并且静默回绕成 0 */
+    return (lz2_lvl)(x + 1u);      /* ……并且静默回绕成 0 */
 }
 
 int main(void) {

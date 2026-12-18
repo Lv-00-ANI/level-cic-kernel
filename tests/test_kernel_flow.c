@@ -124,7 +124,7 @@ int main(void)
         /*  不能比句柄：`infer` 会**新建**一个 `Sort 1` 节点，
          * 与我手建的 `s1` 是不同句柄（arena 不做 hash-consing）。
          * ⇒ 比**层级**（那是语义），不比句柄（那是表示）。 */
-        uint32_t lvl = 99u;
+        lz2_lvl lvl = 99u;
         ck_err(lz2_try_sort_level(&a, t, &lvl), LZ_OK,
                "infer(Sort0) 的类型确实是 Sort");
         ck(lvl == 1u, "而且是 Sort 1（层级 1）");

@@ -69,6 +69,7 @@ const char *lz2_err_name(lz2_err e) {
         case LZ_E_BAD_REF:           return "BAD_REF";
         case LZ_E_BAD_DEBRUIJN:      return "BAD_DEBRUIJN";
         case LZ_E_STUCK:             return "STUCK";
+        case LZ2_E_LEVEL_OVERFLOW:   return "LEVEL_OVERFLOW";
         case LZ_E_OBJ_NOT_FOUND:     return "OBJ_NOT_FOUND";
         case LZ_E_OBJ_READONLY:      return "OBJ_READONLY";
         case LZ_E_OBJ_BAD_NAME:      return "OBJ_BAD_NAME";
@@ -162,6 +163,7 @@ lz2_verdict lz2_v_err(lz2_err err, lz2_term at) {
         case LZ_E_BAD_DEBRUIJN:      v.cut = LZ2_CUT_LOOKUP;   break;
         case LZ_E_OBJ_NOT_FOUND:     v.cut = LZ2_CUT_LOOKUP;   break;
         case LZ_E_STUCK:             v.cut = LZ2_CUT_LEVEL;    break;
+        case LZ2_E_LEVEL_OVERFLOW:   v.cut = LZ2_CUT_LEVEL;    break;
         /* ---- 未分类 ---- */
         case LZ_E_OBJ_READONLY:      v.cut = LZ2_CUT_UNKNOWN;  break;
         case LZ_E_OBJ_BAD_NAME:      v.cut = LZ2_CUT_UNKNOWN;  break;
@@ -212,35 +214,52 @@ uint32_t lz2_arena_gen(const lz2_arena *a)
     return a->gen;
 }
 
-lz2_err lz2_arena_init(lz2_arena *a, void *buf, size_t cap, lz2_term term_cap) {
+/* Shared initializer.  Layout (all regions descend from the high end of the
+ * caller's buffer and never overlap):
+ *
+ *     [levels][level lists][tables][terms]
+ *
+ * The three older regions keep the old arithmetic when level capacities are 0;
+ * `lz2_arena_init` is a wrapper passing 0/0. */
+lz2_err lz2_arena_init_ex(lz2_arena *a, void *buf, size_t cap,
+                          lz2_term term_cap,
+                          uint32_t level_cap, uint32_t lvl_cap) {
     size_t need_terms;
     size_t need_tbl;
+    size_t need_levels = 0u;
+    size_t need_lvls = 0u;
     size_t ents;
+    size_t fixed;
 
     if (a == NULL || buf == NULL) return LZ_E_INTERNAL;
     if (!aligned8(buf)) return LZ_E_ARENA_ALIGN;
     if (term_cap == 0u) return LZ_E_ARENA_FULL;
 
-
     need_terms = sizeof(struct lz2_tnode) * (size_t)term_cap;
-
-    /* 表区容量由调用者给出的缓冲区大小决定，不由 `term_cap` 推算。
-     *
-     * 若按 `term_cap` 推算表区（`LZ2_TABLE_ENTS_FOR(term_cap)`），那么一个
-     * 项区本来足够的调用会因表区需求超出缓冲区而失败：调用者没有新增任何
-     * 输入，却得到一个与表无关的 `LZ_E_ARENA_FULL`。该推算还把"项多则表元
-     * 多"当作假设，而不是调用者声明的事实。
-     *
-     * 现行规则：缓冲区中除项区与 64 字节余量之外的空间即表区上限，封顶
-     * `LZ2_TABLE_ARENA_CAP`，底限 `LZ2_TABLE_MIN_ENTS`。这样容量由调用者
-     * 给出的缓冲区大小这一声明决定，内核不自作主张；`LZ2_ARENA_MIN` 给出
-     * "项区 + 满表区"的推荐值。
-     *
-     * 低于底限时返回 `LZ_E_ARENA_FULL`，不为零容量表区提供兜底：兜底会把
-     * 失败推迟到第一次 `lz2_fill`，错误位置远离原因。
-     */
-    if (cap <= need_terms + 64u) return LZ_E_ARENA_FULL;
-    ents = (cap - need_terms - 64u) / sizeof(struct lz2_table_ent);
+    if (level_cap != 0u) {
+        need_levels = sizeof(struct lz2_lnode) * (size_t)level_cap;
+    }
+    if (lvl_cap != 0u) {
+        need_lvls = sizeof(struct lz2_lvlist) * (size_t)lvl_cap;
+    }
+    /* Reject size_t overflow before any subtraction. */
+    if (level_cap != 0u &&
+        need_levels / (size_t)level_cap != sizeof(struct lz2_lnode)) {
+        return LZ_E_ARENA_FULL;
+    }
+    if (lvl_cap != 0u &&
+        need_lvls / (size_t)lvl_cap != sizeof(struct lz2_lvlist)) {
+        return LZ_E_ARENA_FULL;
+    }
+    if (need_terms > cap || need_levels > cap - need_terms) {
+        return LZ_E_ARENA_FULL;
+    }
+    if (need_lvls > cap - need_terms - need_levels) {
+        return LZ_E_ARENA_FULL;
+    }
+    fixed = need_terms + need_levels + need_lvls;
+    if (cap <= fixed + 64u) return LZ_E_ARENA_FULL;
+    ents = (cap - fixed - 64u) / sizeof(struct lz2_table_ent);
     if (ents > (size_t)LZ2_TABLE_ARENA_CAP) ents = (size_t)LZ2_TABLE_ARENA_CAP;
     if (ents < (size_t)LZ2_TABLE_MIN_ENTS) return LZ_E_ARENA_FULL;
     need_tbl = sizeof(struct lz2_table_ent) * ents;
@@ -265,25 +284,167 @@ lz2_err lz2_arena_init(lz2_arena *a, void *buf, size_t cap, lz2_term term_cap) {
     }
     a->ntbl = 0u;
 
-    /*  `magic` 与 `gen` 只在全部校验通过之后发布。
-     *
-     * 若在容量校验之前发布，失败路径也会改变 arena 的可观察状态：
-     *   · 首次初始化因容量失败会留下 `alive = 1, gen = 1`，而契约把
-     *     `gen = 1` 留给首次成功初始化；
-     *   · 对已初始化 arena 的一次失败 re-init 会使 `gen` 递增，而内容未变。
-     *     记录过 `(arena, gen)` 的消费者会把旧句柄判为陈旧，对象层的登记
-     *     句柄会因此伪失效。
-     *
-     * 发布点放在校验之后，失败路径便不再触碰这两个字段。成功的 re-init
-     * 仍使 `gen` 递增；不同对象或未触碰的内存仍从 1 开始；`0` 保留给
-     * "未知"。
-     */
+    /* ---- 层级实参链表区与节点区：依次位于表区之前 ---- */
+    {
+        unsigned char *cur = (unsigned char *)a->tbl;
+        uintptr_t u;
+
+        cur -= need_lvls;
+        u = (uintptr_t)cur;
+        cur = (unsigned char *)(u & ~(uintptr_t)7u);
+        a->lvls = (lvl_cap == 0u) ? NULL : (struct lz2_lvlist *)cur;
+        a->lvl_cap = lvl_cap;
+
+        cur -= need_levels;
+        u = (uintptr_t)cur;
+        cur = (unsigned char *)(u & ~(uintptr_t)7u);
+        a->levels = (level_cap == 0u) ? NULL : (struct lz2_lnode *)cur;
+        a->level_cap = level_cap;
+    }
+    a->nlvls = 0u;
+    a->nlevels = 0u;
+
+    /*  `magic` 与 `gen` 只在全部校验通过之后发布（见原注释）。 */
     {
         uint32_t g = (a->magic == LZ_ARENA_MAGIC) ? (a->gen + 1u) : 1u;
         if (g == 0u) g = 1u;                /* wrap: 0 is reserved for "unknown" */
         a->magic = LZ_ARENA_MAGIC;
         a->gen = g;
     }
+    return LZ_OK;
+}
+
+lz2_err lz2_arena_init(lz2_arena *a, void *buf, size_t cap, lz2_term term_cap) {
+    return lz2_arena_init_ex(a, buf, cap, term_cap, 0u, 0u);
+}
+
+void lz2_arena_mark_fn(const lz2_arena *a, lz2_arena_mark *m) {
+    if (a == NULL || m == NULL) return;
+    m->nterms = a->nterms;
+    m->ntbl = a->ntbl;
+    m->nlevels = a->nlevels;
+    m->nlvls = a->nlvls;
+}
+
+void lz2_arena_rewind_ex(lz2_arena *a, lz2_arena_mark m) {
+    if (a == NULL) return;
+    if (m.nterms > a->nterms) return;
+    if (m.ntbl > a->ntbl) return;
+    if (m.nlevels > a->nlevels) return;
+    if (m.nlvls > a->nlvls) return;
+    a->nterms = m.nterms;
+    a->ntbl = m.ntbl;
+    a->nlevels = m.nlevels;
+    a->nlvls = m.nlvls;
+}
+
+lz2_err lz2_arena_clone(lz2_arena *dst, void *buf, size_t cap,
+                        const lz2_arena *src) {
+    lz2_err e;
+    if (dst == NULL || src == NULL || buf == NULL) return LZ_E_INTERNAL;
+    if (dst == src) return LZ_E_INTERNAL;
+    if (src->magic != LZ_ARENA_MAGIC) return LZ_E_INTERNAL;
+    e = lz2_arena_init_ex(dst, buf, cap, src->term_cap,
+                          src->level_cap, src->lvl_cap);
+    if (e != LZ_OK) return e;
+    /* The source may have been initialized with a larger buffer and thus a
+     * larger table capacity.  Never copy a used prefix into a smaller region. */
+    if (src->nterms > dst->term_cap || src->ntbl > dst->tbl_cap ||
+        src->nlevels > dst->level_cap || src->nlvls > dst->lvl_cap) {
+        return LZ_E_ARENA_FULL;
+    }
+    /* Initialization validated capacities; copy exactly the live prefixes. */
+    if (src->nterms != 0u) {
+        memcpy(dst->terms, src->terms,
+               sizeof(struct lz2_tnode) * (size_t)src->nterms);
+    }
+    if (src->ntbl != 0u) {
+        memcpy(dst->tbl, src->tbl,
+               sizeof(struct lz2_table_ent) * (size_t)src->ntbl);
+    }
+    if (src->nlevels != 0u) {
+        memcpy(dst->levels, src->levels,
+               sizeof(struct lz2_lnode) * (size_t)src->nlevels);
+    }
+    if (src->nlvls != 0u) {
+        memcpy(dst->lvls, src->lvls,
+               sizeof(struct lz2_lvlist) * (size_t)src->nlvls);
+    }
+    dst->nterms = src->nterms;
+    dst->ntbl = src->ntbl;
+    dst->nlevels = src->nlevels;
+    dst->nlvls = src->nlvls;
+    return LZ_OK;
+}
+
+/* Level-node allocation: validate the shape and children first, then publish
+ * one immutable node.  Children must already exist; this makes forward
+ * references unrepresentable and the invariant loop finite. */
+lz2_err lz2_level_node_new(lz2_arena *a, lz2_lv_tag tag,
+                           lz2_lvl x, lz2_lvl y, lz2_lvl *out) {
+    struct lz2_lnode *n;
+    if (a == NULL || out == NULL) return LZ_E_INTERNAL;
+    if (a->magic != LZ_ARENA_MAGIC) return LZ_E_NOT_INITED;
+    if ((unsigned)tag >= (unsigned)LZ2_LV_TAG_COUNT) return LZ_E_BAD_REF;
+    if (a->levels == NULL || a->nlevels >= a->level_cap) return LZ_E_ARENA_FULL;
+
+    /* Validate both operands: concrete or an existing handle. */
+    if (!(LZ2_LVL_IS_CONCRETE(x) ||
+          (LZ2_LVL_IS_HANDLE(x) && LZ2_LVL_HANDLE(x) != 0u &&
+           LZ2_LVL_HANDLE(x) <= a->nlevels))) return LZ_E_BAD_REF;
+    if (!(LZ2_LVL_IS_CONCRETE(y) ||
+          (LZ2_LVL_IS_HANDLE(y) && LZ2_LVL_HANDLE(y) != 0u &&
+           LZ2_LVL_HANDLE(y) <= a->nlevels))) return LZ_E_BAD_REF;
+
+    if (tag == LZ2_LV_PARAM) {
+        if (!LZ2_LVL_IS_CONCRETE(x) || y != 0u) return LZ_E_BAD_REF;
+    } else if (tag == LZ2_LV_SUCC) {
+        if (!LZ2_LVL_IS_CONCRETE(y) || y == 0u) return LZ_E_BAD_REF;
+    } else if (tag == LZ2_LV_MAX || tag == LZ2_LV_IMAX) {
+        /* both operands are levels; shape already validated */
+    } else {
+        /* ZERO and unknown tags carry no operands. */
+        if (x != 0u || y != 0u) return LZ_E_BAD_REF;
+    }
+
+    n = &a->levels[a->nlevels];
+    n->tag = (uint8_t)tag;
+    n->flags = 0u;
+    n->reserved = 0u;
+    n->hash = 0u;
+    n->a = x;
+    n->b = y;
+    a->nlevels += 1u;
+    *out = LZ2_LVL_MAKE_HANDLE(a->nlevels);
+    return LZ_OK;
+}
+
+lz2_err lz2_lvlist_cons(lz2_arena *a, lz2_lvl level, uint32_t next,
+                        uint32_t *out) {
+    struct lz2_lvlist *n;
+    if (a == NULL || out == NULL) return LZ_E_INTERNAL;
+    if (a->magic != LZ_ARENA_MAGIC) return LZ_E_NOT_INITED;
+    if (a->lvls == NULL || a->nlvls >= a->lvl_cap) return LZ_E_ARENA_FULL;
+    if (!(LZ2_LVL_IS_CONCRETE(level) ||
+          (LZ2_LVL_IS_HANDLE(level) && LZ2_LVL_HANDLE(level) != 0u &&
+           LZ2_LVL_HANDLE(level) <= a->nlevels))) return LZ_E_BAD_REF;
+    if (next != 0u && next > a->nlvls) return LZ_E_BAD_REF;
+    n = &a->lvls[a->nlvls];
+    n->level = level;
+    n->next = next;
+    n->reserved = 0u;
+    a->nlvls += 1u;
+    *out = a->nlvls;
+    return LZ_OK;
+}
+
+lz2_err lz2_lvlist_get(const lz2_arena *a, uint32_t h,
+                       lz2_lvl *level, uint32_t *next) {
+    if (a == NULL) return LZ_E_INTERNAL;
+    if (a->magic != LZ_ARENA_MAGIC) return LZ_E_NOT_INITED;
+    if (h == 0u || h > a->nlvls) return LZ_E_BAD_REF;
+    if (level != NULL) *level = a->lvls[h - 1u].level;
+    if (next != NULL) *next = a->lvls[h - 1u].next;
     return LZ_OK;
 }
 
@@ -487,23 +648,94 @@ lz2_err lz2_table_get(const lz2_arena *a, lz2_table t, uint32_t i,
 /* ------------------------------------------------------------------ */
 /* 构造                                                               */
 /* ------------------------------------------------------------------ */
+/* Check that every `param i` in a level is inside `sc`.  Iterative because a
+ * level DAG may share subnodes; children always precede their parents, so a
+ * small explicit work stack suffices for the depth the kernel can represent. */
+static lz2_err level_scope_check(const lz2_arena *a, lz2_lscope sc, lz2_lvl l) {
+    lz2_lvl stk[LZ2_MAX_STRUCT_DEPTH * 2u];
+    uint32_t sp = 0u;
+    if (LZ2_LVL_IS_CONCRETE(l)) return LZ_OK;
+    if (!LZ2_LVL_IS_HANDLE(l)) return LZ_E_BAD_REF;
+    if (a == NULL) return LZ_E_INTERNAL;
+    stk[sp++] = l;
+    while (sp > 0u) {
+        lz2_lvl cur = stk[--sp];
+        const struct lz2_lnode *n;
+        if (LZ2_LVL_IS_CONCRETE(cur)) continue;
+        if (!LZ2_LVL_IS_HANDLE(cur)) return LZ_E_BAD_REF;
+        if (LZ2_LVL_HANDLE(cur) == 0u || LZ2_LVL_HANDLE(cur) > a->nlevels) {
+            return LZ_E_BAD_REF;
+        }
+        n = &a->levels[LZ2_LVL_HANDLE(cur) - 1u];
+        switch ((lz2_lv_tag)n->tag) {
+            case LZ2_LV_PARAM:
+                if (n->a > (lz2_lvl)UINT32_MAX) return LZ_E_BAD_REF;
+                if ((uint32_t)n->a >= sc.n_params) return LZ_E_BAD_REF;
+                break;
+            case LZ2_LV_SUCC:
+                if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) {
+                    return LZ_E_DEPTH_EXCEEDED;
+                }
+                stk[sp++] = n->a;
+                break;
+            case LZ2_LV_MAX:
+            case LZ2_LV_IMAX:
+                if (sp + 2u > (uint32_t)(sizeof stk / sizeof stk[0])) {
+                    return LZ_E_DEPTH_EXCEEDED;
+                }
+                stk[sp++] = n->a;
+                stk[sp++] = n->b;
+                break;
+            case LZ2_LV_ZERO:
+                break;
+            case LZ2_LV_TAG_COUNT:
+                return LZ_E_INTERNAL;
+        }
+    }
+    return LZ_OK;
+}
+
 lz2_err lz2_sort(lz2_arena *a, lz2_level l, lz2_term *out) {
     /* `out == NULL` 在分配之前拒绝：否则先分配节点、再丢弃句柄、仍返回
      * `LZ_OK`，该节点永久留在 arena 中且不可达。 */
-    if (out == NULL) return LZ_E_INTERNAL;
+    if (a == NULL || out == NULL) return LZ_E_INTERNAL;
 
     struct lz2_tnode *n;
-    lz2_err e = alloc_node(a, &n);
+    lz2_err e;
+
+    if (LZ2_LVL_IS_HANDLE(l)) {
+        uint32_t h = LZ2_LVL_HANDLE(l);
+        if (h == 0u || a->magic != LZ_ARENA_MAGIC || h > a->nlevels) {
+            return LZ_E_BAD_REF;
+        }
+    } else if (!LZ2_LVL_IS_CONCRETE(l)) {
+        return LZ_E_BAD_REF;
+    }
+
+    e = alloc_node(a, &n);
     if (e != LZ_OK) return e;
     n->tag = (uint8_t)LZ2_T_SORT;
-    n->flags = 0u;
     n->free_min = LZ2_FREE_NONE;    /* 无自由变量（精确） */
-    n->a = (uint32_t)l;
     n->b = 0u;
     n->c = 0u;
     n->d = 0u;      /* d 只属于 Ind；其他 tag 必须恒 0（arena_invariant 断言） */
-    if (out) *out = a->nterms;
+    if (LZ2_LVL_IS_HANDLE(l)) {
+        n->flags = (uint8_t)LZ2_F_SORT_LVL;   /* a 是层级句柄，不丢标志 */
+        n->a = LZ2_LVL_HANDLE(l);
+    } else {
+        n->flags = (uint8_t)LZ2_F_NONE;       /* a 是具体层级 */
+        n->a = (uint32_t)l;
+    }
+    *out = a->nterms;
     return LZ_OK;
+}
+
+lz2_err lz2_sort_scoped(lz2_arena *a, lz2_lscope sc, lz2_lvl l, lz2_term *out) {
+    lz2_err e;
+    if (a == NULL || out == NULL) return LZ_E_INTERNAL;
+    e = level_scope_check(a, sc, l);
+    if (e != LZ_OK) return e;
+    return lz2_sort(a, l, out);
 }
 
 lz2_err lz2_var(lz2_arena *a, uint32_t idx, lz2_term *out) {
@@ -968,9 +1200,13 @@ int lz2_is_case(const lz2_arena *a, lz2_term t)      { return is_tag(a, t, LZ2_T
 int lz2_is_fix(const lz2_arena *a, lz2_term t)       { return is_tag(a, t, LZ2_T_FIX); }
 int lz2_is_letin(const lz2_arena *a, lz2_term t)     { return is_tag(a, t, LZ2_T_LETIN); }
 
-lz2_level lz2_sort_level(const lz2_arena *a, lz2_term t) {
+lz2_lvl lz2_sort_level(const lz2_arena *a, lz2_term t) {
     const struct lz2_tnode *n = lz2_get(a, t);
-    return (n != NULL && n->tag == (uint8_t)LZ2_T_SORT) ? (lz2_level)n->a : 0u;
+    if (n == NULL || n->tag != (uint8_t)LZ2_T_SORT) return 0u;
+    if ((n->flags & (uint8_t)LZ2_F_SORT_LVL) != 0u) {
+        return LZ2_LVL_MAKE_HANDLE(n->a);
+    }
+    return (lz2_lvl)n->a;
 }
 
 uint32_t lz2_bvar_idx(const lz2_arena *a, lz2_term t) {
@@ -1039,14 +1275,24 @@ static lz2_err node_of_tag(const lz2_arena *a, lz2_term t, lz2_tag tag,
     return LZ_OK;
 }
 
-lz2_err lz2_try_sort_level(const lz2_arena *a, lz2_term t, lz2_level *out) {
+lz2_err lz2_try_sort_level(const lz2_arena *a, lz2_term t, lz2_lvl *out) {
     const struct lz2_tnode *n;
     lz2_err e;
     if (out == NULL) return LZ_E_INTERNAL;
     *out = 0u;
     e = node_of_tag(a, t, LZ2_T_SORT, &n);
     if (e != LZ_OK) return e;
-    *out = (lz2_level)n->a;
+    if (n->b != 0u || n->c != 0u || n->d != 0u) return LZ_E_BAD_REF;
+    if ((n->flags & (uint8_t)LZ2_F_SORT_LVL) != 0u) {
+        if (n->flags != (uint8_t)LZ2_F_SORT_LVL) return LZ_E_BAD_REF;
+        if (n->a == 0u || a->levels == NULL || n->a > a->nlevels) {
+            return LZ_E_BAD_REF;
+        }
+        *out = LZ2_LVL_MAKE_HANDLE(n->a);
+    } else {
+        if (n->flags != (uint8_t)LZ2_F_NONE) return LZ_E_BAD_REF;
+        *out = (lz2_lvl)n->a;
+    }
     return LZ_OK;
 }
 
@@ -1680,6 +1926,153 @@ uint32_t lz2_get_app_num_args(const lz2_arena *a, lz2_term e) {
  * 对应一个真实的资源或无效输入出口。 */
 #define EQ_UND() do { if (undecided != NULL) *undecided = 1; return 0; } while (0)
 
+/* Structural equality of two levels: concrete numbers compare directly, two
+ * handles compare their node trees (never the handle numbers), and a concrete
+ * value is never structurally equal to a symbolic one.  Exhausting the small
+ * stack reports "undecided" through `*undecided`, never "equal". */
+#define LZ2_LEVEL_EQ_STACK (LZ2_MAX_STRUCT_DEPTH * 2u)
+static int level_struct_eq(const lz2_arena *a, lz2_lvl x, lz2_lvl y,
+                           int *undecided) {
+    lz2_lvl sx[LZ2_LEVEL_EQ_STACK];
+    lz2_lvl sy[LZ2_LEVEL_EQ_STACK];
+    uint32_t sp = 0u;
+    if (x == y) return 1;
+    if (LZ2_LVL_IS_CONCRETE(x) || LZ2_LVL_IS_CONCRETE(y)) return 0;
+    sx[sp] = x; sy[sp] = y; sp += 1u;
+    while (sp > 0u) {
+        lz2_lvl cx, cy;
+        const struct lz2_lnode *nx;
+        const struct lz2_lnode *ny;
+        sp -= 1u;
+        cx = sx[sp]; cy = sy[sp];
+        if (cx == cy) continue;
+        if (LZ2_LVL_IS_CONCRETE(cx) || LZ2_LVL_IS_CONCRETE(cy)) return 0;
+        if (!LZ2_LVL_IS_HANDLE(cx) || !LZ2_LVL_IS_HANDLE(cy)) {
+            if (undecided != NULL) *undecided = 1;
+            return 0;
+        }
+        if (a == NULL || LZ2_LVL_HANDLE(cx) == 0u ||
+            LZ2_LVL_HANDLE(cx) > a->nlevels ||
+            LZ2_LVL_HANDLE(cy) == 0u || LZ2_LVL_HANDLE(cy) > a->nlevels) {
+            if (undecided != NULL) *undecided = 1;
+            return 0;
+        }
+        nx = &a->levels[LZ2_LVL_HANDLE(cx) - 1u];
+        ny = &a->levels[LZ2_LVL_HANDLE(cy) - 1u];
+        if (nx->tag != ny->tag) return 0;
+        switch ((lz2_lv_tag)nx->tag) {
+            case LZ2_LV_ZERO:
+                break;
+            case LZ2_LV_PARAM:
+                if (nx->a != ny->a) return 0;
+                break;
+            case LZ2_LV_SUCC:
+                if (nx->b != ny->b) return 0;
+                if ((nx->a == ny->a)) break;
+                if (sp >= (uint32_t)LZ2_LEVEL_EQ_STACK) {
+                    if (undecided != NULL) *undecided = 1;
+                    return 0;
+                }
+                sx[sp] = nx->a; sy[sp] = ny->a; sp += 1u;
+                break;
+            case LZ2_LV_MAX:
+            case LZ2_LV_IMAX:
+                if (sp + 2u > (uint32_t)LZ2_LEVEL_EQ_STACK) {
+                    if (undecided != NULL) *undecided = 1;
+                    return 0;
+                }
+                sx[sp] = nx->a; sy[sp] = ny->a; sp += 1u;
+                sx[sp] = nx->b; sy[sp] = ny->b; sp += 1u;
+                break;
+            case LZ2_LV_TAG_COUNT:
+                if (undecided != NULL) *undecided = 1;
+                return 0;
+        }
+    }
+    return 1;
+}
+
+static int level_list_struct_eq(const lz2_arena *a, uint32_t hx, uint32_t hy,
+                                int *undecided) {
+    while (hx != 0u || hy != 0u) {
+        lz2_lvl lx = 0u, ly = 0u;
+        uint32_t nxh = 0u, nyh = 0u;
+        if (hx == 0u || hy == 0u) return 0;
+        if (lz2_lvlist_get(a, hx, &lx, &nxh) != LZ_OK ||
+            lz2_lvlist_get(a, hy, &ly, &nyh) != LZ_OK) {
+            if (undecided != NULL) *undecided = 1;
+            return 0;
+        }
+        if (!level_struct_eq(a, lx, ly, undecided)) return 0;
+        hx = nxh; hy = nyh;
+    }
+    return 1;
+}
+
+int lz2_level_hash(const lz2_arena *a, lz2_lvl l, uint32_t *out) {
+    struct lh_item { uint8_t close; lz2_lvl v; };
+    struct lh_item stk[LZ2_MAX_STRUCT_DEPTH * 4u];
+    uint32_t sp = 0u;
+    uint32_t h = 0x811C9DC5u;
+    if (out == NULL) return 0;
+    *out = 0u;
+    stk[sp].close = 0u; stk[sp].v = l; sp += 1u;
+    while (sp > 0u) {
+        struct lh_item it = stk[--sp];
+        if (it.close != 0u) {
+            h ^= 0x9E3779B1u;
+            h *= 0x01000193u;
+            continue;
+        }
+        if (LZ2_LVL_IS_CONCRETE(it.v)) {
+            h ^= 0xA1u;
+            h *= 0x01000193u;
+            h ^= (uint32_t)it.v;
+            h *= 0x01000193u;
+            continue;
+        }
+        if (!LZ2_LVL_IS_HANDLE(it.v)) return 0;
+        if (a == NULL || LZ2_LVL_HANDLE(it.v) == 0u ||
+            LZ2_LVL_HANDLE(it.v) > a->nlevels || a->levels == NULL) {
+            return 0;
+        }
+        {
+            const struct lz2_lnode *n = &a->levels[LZ2_LVL_HANDLE(it.v) - 1u];
+            if ((unsigned)n->tag >= (unsigned)LZ2_LV_TAG_COUNT) return 0;
+            h ^= (uint32_t)n->tag * 0x9E3779B1u;
+            h *= 0x01000193u;
+            switch ((lz2_lv_tag)n->tag) {
+                case LZ2_LV_ZERO:
+                    break;
+                case LZ2_LV_PARAM:
+                    h ^= (uint32_t)n->a;
+                    h *= 0x01000193u;
+                    break;
+                case LZ2_LV_SUCC:
+                    if (!LZ2_LVL_IS_CONCRETE(n->b)) return 0;
+                    h ^= (uint32_t)n->b;
+                    h *= 0x01000193u;
+                    if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) return 0;
+                    stk[sp].close = 0u; stk[sp].v = n->a; sp += 1u;
+                    break;
+                case LZ2_LV_MAX:
+                case LZ2_LV_IMAX:
+                    if (sp + 3u > (uint32_t)(sizeof stk / sizeof stk[0])) {
+                        return 0;
+                    }
+                    stk[sp].close = 1u; stk[sp].v = 0u; sp += 1u;
+                    stk[sp].close = 0u; stk[sp].v = n->b; sp += 1u;
+                    stk[sp].close = 0u; stk[sp].v = n->a; sp += 1u;
+                    break;
+                case LZ2_LV_TAG_COUNT:
+                    return 0;
+            }
+        }
+    }
+    *out = h;
+    return 1;
+}
+
 static int struct_eq_core(const lz2_arena *a, lz2_term x, lz2_term y, int *undecided) {
     /* 两张栈共用一个容量上限 `LZ2_MAX_TERM_STR_CAP`。本函数与
      * `lz2_struct_eq_slow` 是对拍关系，容量必须同源；否则"快慢不一致"
@@ -1741,9 +2134,29 @@ static int struct_eq_core(const lz2_arena *a, lz2_term x, lz2_term y, int *undec
 
         switch ((lz2_tag)nx->tag) {
             case LZ2_T_SORT:
+                if (nx->flags != ny->flags) return 0;
+                if ((nx->flags & (uint8_t)LZ2_F_SORT_LVL) != 0u) {
+                    if (!level_struct_eq(a, LZ2_LVL_MAKE_HANDLE(nx->a),
+                                         LZ2_LVL_MAKE_HANDLE(ny->a),
+                                         undecided)) return 0;
+                } else if (nx->a != ny->a) {
+                    return 0;
+                }
+                break;
             case LZ2_T_VAR:
-            case LZ2_T_CONST:
+                if (nx->flags != ny->flags) return 0;
                 if (nx->a != ny->a) return 0;
+                break;
+            case LZ2_T_CONST:
+                if (nx->flags != ny->flags) return 0;
+                if (nx->a != ny->a) return 0;
+                if ((nx->flags & (uint8_t)LZ2_F_CONST_LVLS) != 0u) {
+                    if (!level_list_struct_eq(a, nx->b, ny->b, undecided)) {
+                        return 0;
+                    }
+                } else if (nx->b != ny->b || nx->c != ny->c) {
+                    return 0;
+                }
                 break;
             case LZ2_T_PI:
             case LZ2_T_LAM:
@@ -1994,13 +2407,28 @@ int lz2_struct_eq_slow(const lz2_arena *a, lz2_term x, lz2_term y) {
 
         switch ((lz2_tag)nx->tag) {
             case LZ2_T_SORT:
-                if (nx->a != ny->a) return 0;
+                if (nx->flags != ny->flags) return 0;
+                if ((nx->flags & (uint8_t)LZ2_F_SORT_LVL) != 0u) {
+                    if (!level_struct_eq(a, LZ2_LVL_MAKE_HANDLE(nx->a),
+                                         LZ2_LVL_MAKE_HANDLE(ny->a), NULL)) {
+                        return 0;
+                    }
+                } else if (nx->a != ny->a) {
+                    return 0;
+                }
                 break;
             case LZ2_T_VAR:
+                if (nx->flags != ny->flags) return 0;
                 if (nx->a != ny->a) return 0;
                 break;
             case LZ2_T_CONST:
+                if (nx->flags != ny->flags) return 0;
                 if (nx->a != ny->a) return 0;
+                if ((nx->flags & (uint8_t)LZ2_F_CONST_LVLS) != 0u) {
+                    if (!level_list_struct_eq(a, nx->b, ny->b, NULL)) return 0;
+                } else if (nx->b != ny->b || nx->c != ny->c) {
+                    return 0;
+                }
                 break;
             case LZ2_T_PI:
             case LZ2_T_LAM:
@@ -2276,8 +2704,79 @@ lz2_err lz2_arena_invariant(const lz2_arena *a) {
     if (a == NULL) return LZ_E_INTERNAL;
     if (a->nterms > a->term_cap) return LZ_E_INTERNAL;
     if (a->ntbl > a->tbl_cap) return LZ_E_INTERNAL;
+    if (a->nlevels > a->level_cap) return LZ_E_INTERNAL;
+    if (a->nlvls > a->lvl_cap) return LZ_E_INTERNAL;
     if (a->cap < sizeof(struct lz2_tnode) * (size_t)a->term_cap) {
         return LZ_E_INTERNAL;
+    }
+
+    /* ---- 层级节点区自身的形状 ---- */
+    {
+        uint32_t li;
+        for (li = 1u; li <= a->nlevels; li += 1u) {
+            const struct lz2_lnode *n = &a->levels[li - 1u];
+            lz2_lvl kids[2];
+            uint32_t nk = 0u;
+            uint32_t ki;
+            if (n->flags != 0u || n->reserved != 0u) return LZ_E_INTERNAL;
+            if ((unsigned)n->tag >= (unsigned)LZ2_LV_TAG_COUNT) {
+                return LZ_E_INTERNAL;
+            }
+            switch ((lz2_lv_tag)n->tag) {
+                case LZ2_LV_ZERO:
+                    if (n->a != 0u || n->b != 0u) return LZ_E_INTERNAL;
+                    break;
+                case LZ2_LV_PARAM:
+                    if (!LZ2_LVL_IS_CONCRETE(n->a) ||
+                        n->a > LZ2_LVL_CONCRETE_MAX || n->b != 0u) {
+                        return LZ_E_INTERNAL;
+                    }
+                    break;
+                case LZ2_LV_SUCC:
+                    if (!LZ2_LVL_IS_CONCRETE(n->b) || n->b == 0u ||
+                        n->b > LZ2_LVL_CONCRETE_MAX) return LZ_E_INTERNAL;
+                    kids[nk++] = n->a;
+                    break;
+                case LZ2_LV_MAX:
+                case LZ2_LV_IMAX:
+                    kids[nk++] = n->a;
+                    kids[nk++] = n->b;
+                    break;
+                case LZ2_LV_TAG_COUNT:
+                    return LZ_E_INTERNAL;
+            }
+            for (ki = 0u; ki < nk; ki += 1u) {
+                lz2_lvl k = kids[ki];
+                if (LZ2_LVL_IS_CONCRETE(k)) {
+                    if (k > LZ2_LVL_CONCRETE_MAX) return LZ_E_INTERNAL;
+                } else if (LZ2_LVL_IS_HANDLE(k)) {
+                    /* 孩子必须存在且严格先于本节点（禁前向/自引用）。 */
+                    if (LZ2_LVL_HANDLE(k) == 0u ||
+                        LZ2_LVL_HANDLE(k) >= li) return LZ_E_INTERNAL;
+                } else {
+                    return LZ_E_INTERNAL;
+                }
+            }
+        }
+    }
+    /* ---- level 实参链表区 ---- */
+    {
+        uint32_t li;
+        for (li = 1u; li <= a->nlvls; li += 1u) {
+            const struct lz2_lvlist *n = &a->lvls[li - 1u];
+            if (n->reserved != 0u) return LZ_E_INTERNAL;
+            if (n->next != 0u && n->next >= li) return LZ_E_INTERNAL;
+            if (LZ2_LVL_IS_CONCRETE(n->level)) {
+                if (n->level > LZ2_LVL_CONCRETE_MAX) return LZ_E_INTERNAL;
+            } else if (LZ2_LVL_IS_HANDLE(n->level)) {
+                if (LZ2_LVL_HANDLE(n->level) == 0u ||
+                    LZ2_LVL_HANDLE(n->level) > a->nlevels) {
+                    return LZ_E_INTERNAL;
+                }
+            } else {
+                return LZ_E_INTERNAL;
+            }
+        }
     }
 
     /* ---- 表区自身 ---- */
@@ -2313,8 +2812,39 @@ lz2_err lz2_arena_invariant(const lz2_arena *a) {
 
         switch ((lz2_tag)n->tag) {
             case LZ2_T_SORT:
+                if (n->b != 0u || n->c != 0u) return LZ_E_INTERNAL;
+                if (n->flags == (uint8_t)LZ2_F_SORT_LVL) {
+                    if (n->a == 0u || a->levels == NULL || n->a > a->nlevels) {
+                        return LZ_E_INTERNAL;
+                    }
+                } else if (n->flags == (uint8_t)LZ2_F_NONE) {
+                    /* concrete: a is the 32-bit immediate */
+                } else {
+                    return LZ_E_INTERNAL;      /* flags are exclusive */
+                }
+                break;
             case LZ2_T_VAR:
+                if (n->flags != (uint8_t)LZ2_F_NONE) return LZ_E_INTERNAL;
+                break;
             case LZ2_T_CONST:
+                if (n->flags == (uint8_t)LZ2_F_CONST_LVLS) {
+                    uint32_t cur = n->b;
+                    uint32_t steps = 0u;
+                    if (a->lvls == NULL && cur != 0u) return LZ_E_INTERNAL;
+                    if (cur > a->nlvls) return LZ_E_INTERNAL;
+                    while (cur != 0u) {
+                        if (a->lvls == NULL || cur > a->nlvls) {
+                            return LZ_E_INTERNAL;
+                        }
+                        cur = a->lvls[cur - 1u].next;
+                        steps += 1u;
+                        if (steps > a->nlvls) return LZ_E_INTERNAL; /* cycle */
+                    }
+                } else if (n->flags != (uint8_t)LZ2_F_NONE) {
+                    return LZ_E_INTERNAL;
+                } else if (n->b != 0u) {
+                    return LZ_E_INTERNAL;
+                }
                 break;
             case LZ2_T_PI:
             case LZ2_T_LAM:

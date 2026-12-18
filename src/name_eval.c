@@ -71,6 +71,7 @@ static lz2_err ne_alloc(ne_arena *na, ne_tag tag, ne_term *out) {
     na->nodes[na->n].name_len = 0u;
     na->nodes[na->n].a = 0u;
     na->nodes[na->n].b = 0u;
+    na->nodes[na->n].lvl = 0u;
     na->nodes[na->n].name_off = 0u;
     na->n += 1u;
     *out = na->n;
@@ -174,7 +175,9 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
             ne_term r = 0;
             e = ne_alloc(na, NE_SORT, &r);
             if (e != LZ_OK) return e;
+            /* Read through the accessor; preserve the flag-derived value. */
             ne_get(na, r)->a = n->a;
+            ne_get(na, r)->lvl = lz2_sort_level(a, t);
             *out = r;
             return LZ_OK;
         }
@@ -393,7 +396,7 @@ static lz2_err conv_to_term(ne_arena *na, lz2_arena *a, ne_term t,
     switch ((ne_tag)n->tag) {
         case NE_SORT: {
             lz2_term r = 0;
-            e = lz2_sort(a, n->a, &r);
+            e = lz2_sort(a, n->lvl, &r);
             if (e != LZ_OK) return e;
             *out = r;
             return LZ_OK;

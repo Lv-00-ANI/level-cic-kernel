@@ -89,6 +89,7 @@ typedef struct lz2_conv_hooks {
      * A caller that wants to check "conversion does not extend the context" passes the
      * address of a counter that its `type_of` hook maintains, and verifies that the
      * counter is unchanged after the call. */
+    /*  Observation channel ... */
     uint32_t *binders_entered;
 } lz2_conv_hooks;
 
@@ -152,6 +153,17 @@ lz2_verdict lz2_conv(lz2_arena     *a,
                      const lz2_conv_hooks *hooks,
                      lz2_term       t,
                      lz2_term       u);
+
+/* Same decision with a caller-owned level workspace.  A checking session can
+ * share one workspace across all its conversion calls (P3); NULL behaves like
+ * `lz2_conv`. */
+lz2_verdict lz2_conv_ws(lz2_arena     *a,
+                        const lz2_env *env,
+                        lz2_delta     *delta,
+                        const lz2_conv_hooks *hooks,
+                        lz2_lvl_ws    *ws,
+                        lz2_term       t,
+                        lz2_term       u);
 
 /* The verdict as 1 = YES, 0 = NO, -1 = INC.
  *

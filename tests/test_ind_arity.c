@@ -97,7 +97,7 @@ int main(void)
     lz2_term v[2];
     lz2_err e = LZ_OK;
     lz2_verdict vd;
-    uint32_t lv = 0u;
+    lz2_lvl lv = 0u;
 
     if (lz2_arena_init(&g_a, g_buf, BUFSZ, 60000u) != LZ_OK) return 2;
     g_th = lz2_theta_placement_new(g_th_buf);

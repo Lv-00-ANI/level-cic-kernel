@@ -550,4 +550,12 @@
 #define LZ2_MAX_RPI_DEPTH LZ2_MAX_STRUCT_DEPTH
 #endif
 
+/* Scratch bytes for level normalization used by top-level convenience entries
+ * (conv/infer) that do not take a caller workspace.  This is a resource bound,
+ * not a semantic constant: when it is too small the result is INC/CUT_RESOURCE,
+ * never NO.  Callers that need more pass an explicit `lz2_lvl_ws`. */
+#ifndef LZ2_LEVEL_WS_BYTES
+#define LZ2_LEVEL_WS_BYTES 16384u
+#endif
+
 #endif /* LZ2_CONFIG_LIMITS_H */

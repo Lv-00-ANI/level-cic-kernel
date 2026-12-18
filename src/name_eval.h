@@ -78,6 +78,9 @@ typedef struct {
     uint16_t name_len;
     uint32_t a;          /* 子项 1 / 层级 / 常量 id */
     uint32_t b;          /* 子项 2 */
+    /* Sort 的完整层级值（P1：具体或带句柄；不再只存低 32 位，否则符号
+     * 层级经过名字求值器会丢掉 flags/句柄）。其他 tag 为 0。 */
+    lz2_lvl  lvl;
     /* 绑定的名字存在 namebuf 里，由 name_off/name_len 索引 */
     uint32_t name_off;
 } ne_node;

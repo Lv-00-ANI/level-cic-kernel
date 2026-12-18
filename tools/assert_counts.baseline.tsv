@@ -40,6 +40,7 @@ test_fuel_depth_cap.c	18
 test_ind_arity.c	86
 test_ind_backfill.c	44
 test_ind_wellformed_precede.c	16
+test_indexed_ctor_rule.c	72
 test_infer.c	111
 test_infer_case.c	55
 test_infer_case_bare.c	12
@@ -51,6 +52,9 @@ test_infer_pi_alloc_linear.c	16
 test_instance_isolation.c	21
 test_kernel_flow.c	74
 test_level.c	38
+test_level_clone.c	53
+test_level_expr.c	98
+test_level_norm.c	90
 test_level_var_layer.c	9
 test_lift_closed_identity.c	18
 test_limits.c	24

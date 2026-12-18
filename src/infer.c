@@ -211,7 +211,7 @@ static int inf_conv_is_prop(void *ctx, lz2_term T) {
         /* **X-19 第二步**：原来的 `lz2_is_sort(...) && lz2_sort_level(...)`
          * 是"守卫 + 取值"分两步写。try 版把它们合并成一步 ——
          * 守卫不再是纪律，而是**返回值**。 */
-        lz2_level lv = 0u;
+        lz2_lvl lv = 0u;
         if (lz2_try_sort_level(c->a, w, &lv) != LZ_OK) return 0;
         return (lv == 0u) ? 1 : 0;
     }
@@ -507,9 +507,10 @@ static lz2_verdict inf_sort(inf_ctx *c, lz2_lvl l, lz2_term *out) {
      *     一个**错误**（输入是合法的 `Sort l`），是**本实现的可判定边界**。
      *     `INC` 让调用者能区分"这个宇宙太大了"与"你的项写错了"。 */
     {
-        int ok = 1;
-        lz2_lvl s = lz2_level_succ(l, &ok);
-        if (!ok) return lz2_v_inc(LZ2_CUT_LEVEL, 0u);
+        lz2_lvl s = 0u;
+        lz2_err e = lz2_level_succ_ex(c->a, l, &s);
+        if (e == LZ2_E_LEVEL_OVERFLOW) return lz2_v_inc(LZ2_CUT_LEVEL, 0u);
+        if (e != LZ_OK) return lz2_v_err(e, 0u);
         return lz2_sort(c->a, s, out) == LZ_OK ? lz2_v_yes()
                                                : lz2_v_err(LZ_E_ARENA_FULL, 0u);
     }
@@ -975,7 +976,7 @@ static lz2_verdict inf_app(inf_ctx *c, lz2_term fn, lz2_term arg,
         /* (2) conv(Ta, A) —— **这一步就是 P0-3 的修复** */
         inf_hooks_set(&hooks, c);
 
-        cv = lz2_conv(c->a, c->env, &c->dl, &hooks, arg_ty, dom);
+        cv = lz2_conv_ws(c->a, c->env, &c->dl, &hooks, &c->lws, arg_ty, dom);
 
         /* INC 不得当成失败（K-4.2）：超预算时**整个 infer 转 INC**，
          * 而不是说"类型不等"。 */
@@ -1151,7 +1152,7 @@ static lz2_verdict inf_ind_tables(inf_ctx *c, lz2_term ind, lz2_table *params,
  *   坏句柄 / Π 链成环       ⇒ `BAD_REF`。
  */
 static lz2_verdict inf_arity_level(inf_ctx *c, lz2_term arity,
-                                   uint32_t *out_lvl, lz2_term *out_cod,
+                                   lz2_lvl *out_lvl, lz2_term *out_cod,
                                    int *out_has) {
     lz2_term cur = arity;
     lz2_term w = LZ2_TERM_NONE;
@@ -1398,10 +1399,10 @@ static lz2_verdict inf_ctor_param_pos_ok(inf_ctx *c, lz2_term body,
  *  `ty_ty_out` 非 NULL 时**必须**写（成功路径上）；失败路径不必。 */
 typedef lz2_verdict (*inf_step_fn)(inf_ctx *c, void *st, uint32_t y,
                                    lz2_term ty, lz2_term *ty_ty_out,
-                                   uint32_t *lv_io);
+                                   lz2_lvl *lv_io);
 
 static lz2_verdict inf_walk_sig(inf_ctx *c, lz2_term ctor, uint32_t n_layers,
-                                inf_step_fn step, void *st, uint32_t *lv_io) {
+                                inf_step_fn step, void *st, lz2_lvl *lv_io) {
     lz2_term cur = ctor;
     uint32_t y = 0u;
     uint32_t saved = lz2_theta_depth(c->th);
@@ -1510,7 +1511,7 @@ typedef struct {
      *  （arity 的共域），不需要再推。 */
     lz2_term ind;          /* 正在推断的这个 `Ind`（句柄） */
     lz2_term arity_cod;    /* arity 的共域（`Sort l` 项） */
-    uint32_t  arity_lvl;   /* 那个 Sort 的层数 */
+    lz2_lvl   arity_lvl;   /* 那个 Sort 的层数 */
     uint32_t  n_sig;       /* arity 的 Π 层数 = n_params + n_indices */
     int       has_arity;
 } inf_ind_st;
@@ -1608,7 +1609,7 @@ lz2_verdict lz2_inf_ty_eq(inf_ctx *c, lz2_term x, lz2_term y) {
 
     inf_hooks_set(&hooks, c);
 
-    cv = lz2_conv(c->a, c->env, &c->dl, &hooks, x, y);
+    cv = lz2_conv_ws(c->a, c->env, &c->dl, &hooks, &c->lws, x, y);
     if (lz2_v_is_inc(cv)) return cv;
     if (!lz2_v_is_yes(cv)) return inf_err_or_stuck(LZ_E_STUCK, y);
     return lz2_v_yes();
@@ -1641,11 +1642,11 @@ lz2_verdict lz2_inf_ty_eq(inf_ctx *c, lz2_term x, lz2_term y) {
  *   `lv = lz2_level_of_pi(lv, l + 1)` —— **层级规则只在 `level.c`**（P-47.2）。 */
 static lz2_verdict inf_ind_step(inf_ctx *c, void *stv, uint32_t y,
                                 lz2_term ty, lz2_term *ty_ty_out,
-                                uint32_t *lv_io) {
+                                lz2_lvl *lv_io) {
     inf_ind_st *st = (inf_ind_st *)stv;
     lz2_term ty_ty = LZ2_TERM_NONE;
     lz2_term w = LZ2_TERM_NONE;
-    uint32_t lv = 0u;
+    lz2_lvl lv = 0u;
     lz2_verdict v;
 
     /*  **自引用域短路**：`succ : Nat -> Nat` 的域就是 `Nat`。
@@ -1728,8 +1729,8 @@ static lz2_verdict inf_ind_step(inf_ctx *c, void *stv, uint32_t y,
  *   未声明 arity 时保持旧行为：尾部不贡献层级，归纳的宇宙由调用方从
  *   构造子域 join 出来（推不出就给 INC）。 */
 static lz2_verdict inf_sig_tail_level(inf_ctx *c, lz2_term body,
-                                      int has_family_lvl, uint32_t family_lvl,
-                                      uint32_t *lv) {
+                                      int has_family_lvl, lz2_lvl family_lvl,
+                                      lz2_lvl *lv) {
     lz2_term w = LZ2_TERM_NONE;
     lz2_lvl b = 0u;
     lz2_verdict v;
@@ -1825,10 +1826,10 @@ static lz2_verdict inf_ind_sort(inf_ctx *c, lz2_term t, lz2_table params,
                                 lz2_table indices, uint32_t n_params,
                                 uint32_t n_indices, lz2_table ctors,
                                 uint32_t n_ctors, int has_arity,
-                                uint32_t arity_lvl, lz2_term arity_cod,
+                                lz2_lvl arity_lvl, lz2_term arity_cod,
                                 lz2_term *out) {
     uint32_t n_sig = n_params + n_indices;
-    uint32_t best = (has_arity != 0) ? arity_lvl : 0u;
+    lz2_lvl best = (has_arity != 0) ? arity_lvl : 0u;
     uint32_t ci;
     uint32_t j;
     lz2_verdict v;
@@ -1840,7 +1841,7 @@ static lz2_verdict inf_ind_sort(inf_ctx *c, lz2_term t, lz2_table params,
         lz2_term body = LZ2_TERM_NONE;
         uint32_t n_binds = 0u;
         uint32_t n_pos = 0u;
-        uint32_t lv = 0u;
+        lz2_lvl lv = 0u;
         inf_ind_st st;
 
         v = inf_ctor_sig(c, t, ci, n_ctors, ctors, &ctor, &body,
@@ -1877,8 +1878,20 @@ static lz2_verdict inf_ind_sort(inf_ctx *c, lz2_term t, lz2_table params,
          * "第一轮直接赋值"会把 arity 覆盖掉。
          *
          * 声明了 arity 时**不 join**：共域层由声明给出（见上面的"权威"说明）。 */
-        if (has_arity == 0 && lz2_level_geq(lv, best)) {
-            best = lv;
+        if (has_arity == 0) {
+            lz2_lscope jsc;
+            lz2_verdict jv;
+            lz2_err je;
+            jsc.n_params = 0xFFFFFFFFu;
+            je = lz2_level_leq_ex(c->a, &c->lws, jsc, best, lv, &jv);
+            if (je != LZ_OK) return lz2_v_err(je, t);
+            if (lz2_v_is_inc(jv)) {
+                if (jv.at == LZ2_TERM_NONE) jv.at = t;
+                return jv;
+            }
+            /* Only YES widens the join; NO leaves it, and INC never becomes
+             * NO (it was returned above). */
+            if (lz2_v_is_yes(jv)) best = lv;
         }
     }
 
@@ -1946,7 +1959,7 @@ static lz2_verdict inf_ind(inf_ctx *c, lz2_term t, lz2_term *out) {
     lz2_term arity = LZ2_TERM_NONE;
     lz2_term arity_cod = LZ2_TERM_NONE;
     int has_arity = 0;
-    uint32_t arity_lvl = 0u;
+    lz2_lvl arity_lvl = 0u;
     uint32_t n_params = 0u;
     uint32_t n_indices = 0u;
     uint32_t n_ctors = 0u;
@@ -3081,7 +3094,7 @@ lz2_verdict lz2_inf_case_matches(inf_ctx *c, lz2_table idxk, uint32_t n,
 
             inf_hooks_set(&hooks2, c);
 
-            cv = lz2_conv(c->a, c->env, &c->dl, &hooks2, pv, actual[i]);
+            cv = lz2_conv_ws(c->a, c->env, &c->dl, &hooks2, &c->lws, pv, actual[i]);
             if (lz2_v_is_yes(cv)) continue;   /* 相等 ⇒ 可达 */
             if (lz2_v_is_inc(cv)) return cv;  /* **真**判不了 ⇒ 原样传出 */
             return lz2_v_no();                /* 确定不等 ⇒ 不可达 */
@@ -3845,9 +3858,15 @@ static lz2_verdict inf(inf_ctx *c, lz2_term t, lz2_term *out) {
     {
         lz2_verdict v;
         switch ((lz2_tag)n->tag) {
-            case LZ2_T_SORT:
-                v = inf_sort(c, (lz2_lvl)n->a, out);
+            case LZ2_T_SORT: {
+                lz2_lvl slv = 0u;
+                if (lz2_try_sort_level(c->a, t, &slv) != LZ_OK) {
+                    v = lz2_v_err(LZ_E_BAD_REF, t);
+                } else {
+                    v = inf_sort(c, slv, out);
+                }
                 break;
+            }
             case LZ2_T_VAR:
                 v = inf_var(c, n->a, out);
                 break;
@@ -4536,6 +4555,10 @@ static lz2_verdict infer_with(inf_ctx       *c_out,
     }
     c_out->fuel = fuel_io;
     c_out->depth = 0u;
+    if (lz2_lvl_ws_init(&c_out->lws, c_out->lws_buf,
+                        sizeof c_out->lws_buf) != LZ_OK) {
+        return lz2_v_err(LZ_E_INTERNAL, t);
+    }
 
     return inf(c_out, t, out);
 }
@@ -4665,7 +4688,7 @@ lz2_verdict lz2_check_fuel(lz2_arena     *a,
 
     /*  **P-67**：`conv` 用的是**本上下文**的 Δ（`c.dl`），不是调用者的那张表。
      * 理由与 `whnf` / `lz2_inf_ty_eq` 完全相同 —— 它们都在同一个 `inf_ctx` 上。 */
-    v = lz2_conv(a, c.env, &c.dl, &h, inferred, T);
+    v = lz2_conv_ws(a, c.env, &c.dl, &h, &c.lws, inferred, T);
     lz2_delta_clear(&c.dl);
     if (fuel_out != NULL) *fuel_out = c.fuel;
     return v;
@@ -4727,7 +4750,7 @@ lz2_verdict lz2_is_prop(lz2_arena     *a,
 
     {
         /* **X-19 第二步**：守卫 + 取值合并。 */
-        lz2_level lv = 0u;
+        lz2_lvl lv = 0u;
         if (lz2_try_sort_level(a, w, &lv) == LZ_OK && lv == 0u) {
             *out_is_prop = 1;
         }
