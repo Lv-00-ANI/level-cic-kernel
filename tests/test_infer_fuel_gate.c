@@ -141,6 +141,7 @@ int main(void)
     env.get_body = t_body;
     env.is_transparent = t_trans;
     env.get_height = t_height;
+    env.is_well_founded = NULL;
     env.ctx = &a;
 
     /* Θ：`lz2_infer` 要求 `th != NULL`（`infer_with` 的首行检查）。

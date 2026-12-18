@@ -273,6 +273,7 @@ static void env_init(lz2_env *env)
     env->get_body = tb_body;
     env->is_transparent = tb_trans;
     env->get_height = tb_height;
+    env->is_well_founded = NULL;
     env->ctx = NULL;
 }
 

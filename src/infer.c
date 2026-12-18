@@ -3930,12 +3930,12 @@ static lz2_verdict inf(inf_ctx *c, lz2_term t, lz2_term *out) {
                  * 无法判定"）。今天 `lz2_inf_fix` 把 ①②④⑤ 四个字段真的查了，
                  * 并按规范组装结果类型 `Π(x : A). P x`。
                  *
-                 *  `wf` 的检查**仍**是 INC·`CUT_LOOKUP`（`lz2_inf_fix` 内部那唯一
-                 * 一个出口）—— 理由在那里逐条写明：`WellFounded` 是**对象层**
-                 * 的名字，本仓今天没有任何 environment 提供它（`P-65`）。
-                 * ⇒ 所以整条 `Fix` 的 verdict 今天仍是 INC，但**字段的检查真的
-                 *   在跑**：任何一个字段形状不对 ⇒ `lz2_inf_fix` 在到达 `wf` 之前
-                 *   就已经返回 STUCK / BAD_DEBRUIJN。测试 ③④⑤ 就是钉这个的。 */
+                 *  `lz2_inf_fix` 查 ①②④⑤，并在环境**显式声明** WellFounded
+                 * 常量时完成 ⑥ 的身份检查、写出结果类型 `∀x:A, P x`。没有声明
+                 * 时（本仓对象层适配器默认如此）它仍在最后返回 INC·CUT_LOOKUP，
+                 * 与旧行为一致（`P-65`：可以做不到，不能假装做到）。
+                 *  ⇒ 字段的检查始终在跑：任何一个字段形状不对 ⇒ 在到达 `wf`
+                 *   之前就已经返回 STUCK / BAD_DEBRUIJN。 */
                 v = lz2_inf_fix(c, t, out);
                 break;
             }
@@ -3988,7 +3988,8 @@ static lz2_err inf_fx_pi(inf_ctx *c, lz2_term dom, lz2_term cod,
     return lz2_pi(c->a, dom, cod, 0u, out);
 }
 
-/*  **H-C1 里唯一"做不到"的一条**：`wf : WellFounded R`。
+/*  **H-C1 的默认出口**：环境没有显式声明 WellFounded 时，`wf : WellFounded R`
+ * 仍判不了。
  *
  * ## 为什么它不能用"造一个期望形状 + conv"的办法
  *
@@ -4003,35 +4004,24 @@ static lz2_err inf_fx_pi(inf_ctx *c, lz2_term dom, lz2_term cod,
  *   `whnf` 的不动点、`conv` 的 App 分支、以及 R-PI 的 prop 判定都会回到
  *   `env->get_type(Const WF)`。
  *
- * ## 实测 本仓今天做不到（探针 的 [3b]）
+ * ## 什么时候走到这个出口
  *
- *     把 `WF` 换成一个 environment 里**没有**的常量号 999：
- *       infer(App(999, R)) ⇒ INC, cut=LOOKUP, err=BAD_REF(17)
- *   而 `WF` 有类型时同一项给 YES（[3]）。
+ *   `env == NULL`，或 `env->is_well_founded == NULL`（本仓对象层适配器就是
+ *   这一种）。此时环境**没有声明**哪个常量是 WellFounded，内核不能自己指
+ *   一个常量号 —— 那是**猜**（`P-65`：可以做不到，不能假装做到）。
  *
- *   ⇒ 也就是说：**内核没有缺口，是 environment 里没有 `WellFounded`**。
- *     本文件不能自己指一个常量号当 `WellFounded` —— 那是**猜**
- *     （`P-65`：可以做不到，不能假装做到）。
- *
- * ## 所以这里返回什么
- *
- *   `INC` + `LZ2_CUT_LOOKUP`：与 S1（哨兵 `wf`）**同一个 Cut**，因为语义是
- *   同一件事 —— "`wf` 的类型**没有来源**"。区别只在"谁没提供"：
+ *   返回 `INC` + `LZ2_CUT_LOOKUP`：与 S1（哨兵 `wf`）**同一个 Cut**，因为
+ *   语义是同一件事 —— "`wf` 的类型**没有来源**"。区别只在"谁没提供"：
  *
  *       S1：调用者把 `wf` 填成了哨兵（`LZ2_TERM_NONE`）
- *       H-C1：调用者填了真 `wf`，而对象层没有 `WellFounded` 可以对照
+ *       这里：调用者填了真 `wf`，而环境没有声明 WellFounded 常量
  *
- * ## 缺口的**精确**边界（给下一条工包的判据）
+ * ## 有声明时
  *
- *   要让这一条通过，**只需要** environment 提供两个常量：
- *
- *       WellFounded :: Π(R : A → A → Sort 1). Sort s
- *       wf          :: App(WellFounded, R)
- *
- *   ⇒ 一旦 `env->get_type(Const WellFounded)` 能给出类型，本函数下面的
- *     检查序列**不需要改动**：`inf(wf)` 与 `lz2_inf_ty_eq(infer(wf), App(WF, R))`
- *     两行即可接上。今天的 `wf` 分支已经**按那个形状**写在下面（见 `⑧` 的
- *     注释），但它**不能**在常量缺失时"猜一个通过"。 */
+ *   环境通过 `is_well_founded(ctx, cid)` 显式声明那个常量；`lz2_inf_fix`
+ *   在 ⑤ 之后按该回调的答案决定 YES / STUCK / INC（见那里的 ⑥），并构造
+ *   结果类型 `∀x:A, P x`。回调与 `get_type` 一起构成完整环境：前者给身份，
+ *   后者给 `WellFounded` 自身的类型；内核不从类型形状猜身份。 */
 static lz2_verdict inf_fix_wf_unavailable(inf_ctx *c, lz2_term t,
                                            lz2_term r_field) {
     (void)c;
@@ -4046,14 +4036,9 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
     lz2_term fp = LZ2_TERM_NONE;   /* P  */
     lz2_term ff = LZ2_TERM_NONE;   /* F  */
     lz2_term a_ty = LZ2_TERM_NONE;
+    lz2_term wf_head = LZ2_TERM_NONE;   /* ④ 取出：`wf` 类型的谓词头 */
     lz2_verdict v;
     lz2_err e;
-
-    /*  `out` **今天从不被写**：整条规则的最后一个字段是 `wf`，而它只可能给
-     *   INC ⇒ 没有结果类型可交。`(void)out` 是**诚实的登记**，不是占位符：
-     *   一旦 environment 提供 `WellFounded`，删掉这一行、补上写 `out` 的
-     *   那两句（见 `inf_fix_wf_unavailable` 的"缺口的精确边界"）。 */
-    (void)out;
 
     /* ---- ➀ 取 4 个字段（`wf` 已在外层判过哨兵，见分派处的注释） ----
      *
@@ -4205,7 +4190,7 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
             lz2_try_app_arg(c->a, wf_ty_w, &wf_arg) != LZ_OK) {
             return lz2_v_err(LZ_E_BAD_REF, fwf);
         }
-        (void)wf_fn;
+        wf_head = wf_fn;
 
         /* `R' ≡ R`（与 Fix 的 R 字段对齐） */
         v = lz2_inf_ty_eq(c, wf_arg, fr);
@@ -4359,10 +4344,72 @@ lz2_verdict lz2_inf_fix(inf_ctx *c, lz2_term t, lz2_term *out) {
     }
 
 
-    /* ③ 的形状与对齐**都过了** ⇒ 但"c 是不是 WellFounded"内核查不了
-     *   ⇒ 仍然给 INC（不是 YES），并**具名**为 `CUT_LOOKUP`。
-     *   ⇒ 这是**登记**，不是"通过"。 */
-    return inf_fix_wf_unavailable(c, t, fr);
+    /* ---- ⑥ `wf : WellFounded R` 的常量身份 --------------------------------
+     *
+     * ④ 已经确认 `infer(wf)` 的 whnf 是 `App(c, R')` 且 `R' ≡ R`。这里只回答
+     * `c` 是不是**环境明确声明**的那个 WellFounded 常量：
+     *
+     *   env == NULL 或 env->is_well_founded == NULL
+     *       ⇒ 环境没有声明 WellFounded（默认情况）⇒ 保持原有 INC/CUT_LOOKUP。
+     *   c 不是 Const（被 δ 展开成了别的头）
+     *       ⇒ 不可能是“被声明的常量”⇒ STUCK。
+     *   callback(c) == DECLARED   ⇒ 通过。
+     *   callback(c) == NOT_DECLARED ⇒ 明确不是 ⇒ STUCK。
+     *   callback(c) == UNKNOWN    ⇒ 不猜 ⇒ INC/CUT_LOOKUP。
+     *
+     * 绝不按“类型形状对”猜：形状已经由 ④ 查过，而一个任意谓词 `P` 也能有
+     * `A → A → Sort 1` 的型和 `wf : App(P, R)`。只有显式声明才把 `c` 当作
+     * WellFounded；否则 ④ 之后仍然不是 YES。
+     *
+     * 一个边界：声明常量若被 δ 展开（transparent 且有体），④ 的 whnf 会看到
+     * 展开后的头，`wf_head` 便不是 Const，本步只能给 STUCK。WellFounded 常量
+     * 应作为 opaque（或至少保持 Const 头）由环境提供；这里不绕过 whnf。 */
+    {
+        lz2_wf_answer ans;
+
+        if (c->env == NULL || c->env->is_well_founded == NULL) {
+            return inf_fix_wf_unavailable(c, t, fr);
+        }
+        if (!lz2_is_const(c->a, wf_head)) {
+            return lz2_v_err(LZ_E_STUCK, fwf);
+        }
+        {
+            uint32_t cid = 0u;
+            if (lz2_try_const_obj(c->a, wf_head, &cid) != LZ_OK) {
+                return lz2_v_err(LZ_E_BAD_REF, fwf);
+            }
+            ans = c->env->is_well_founded(c->env->ctx, cid);
+        }
+        if (ans == LZ2_WF_UNKNOWN) {
+            return lz2_v_inc(LZ2_CUT_LOOKUP, t);
+        }
+        if (ans != LZ2_WF_DECLARED) {
+            return lz2_v_err(LZ_E_STUCK, fwf);
+        }
+    }
+
+    /* ---- ⑦ 结果类型 `∀x : A. P x` ----------------------------------------
+     *
+     * `out` 在 `Pi` 的 cod 中视角 +1，所以 `P` 要按层号 lift 一次，再应用到
+     * 新绑定的 `Var 0`。`A` 是 `Pi` 的 dom，进入绑定之前，按约定**不** lift。
+     * `P` 是闭项时 `lz2_lift` 是恒等，不必特判。 */
+    {
+        lz2_term p_l = LZ2_TERM_NONE;
+        lz2_term vx = LZ2_TERM_NONE;
+        lz2_term p_x = LZ2_TERM_NONE;
+        lz2_term res = LZ2_TERM_NONE;
+
+        e = lz2_lift(c->a, fp, 1u, &p_l);
+        if (e != LZ_OK) return lz2_v_err(e, t);
+        e = lz2_var(c->a, 0u, &vx);
+        if (e != LZ_OK) return lz2_v_err(e, t);
+        e = lz2_app(c->a, p_l, vx, &p_x);
+        if (e != LZ_OK) return lz2_v_err(e, t);
+        e = lz2_pi(c->a, fa, p_x, 0u, &res);
+        if (e != LZ_OK) return lz2_v_err(e, t);
+        if (out != NULL) *out = res;
+        return lz2_v_yes();
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -4380,12 +4427,16 @@ void lz2_inf_fill_env(const lz2_env *env, lz2_env *tmp) {
         tmp->is_transparent = env->is_transparent ? env->is_transparent
                                                   : no_trans;
         tmp->get_height = env->get_height ? env->get_height : no_h;
+        /* **默认不变**：没有显式提供 WellFounded 声明时保持 NULL，`infer(Fix)`
+         * 的出口仍是原来的 INC/CUT_LOOKUP。 */
+        tmp->is_well_founded = env->is_well_founded;
         tmp->ctx = env->ctx;
     } else {
         tmp->get_type = no_type;
         tmp->get_body = no_body;
         tmp->is_transparent = no_trans;
         tmp->get_height = no_h;
+        tmp->is_well_founded = NULL;
         tmp->ctx = NULL;
     }
 }

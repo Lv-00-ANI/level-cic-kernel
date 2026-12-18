@@ -261,6 +261,7 @@ int main(void)
         env.get_body = d5_get_body;
         env.is_transparent = d5_is_transparent;
         env.get_height = d5_get_height;
+        env.is_well_founded = NULL;
         env.ctx = NULL;
 
         /* 用带 env 的配置重新初始化（同一个 k，同一个 arena） */
@@ -455,6 +456,7 @@ int main(void)
         env3.get_body = d5_get_body;
         env3.is_transparent = d5_is_transparent;
         env3.get_height = d5_get_height;
+        env3.is_well_founded = NULL;
         env3.ctx = NULL;
 
         lz2_delta_init(&d3, dbuf3, 64u);

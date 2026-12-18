@@ -110,6 +110,24 @@ typedef enum {
     LZ2_LOOKUP_MISSING = 2
 } lz2_lookup;
 
+/* The answer to "is this constant the WellFounded predicate the environment
+ * declares?"  There are three answers because a callback must be allowed to say
+ * "I do not know"; folding that into "no" would turn an undecided lookup into a
+ * false type error.
+ *
+ *   NOT_DECLARED  definitely not one of the declared WellFounded constants
+ *   DECLARED      explicitly declared by the environment
+ *   UNKNOWN       the environment cannot decide right now
+ *
+ * The kernel never guesses this from a constant's type or shape.  A predicate
+ * applied to R is not WellFounded merely because it has the right type; only a
+ * DECLARED answer may make the Fix typing rule accept. */
+typedef enum {
+    LZ2_WF_NOT_DECLARED = 0,
+    LZ2_WF_DECLARED     = 1,
+    LZ2_WF_UNKNOWN      = 2
+} lz2_wf_answer;
+
 typedef struct lz2_env {
     /* The constant's type. Read by the inference layer, not by reduction. */
     lz2_lookup (*get_type)(void *ctx, uint32_t obj, lz2_term *out);
@@ -125,6 +143,21 @@ typedef struct lz2_env {
     /* Declaration height. Reserved for a future reduction order; reduction does not
      * read it today. */
     uint32_t   (*get_height)(void *ctx, uint32_t obj);
+
+    /* Optional WellFounded declaration, read only by `infer(Fix)`.
+     *
+     * NULL means the environment has not declared any WellFounded constant: Fix
+     * keeps its previous behaviour and reports INC/CUT_LOOKUP after its other
+     * fields check out.  A non-NULL callback is trusted to name the constant
+     * explicitly; the inference rule compares the head constant of `wf`'s type
+     * with this answer and never tests "is it some predicate of the right type".
+     * In particular a predicate that is structurally well formed but not named
+     * here is rejected with STUCK (or INC if the callback is UNKNOWN).
+     *
+     * The environment must supply the constant's type through `get_type` as
+     * usual; this hook only identifies the constructor, it does not synthesize
+     * its type or the Acc inductive. */
+    lz2_wf_answer (*is_well_founded)(void *ctx, uint32_t obj);
 
     void *ctx;
 } lz2_env;

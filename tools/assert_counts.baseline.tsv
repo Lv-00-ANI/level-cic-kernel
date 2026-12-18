@@ -20,6 +20,7 @@ test_cic_conv_scale.c	27
 test_cic_fix_s4.c	49
 test_cic_fix_sentinel.c	9
 test_cic_fix_typing.c	50
+test_cic_fix_wf_declared.c	18
 test_cic_fuel_contracts.c	11
 test_cic_terms.c	148
 test_conv_case_fields.c	12

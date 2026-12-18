@@ -211,6 +211,7 @@ static void mk_env_from(lz2_env *env,
     env->get_body = gb;
     env->is_transparent = tr;
     env->get_height = a_height;
+    env->is_well_founded = NULL;
     env->ctx = ctx;
 }
 

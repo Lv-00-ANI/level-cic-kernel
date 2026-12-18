@@ -128,6 +128,7 @@ int main(void)
     env.get_body = NULL;
     env.is_transparent = NULL;
     env.get_height = NULL;
+    env.is_well_founded = NULL;
     env.ctx = NULL;
     lz2_delta_init(&dl, dbuf, 8u);
 

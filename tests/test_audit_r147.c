@@ -146,6 +146,7 @@ int main(void)
     env.get_body = NULL;
     env.is_transparent = NULL;
     env.get_height = NULL;
+    env.is_well_founded = NULL;
     env.ctx = NULL;
     none[0] = LZ2_TERM_NONE;
     emp = tbl(none, 0u);

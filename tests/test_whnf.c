@@ -359,6 +359,7 @@ int main(void) {
         env.get_body = NULL;      /* → no_body：恒回 MISSING */
         env.is_transparent = NULL;
         env.get_height = NULL;
+        env.is_well_founded = NULL;
         env.ctx = NULL;
 
         lz2_const(a, 9999u, &c9999);

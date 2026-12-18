@@ -116,6 +116,7 @@ static void v_mk_env(lz2_env *env) {
     env->get_body = v_get_body;
     env->is_transparent = v_trans;
     env->get_height = v_height;
+    env->is_well_founded = NULL;
     env->ctx = (void *)(go + 0);
 }
 

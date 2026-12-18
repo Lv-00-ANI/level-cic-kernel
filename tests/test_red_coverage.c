@@ -208,6 +208,7 @@ int main(void) {
         env.get_body = fe_get_body;
         env.is_transparent = fe_trans;
         env.get_height = fe_h;
+        env.is_well_founded = NULL;
         env.ctx = &fe;
 
         /* 用例 2：MISSING ⇒ 必须报 E-BAD_REF */
@@ -257,6 +258,7 @@ int main(void) {
         env.get_body = fe_get_body;
         env.is_transparent = fe_trans;
         env.get_height = fe_h;
+        env.is_well_founded = NULL;
         env.ctx = &fe;
 
         lz2_const(a, 9002u, &c2);
@@ -330,6 +332,7 @@ int main(void) {
         env.get_body = fe_get_body;
         env.is_transparent = fe_trans;
         env.get_height = fe_h;
+        env.is_well_founded = NULL;
         env.ctx = &fe;
 
         lz2_delta_clear(&d);
@@ -357,6 +360,7 @@ int main(void) {
         env.get_body = fe_get_body;
         env.is_transparent = fe_trans;
         env.get_height = fe_h;
+        env.is_well_founded = NULL;
         env.ctx = &fe;
 
         lz2_delta_clear(&d);
@@ -428,6 +432,7 @@ int main(void) {
             env9.get_body = fe_get_body;
             env9.is_transparent = fe_trans;
             env9.get_height = fe_h;
+            env9.is_well_founded = NULL;
             env9.ctx = &fe9;
             lz2_delta_clear(&d);
             v9 = lz2_whnf_conv(a, &env9, &d, fuel, app9, &out9, NULL);

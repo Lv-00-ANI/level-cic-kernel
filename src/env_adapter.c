@@ -140,6 +140,10 @@ void lz2_env_from_obj(lz2_env_obj_ctx *c, lz2_env *out_env)
     out_env->get_body = ea_get_body;
     out_env->is_transparent = ea_is_transparent;
     out_env->get_height = ea_get_height;
+    /* The object layer has no WellFounded declaration today; leaving this NULL
+     * keeps Fix at its previous INC/CUT_LOOKUP exit.  A future declaration
+     * mechanism must supply its own hook rather than inferring one from a type. */
+    out_env->is_well_founded = NULL;
     out_env->ctx = (void *)c;
 }
 

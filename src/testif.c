@@ -436,6 +436,7 @@ lz2_verdict lz2_test_inf_fix_wf_align(lz2_arena *a, lz2_term wf_arg,
     env.get_body = l23_get_body;          /*  不是 NULL（NULL 会补成返回 MISSING 的 no_body）*/
     env.is_transparent = l23_is_transparent;
     env.get_height = l23_get_height;
+    env.is_well_founded = NULL;   /* default: no WellFounded declaration */
     env.ctx = (void *)&k;
 
     th = lz2_theta_placement_new(thbuf);

@@ -176,6 +176,7 @@ static void mk_env(lz2_env *env, t_obj *tab) {
     env->get_body = t_get_body;
     env->is_transparent = t_trans;
     env->get_height = t_height;
+    env->is_well_founded = NULL;
     env->ctx = (void *)tab;
 }
 

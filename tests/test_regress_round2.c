@@ -963,6 +963,7 @@ int main(void) {
     g_env.get_body = o_body;
     g_env.is_transparent = o_trans;
     g_env.get_height = o_height;
+    g_env.is_well_founded = NULL;
     g_env.ctx = NULL;
 
     part_xa2_01();

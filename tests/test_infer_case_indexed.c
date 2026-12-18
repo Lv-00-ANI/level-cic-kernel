@@ -277,6 +277,7 @@ int main(void)
     env.get_body = p_get_body;
     env.is_transparent = p_is_transp;
     env.get_height = p_height;
+    env.is_well_founded = NULL;
     env.ctx = NULL;
     res.fn = res_fn;
     res.ctx = NULL;

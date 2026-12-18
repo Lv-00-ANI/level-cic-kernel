@@ -420,6 +420,7 @@ int main(void) {
     g_env.get_body = o_body;
     g_env.is_transparent = o_trans;
     g_env.get_height = o_h;
+    g_env.is_well_founded = NULL;
     g_env.ctx = NULL;
 
     /* ---- 常量与它们声明的类型 ---- */
