@@ -69,6 +69,7 @@
                          *   （`-Wmissing-prototypes` 那一族也只抓得到"完全没声明"）。
                          *    本头**不**含任何 `lz2_theta` 正文 ⇒ 不透明性不受影响。 */
 #include "conv.h"    /* P0-3：inf_app 要检查 arg : dom */
+#include "rewrite.h" /* 构造子结果实例化：停止于 Ind 节点（见 inf_subst_prefix） */
 #include "subst.h"   /* P0-8：theta_push_ex 要 lift 类型项 */
 /* **CIC-B3**：`Ind`/`Construct` 的三个字段是**表头**（`lz2_table_*`），
  * 索引实例化在 `sig.c`（块 1 的产物，**必须**复用），
@@ -1252,6 +1253,125 @@ static lz2_verdict inf_ctor_sig(inf_ctx *c, lz2_term ind, uint32_t idx,
     return lz2_v_yes();
 }
 
+/* 作用域检查：结果索引实参里的自由变量必须落在构造子绑定器之内。 */
+static int inf_term_scope_ok(const lz2_arena *a, lz2_term t, uint32_t n_binds,
+                             uint32_t depth, uint32_t budget) {
+    const struct lz2_tnode *n;
+    uint32_t i, len;
+
+    if (budget == 0u) return 0;
+    if (t == LZ2_TERM_NONE) return 0;
+    n = lz2_get(a, t);
+    if (n == NULL) return 0;
+    switch ((lz2_tag)n->tag) {
+    case LZ2_T_SORT:
+    case LZ2_T_CONST:
+    case LZ2_T_IND:
+        return 1;
+    case LZ2_T_VAR:
+        return ((uint64_t)n->a < (uint64_t)n_binds + (uint64_t)depth) ? 1 : 0;
+    case LZ2_T_APP:
+        return inf_term_scope_ok(a, (lz2_term)n->a, n_binds, depth, budget - 1u) &&
+               inf_term_scope_ok(a, (lz2_term)n->b, n_binds, depth, budget - 1u);
+    case LZ2_T_PI:
+    case LZ2_T_LAM:
+        return inf_term_scope_ok(a, (lz2_term)n->a, n_binds, depth, budget - 1u) &&
+               inf_term_scope_ok(a, (lz2_term)n->b, n_binds, depth + 1u,
+                                 budget - 1u);
+    case LZ2_T_LETIN:
+        return inf_term_scope_ok(a, (lz2_term)n->a, n_binds, depth, budget - 1u) &&
+               inf_term_scope_ok(a, (lz2_term)n->b, n_binds, depth, budget - 1u) &&
+               inf_term_scope_ok(a, (lz2_term)n->c, n_binds, depth + 1u,
+                                 budget - 1u);
+    case LZ2_T_CONSTRUCT: {
+        lz2_table args;
+        if (lz2_try_construct_args(a, t, &args) != LZ_OK) return 0;
+        if (lz2_table_len_ex(a, args, &len) != LZ_OK) return 0;
+        for (i = 0u; i < len; i += 1u) {
+            uint32_t v = 0u;
+            if (lz2_table_get(a, args, i, &v) != LZ_OK) return 0;
+            if (!inf_term_scope_ok(a, (lz2_term)v, n_binds, depth,
+                                   budget - 1u)) return 0;
+        }
+        return 1;
+    }
+    case LZ2_T_CASE: {
+        lz2_term m = LZ2_TERM_NONE, s = LZ2_TERM_NONE;
+        lz2_table brs;
+        if (lz2_try_case_motive(a, t, &m) != LZ_OK) return 0;
+        if (lz2_try_case_scrut(a, t, &s) != LZ_OK) return 0;
+        if (lz2_try_case_branches(a, t, &brs) != LZ_OK) return 0;
+        if (!inf_term_scope_ok(a, m, n_binds, depth, budget - 1u)) return 0;
+        if (!inf_term_scope_ok(a, s, n_binds, depth, budget - 1u)) return 0;
+        if (lz2_table_len_ex(a, brs, &len) != LZ_OK) return 0;
+        for (i = 0u; i < len; i += 1u) {
+            uint32_t v = 0u;
+            if (lz2_table_get(a, brs, i, &v) != LZ_OK) return 0;
+            if (!inf_term_scope_ok(a, (lz2_term)v, n_binds, depth,
+                                   budget - 1u)) return 0;
+        }
+        return 1;
+    }
+    case LZ2_T_FIX: {
+        lz2_table refs;
+        if (lz2_try_fix_refs(a, t, &refs) != LZ_OK) return 0;
+        if (lz2_table_len_ex(a, refs, &len) != LZ_OK) return 0;
+        for (i = 0u; i < len; i += 1u) {
+            uint32_t v = 0u;
+            if (lz2_table_get(a, refs, i, &v) != LZ_OK) return 0;
+            if (!inf_term_scope_ok(a, (lz2_term)v, n_binds, depth,
+                                   budget - 1u)) return 0;
+        }
+        return 1;
+    }
+    case LZ2_TAG_COUNT:
+        return 0;
+    }
+    return 0;
+}
+
+/* 标准 CIC 构造子结果体的前 `n_params` 个位置必须是参数绑定器本身。
+ *
+ * 构造子签名 `Pi(b0)...Pi(b{k-1}). I p̄ ī` 里，最外层 `n_params` 个绑定器就是
+ * 族的参数（`inf_ind_step` 已把它们的域类型与 params 表对齐）；结果类型的前
+ * `n_params` 个实参必须逐位回指这些绑定器（`Var(k-1-j)`）。索引实参不再要求
+ * 等于绑定变量 —— 它们可以是依赖参数的任意计算项。 */
+static lz2_verdict inf_ctor_param_pos_ok(inf_ctx *c, lz2_term body,
+                                         uint32_t n_binds, uint32_t n_params) {
+    lz2_term pos[LZ2_SIG_STACK_ARGS];
+    lz2_term fn = LZ2_TERM_NONE;
+    uint32_t n_pos = 0u;
+    uint32_t j;
+    int ovf = 0;
+
+    if (n_params == 0u) return lz2_v_yes();
+    if (n_binds < n_params) return lz2_v_err(LZ_E_BAD_REF, body);
+    if (!lz2_is_app(c->a, body)) return lz2_v_err(LZ_E_BAD_REF, body);
+    n_pos = lz2_get_app_num_args(c->a, body);
+    if (n_pos < n_params) return lz2_v_err(LZ_E_BAD_REF, body);
+    if (n_pos > (uint32_t)LZ2_SIG_STACK_ARGS) {
+        return lz2_v_err(LZ_E_ARENA_FULL, body);
+    }
+    if (lz2_get_app_args(c->a, body, &fn, pos, n_pos, &ovf) != n_pos ||
+        ovf != 0) {
+        return lz2_v_err(LZ_E_BAD_REF, body);
+    }
+    for (j = 0u; j < n_params; j += 1u) {
+        const struct lz2_tnode *nd = lz2_get(c->a, pos[j]);
+        uint32_t want = n_binds - 1u - j;
+        if (nd == NULL || nd->tag != (uint8_t)LZ2_T_VAR ||
+            (uint32_t)nd->a != want) {
+            return lz2_v_err(LZ_E_BAD_REF, body);
+        }
+    }
+    for (j = n_params; j < n_pos; j += 1u) {
+        if (!inf_term_scope_ok(c->a, pos[j], n_binds, 0u, 256u)) {
+            return lz2_v_err(LZ_E_BAD_REF, body);
+        }
+    }
+    return lz2_v_yes();
+}
+
 /* ---------------------------------------------------------------------
  * 块 2 的换视角装置：沿签名链走 k 层，逐层把**域类型**交给 `step`
  * ---------------------------------------------------------------------
@@ -1557,12 +1677,13 @@ static lz2_verdict inf_ind_step(inf_ctx *c, void *stv, uint32_t y,
     /*  交回给 `walk`：第 y 层域的**类型**（`walk` 用它 push 进 Θ） */
     if (ty_ty_out != NULL) *ty_ty_out = ty_ty;
 
-    /* ② 与声明的投影对齐（类型 vs 类型） */
-    if (y < st->n_params + st->n_indices) {
-        lz2_table tbl = (y < st->n_params) ? st->params_t : st->indices_t;
-        uint32_t off = (y < st->n_params) ? y : (y - st->n_params);
+    /* ② 与声明的投影对齐（类型 vs 类型）：标准 CIC 的构造子绑定器只绑定
+     * params + 字段；前 n_params 层域类型必须逐位等于 params 表，其余层是
+     * 构造子字段，不对 indices 表做逐层对齐（索引出现在结果类型里，可以是
+     * 计算项）。 */
+    if (y < st->n_params) {
         lz2_term want = LZ2_TERM_NONE;
-        if (inf_tbl_term(c->a, tbl, off, &want) != LZ_OK) {
+        if (inf_tbl_term(c->a, st->params_t, y, &want) != LZ_OK) {
             return lz2_v_err(LZ_E_BAD_REF, ty);
         }
         v = lz2_inf_ty_eq(c, ty, want);
@@ -1730,8 +1851,10 @@ static lz2_verdict inf_ind_sort(inf_ctx *c, lz2_term t, lz2_table params,
          *   写在合法性检查**之前**，于是空表 / 自相矛盾的 `Ind` 一路走到
          *   组装，得到 `Sort 0` —— 一个**假 YES**。实测 修前
          *   `Ind(params=[Prop], ctors=[Sort 4])` 给 YES。） */
-        if (n_binds < n_sig) return lz2_v_err(LZ_E_BAD_REF, ctor);
-        if (n_sig > 0u && n_pos != n_sig) return lz2_v_err(LZ_E_BAD_REF, ctor);
+        if (n_binds < n_params) return lz2_v_err(LZ_E_BAD_REF, ctor);
+        if (n_pos != n_sig) return lz2_v_err(LZ_E_BAD_REF, ctor);
+        v = inf_ctor_param_pos_ok(c, body, n_binds, n_params);
+        if (!lz2_v_is_yes(v)) return v;
 
         st.params_t = params;
         st.indices_t = indices;
@@ -1891,135 +2014,154 @@ static lz2_verdict inf_ind(inf_ctx *c, lz2_term t, lz2_term *out) {
                         ctors, n_ctors, has_arity, arity_lvl, arity_cod, out);
 }
 
-/* 未饱和的 `Construct`（`nargs < n_sig`）的类型 = **剩余部分的 `Pi` 链**。
+/* 前缀实例化的遍历回调。
  *
- * ## 为什么不能把签名的尾巴直接切下来
+ * `Var(idx)` 在深度 depth 下：
+ *   idx < depth                        局部绑定，原样不动
+ *   否则 root = idx - depth
+ *     root < n_binds                   构造子绑定器 b = n_binds-1-root
+ *       b < nargs                      → args[b]（lift 到当前 depth）
+ *       否则                            → 保留为剩余绑定器的自由变量（编号不变）
+ *     root >= n_binds                  外部上下文变量 → 去掉 nargs 层（idx-nargs）
  *
- *   尾巴 `Pi(x_j:T_j). …` 里的 `T_j` 引用了 `x0..x(j-1)`，而**前 `nargs` 个
- *   已经被实参替换**。⇒ 直接切尾巴 = 把"填掉的参数"当成还在绑定里
- *   ⇒ 每个自由 Var 多指一层 ⇒ **静默错位**。
+ * **`Ind` 节点原样返回并停止下降**：它的 params/indices 表里的 Var 是族的声明
+ * 内部编号，不是本次代入的构造子绑定器。若让通用代入穿过它，会改写族的参数
+ * 表并把它重建成另一个句柄 —— 结果类型就不再是同一个族（连带 Case / conv 失败）。 */
+typedef struct {
+    uint32_t n_binds;
+    uint32_t nargs;
+    const lz2_term *args;
+    int failed;
+} inf_sp_ctx;
+
+static lz2_rewrite_result inf_sp_cb(void *vctx, const lz2_arena *a, lz2_term e,
+                                    uint32_t depth) {
+    inf_sp_ctx *ctx = (inf_sp_ctx *)vctx;
+    lz2_rewrite_result r;
+    const struct lz2_tnode *n;
+
+    r.has_result = 0;
+    r.out = LZ2_TERM_NONE;
+    n = lz2_get(a, e);
+    if (n == NULL) return r;
+    if (n->tag == (uint8_t)LZ2_T_IND) {
+        r.has_result = 1;
+        r.out = e;
+        return r;
+    }
+    if (n->tag == (uint8_t)LZ2_T_VAR) {
+        uint64_t idx = (uint64_t)n->a;
+        uint64_t root;
+        if (idx < (uint64_t)depth) return r;
+        root = idx - (uint64_t)depth;
+        if (root < (uint64_t)ctx->n_binds) {
+            uint32_t b = ctx->n_binds - 1u - (uint32_t)root;
+            if (b < ctx->nargs) {
+                lz2_term repl = LZ2_TERM_NONE;
+                r.has_result = 1;
+                if (lz2_lift((lz2_arena *)a, ctx->args[b], depth, &repl) != LZ_OK) {
+                    ctx->failed = 1;
+                    r.out = e;
+                } else {
+                    r.out = repl;
+                }
+            }
+            return r;
+        }
+        {
+            lz2_term nv = LZ2_TERM_NONE;
+            r.has_result = 1;
+            if (lz2_var((lz2_arena *)a, (uint32_t)(idx - ctx->nargs), &nv) != LZ_OK) {
+                ctx->failed = 1;
+                r.out = e;
+            } else {
+                r.out = nv;
+            }
+        }
+        return r;
+    }
+    return r;
+}
+
+static lz2_err inf_subst_prefix(inf_ctx *c, lz2_term t, uint32_t n_binds,
+                                uint32_t nargs, const lz2_term *args,
+                                lz2_term *out) {
+    inf_sp_ctx ctx;
+    lz2_err e;
+
+    if (nargs == 0u) {
+        *out = t;
+        return LZ_OK;
+    }
+    if (n_binds > (uint32_t)LZ2_SIG_STACK_ARGS) return LZ_E_ARENA_FULL;
+    ctx.n_binds = n_binds;
+    ctx.nargs = nargs;
+    ctx.args = args;
+    ctx.failed = 0;
+    e = lz2_rewrite(c->a, t, inf_sp_cb, &ctx, out);
+    if (e != LZ_OK) return e;
+    if (ctx.failed != 0) return LZ_E_ARENA_FULL;
+    return LZ_OK;
+}
+
+/* `Construct(I, k, args)` 的类型：
  *
- * ## 做法（**同一对** Θ 入口）
+ *   把构造子的 n_binds 个绑定器（params + fields）里已给的 nargs 个实例化；
+ *   剩余绑定器以 `Pi` 留在类型里。nargs == n_binds 时结果就是签名体实例化后的
+ *   返回类型 `I p̄ ī`（索引 ī 是计算项，不再要求等于 `args` 的某些位置）。
  *
- *   1. 把**已填的** `nargs` 层签名节点逐个推入 Θ ⇒ 深度 +nargs
- *   2. 余域底 = `App(… App(I, a0) …, a_{nargs-1})`
- *   3. 从第 `nargs` 层起继续推入、用 `lookup_ex(0)` 取回该层的域类型，往外套 `Pi`
- *
- * ##  为什么不调 `lz2_construct_indices`
- *
- *   它的契约要求 `nargs` **恰好**等于签名绑定数（B1-U0）。这里恰恰**不**饱和
- *   ⇒ 调用它会被它**正确**地拒绝。不是"漏复用"，是"契约不适用"。 */
+ * 实参个数独立于 `n_sig = n_params + n_indices`：标准 CIC 里索引不是构造子的
+ * 绑定器，饱和点是 n_binds。旧式（索引也作为绑定器）的签名同样适用：它的
+ * n_binds 更大，前 n_sig 个实参给定时仍是一个未饱和的 Pi 类型。 */
 static lz2_verdict inf_construct_residual(inf_ctx *c, lz2_term ind,
                                           lz2_term ctor, lz2_term body,
                                           uint32_t n_binds,
                                           uint32_t nargs, lz2_table args,
                                           lz2_term *out) {
-    (void)ind;   /*  返回类型统一用 body */
-    lz2_term acc = LZ2_TERM_NONE;
+    lz2_term argbuf[LZ2_SIG_STACK_ARGS];
+    lz2_term doms[LZ2_SIG_STACK_ARGS];
     lz2_term cur = ctor;
-    uint32_t saved = lz2_theta_depth(c->th);
-    uint32_t k;
+    lz2_term target = LZ2_TERM_NONE;
+    uint32_t i;
+    lz2_err e;
 
-    if (nargs >= n_binds) return lz2_v_err(LZ_E_INTERNAL, ctor);
-
-    for (k = 0u; k < nargs; k += 1u) {
-        lz2_term bod = LZ2_TERM_NONE;
-        lz2_err e = lz2_theta_push_ex(c->a, c->th, cur, 0u, NULL);
-        if (e != LZ_OK) {
-            (void)lz2_theta_pop_to(c->th, saved);
-            return lz2_v_err(e, cur);
-        }
-        if (lz2_try_binding_bod(c->a, cur, &bod) != LZ_OK ||
-            bod == (uint32_t)LZ2_TERM_NONE) {
-            (void)lz2_theta_pop_to(c->th, saved);
-            return lz2_v_err(LZ_E_BAD_REF, cur);
-        }
-        cur = bod;
+    (void)ind;
+    if (nargs > n_binds) return lz2_v_err(LZ_E_BAD_REF, ctor);
+    if (n_binds > (uint32_t)LZ2_SIG_STACK_ARGS) {
+        return lz2_v_err(LZ_E_ARENA_FULL, ctor);
     }
-
-    /*  **CTOR-BODY-AS-RETURN**：返回类型用**声明的 body**，
-     * 而不是无条件 `ind`。
-     *
-     * `` 旧代码 `acc = ind` ⇒
-     * `x.ctors=[Pi(S0,y)]`（`y` 是另一个 Ind）时返回 `Pi(S0,x)`
-     * —— **家族被静默偷换** ⇒ 类型安全破坏。
-     *
-     * 对**形态 B**（`body` 就是 `ind` 或 `App(ind,…)`）行为**逐位不变**。 */
-    /*  **CTOR-ACC**：不能无条件拿裸 `body`。
-     *
-     * `` `acc = body` 在 **`App(ind, ī)`** 形态下会把返回类型
-     * 变成"二次应用 + 逃逸 Var"：
-     *
-     *     F := params=[Type], ctors=[ Pi(A:Type). Pi(_:Type). F A ]
-     *     infer(Construct(F,mk,[Type])) ⇒ out = Pi(S0, App(App(Ind,Var1),Sort0))
-     *     ⇒ `infer(out)` = **INC BAD_DEBRIJN**（自己的产物不是合法类型）
-     *
-     * 原因：下面 1663-1675 已经把 `args` App 上去了，而 `body` 自带的
-     * 返回位置没被消去 ⇒ 位置数翻倍。
-     *
-     * ⇒ 只在 `body` **就是**自己（`ind` 或 `Var`）时用它；
-     *   `App(...)` 形态回到 `ind`（修前行为，至少是合法类型）。
-     *
-     *  **这是一个退让**：真正的修法是先 `subst` 把已给参数代进
-     *   `body`、再套剩余 `Pi`。那需要一个新的代入层，本轮不做。 */
-    if (body == (lz2_term)ind || lz2_is_var(c->a, body)) {
-        acc = body;
-    } else {
-        acc = (lz2_term)ind;
-    }
-    for (k = 0u; k < nargs; k += 1u) {
-        lz2_term a = LZ2_TERM_NONE;
-        lz2_term nx = LZ2_TERM_NONE;
-        if (inf_tbl_term(c->a, args, k, &a) != LZ_OK) {
-            (void)lz2_theta_pop_to(c->th, saved);
+    for (i = 0u; i < nargs; i += 1u) {
+        if (inf_tbl_term(c->a, args, i, &argbuf[i]) != LZ_OK) {
             return lz2_v_err(LZ_E_BAD_REF, ctor);
         }
-        if (lz2_app(c->a, acc, a, &nx) != LZ_OK) {
-            (void)lz2_theta_pop_to(c->th, saved);
-            return lz2_v_err(LZ_E_ARENA_FULL, ctor);
-        }
-        acc = nx;
     }
-
-    for (k = nargs; k < n_binds; k += 1u) {
-        lz2_term layer = LZ2_TERM_NONE;
-        lz2_term dom = LZ2_TERM_NONE;
-        lz2_term pi = LZ2_TERM_NONE;
-        lz2_err e;
-
-        e = lz2_theta_push_ex(c->a, c->th, cur, 0u, NULL);
-        if (e != LZ_OK) {
-            (void)lz2_theta_pop_to(c->th, saved);
-            return lz2_v_err(e, cur);
+    for (i = 0u; i < n_binds; i += 1u) {
+        lz2_term bod = LZ2_TERM_NONE;
+        if (lz2_try_binding_dom(c->a, cur, &doms[i]) != LZ_OK) {
+            return lz2_v_err(LZ_E_BAD_REF, cur);
         }
-        e = lz2_theta_lookup_ex(c->a, c->th, 0u, &layer);
-        if (e != LZ_OK) {
-            (void)lz2_theta_pop_to(c->th, saved);
-            return lz2_v_err(e, cur);
-        }
-        if (lz2_try_binding_dom(c->a, layer, &dom) != LZ_OK) {
-            (void)lz2_theta_pop_to(c->th, saved);
-            return lz2_v_err(LZ_E_BAD_REF, layer);
-        }
-        if (lz2_pi(c->a, dom, acc, 0u, &pi) != LZ_OK) {
-            (void)lz2_theta_pop_to(c->th, saved);
-            return lz2_v_err(LZ_E_ARENA_FULL, ctor);
-        }
-        acc = pi;
-
-        if (k + 1u < n_binds) {
-            lz2_term bod = LZ2_TERM_NONE;
+        if (i + 1u < n_binds) {
             if (lz2_try_binding_bod(c->a, cur, &bod) != LZ_OK ||
                 bod == (uint32_t)LZ2_TERM_NONE) {
-                (void)lz2_theta_pop_to(c->th, saved);
                 return lz2_v_err(LZ_E_BAD_REF, cur);
             }
             cur = bod;
         }
     }
-
-    (void)lz2_theta_pop_to(c->th, saved);
-    *out = acc;
+    e = inf_subst_prefix(c, body, n_binds, nargs, argbuf, &target);
+    if (e != LZ_OK) return lz2_v_err(e, ctor);
+    for (i = n_binds; i > nargs; i -= 1u) {
+        uint32_t y = i - 1u;
+        lz2_term dom = LZ2_TERM_NONE;
+        lz2_term pi = LZ2_TERM_NONE;
+        e = inf_subst_prefix(c, doms[y], y, nargs, argbuf, &dom);
+        if (e != LZ_OK) return lz2_v_err(e, ctor);
+        if (lz2_pi(c->a, dom, target, 0u, &pi) != LZ_OK) {
+            return lz2_v_err(LZ_E_ARENA_FULL, ctor);
+        }
+        target = pi;
+    }
+    *out = target;
     return lz2_v_yes();
 }
 
@@ -2056,7 +2198,6 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
     lz2_table params;
     lz2_table indices;
     lz2_table ctors;
-    lz2_table idxs;
     lz2_term stackbuf[LZ2_SIG_STACK_ARGS];
     uint32_t n_params = 0u;
     uint32_t n_indices = 0u;
@@ -2068,9 +2209,7 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
     uint32_t n_binds = 0u;
     uint32_t n_pos = 0u;
     uint32_t k;
-    lz2_term acc = LZ2_TERM_NONE;
     lz2_verdict v;
-    lz2_err e;
 
     if (lz2_try_construct_ind(c->a, t, &ind) != LZ_OK ||
         lz2_try_construct_idx(c->a, t, &idx) != LZ_OK ||
@@ -2102,7 +2241,7 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
     if (ctor != ind && n_binds == 0u && n_pos == 0u) {
         return lz2_v_inc(LZ2_CUT_LEVEL, ctor);
     }
-    if (n_binds < n_sig) return lz2_v_err(LZ_E_BAD_REF, ctor);
+    if (n_binds < n_params) return lz2_v_err(LZ_E_BAD_REF, ctor);
     /* D5 : `n_pos` must equal `n_sig` UNCONDITIONALLY.
      *
      * The old form `if (n_sig > 0u && n_pos != n_sig)` short-circuited the
@@ -2121,7 +2260,9 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
      *     App(w,w) with n_sig=0    => 1 != 0  BAD_REF  <- closed here
      */
     if (n_pos != n_sig) return lz2_v_err(LZ_E_BAD_REF, ctor);
-    if (nargs > n_sig) return lz2_v_err(LZ_E_BAD_REF, t);
+    v = inf_ctor_param_pos_ok(c, body, n_binds, n_params);
+    if (!lz2_v_is_yes(v)) return v;
+    if (nargs > n_binds) return lz2_v_err(LZ_E_BAD_REF, t);
 
     /* 每个实参都**是一个可读的项**（X-19：不让坏载荷流进后面）。 */
     for (k = 0u; k < nargs; k += 1u) {
@@ -2224,138 +2365,37 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
      *
      * \u26a0 \u8fd9\u4e00\u6b65**\u5fc5\u987b\u5728\u8fd4\u56de `I p\u0304 \u012b` \u4e4b\u524d** \u2014\u2014 \u5426\u5219\u90a3\u4e2a\u5b8c\u6574\u7c7b\u578b
      *   \u4f1a\u628a"\u8fd8\u9700\u8981\u5b57\u6bb5\u7684\u6784\u9020\u5b50"\u5192\u5145\u6210"\u5df2\u5b8c\u6210\u7684\u503c"\u3002 */
-    if (nargs < n_binds) {
-        return inf_construct_residual(c, ind, ctor, body, n_binds, nargs, args,
-                                      out);
-    }
-
-    /* ---- 饱和：**复用块 1** 的索引实例化 ---------------------------
-     *
-     * `lz2_construct_indices` 的契约要求 `nargs` **恰好**等于签名绑定数
-     * （B1-U0：不补参、不猜参）⇒ 只有饱和时才能调它。
-     *
-     * ##  CIC-B4：逐位参数类型检查**已补上**（H-B3-4 收口）
-     *
-     * B3 把这件事登记成缺口，理由写得很准：`args[j] : T_j` 直接比是**类别错**的
-     * （`T_j` 在"已推入前 j 个参数"的视角下，`args[j]` 的 infer 在外部视角下）。
-     * 补法是**把前 j 个实参按 Θ 逐层推入**，让两边的视角重合 —— 那件事现在是
-     * `argcheck.c` 的 `lz2_check_args_against_sig`（**复用**，不是本文件再写一份）。
-     *
-     * ### 三个必须写下来的视角事实（本文件调用它时缺一不可）
-     *
-     *   ① `sig`（`ctor`）在 arena 里是**外部视角**的项：它的自由 Var
-     *      `i` 指**调用者 Θ 的第 i 层**。⇒ 推入任何实参之前，要么 Θ 是空的，
-     *      要么先把签名整体换到外部视角。
-     *   ② 推入 `args[j]` 的那一格存的是 `infer(args[j])` —— 而它是在
-     *      **扩展后**的视角下推出来的（`argcheck.c` 的顺序）。**对非依赖的
-     *      实参，两种推法给出同一个项**；对依赖的实参（`x : A`），
-     *      `infer(x)` 在扩展视角下就是 `lift(A, …)` —— 正是第 j 层域要的东西。
-     *   ③ 于是"签名在第几层之外"与"Θ 已经推入了几层"**必须相等**。
-     *
-     * ### 本函数怎么保证 ①③
-     *
-     *   本函数的判断在**外部视角**做（`depth0` = 进入时的 Θ 深度，通常 0）：
-     *       a. `sigE = lift(ctor, depth0)`    —— 把签名链换到外部视角
-     *       b. `saved = depth0`，在**一个空 Θ 帧**上跑 `argcheck`（它自己 pop 回去）
-     *       c. `d = depth0 - saved` 必须是 **0**；不是 ⇒ 内部不变量坏（`LZ_E_INTERNAL`）
-     *
-     *   ⇒ 为什么**不**直接拿调用者的 Θ 跑：`argcheck` 每层 push 的是"实参的类型"，
-     *     而调用者 Θ 里已经有的那几层是**别的东西**（构造子签名第 0..j-1 层）。
-     *     混在一起数 `lift` 位移那一刻就会错位。⇒ 本函数先腾出一个空帧，
-     *     跑完再 pop 回去 —— 这既是③的前提，也是"Θ 只增不减"的栈帧语义
-     *     （`infer.h` 的 Q2 段落）。
-     *
-     * ### 失败方向
-     *
-     *   实参类型错 ⇒ `LZ_E_STUCK`（与 `inf_app` 同一条约定）。
-     *   **不会**造假 YES：结果只可能从下面"结果 = `App(App(…))`"那一步来，
-     *   而走不到那里。 */
-    if (nargs != n_sig) {
-        return inf_construct_residual(c, ind, ctor, body, n_binds, nargs, args, out);
-    }
-
-    if (nargs > (uint32_t)LZ2_SIG_STACK_ARGS) {
-        return lz2_v_err(LZ_E_ARENA_FULL, t);
-    }
-    for (k = 0u; k < nargs; k += 1u) {
-        if (inf_tbl_term(c->a, args, k, &stackbuf[k]) != LZ_OK) {
-            return lz2_v_err(LZ_E_BAD_REF, t);
-        }
-    }
-
-    {
+    /* 饱和点 = n_binds（params + fields），不再是 n_sig。标准 CIC 里索引
+     * 不是构造子的绑定器；args 依次给出 params 与 fields。 */
+    if (nargs == n_binds) {
         lz2_term sigE = LZ2_TERM_NONE;
         lz2_term argk[LZ2_SIG_STACK_ARGS];
         uint32_t used = 0u;
         uint32_t depth0 = lz2_theta_depth(c->th);
         uint32_t saved;
 
-        /* a. **两者都留在"调用时刻的 Θ 视角"，不做 lift**。
-         *
-         * `infer.h` 的调用者义务逐字写着：`sig` 与 `args` 全部由调用者在**调用时刻
-         * 的 Θ** 下解释；公开入口擅自 lift 会让"调用者已经对齐好"的情形**双重错位**。
-         *
-         * `` 修前把签名链与实参都 `lift(depth0)` 到外部视角，
-         * 但随后的 `lz2_check_args_against_sig` 仍在**深度 depth0 的 Θ** 下推实参类型
-         * ⇒ 一个被 lift 到 `Var(depth0)` 的实参**超出 Θ 的层数** ⇒
-         * `lz2_infer` 返回 `BAD_DEBRUIJN`。实测：非空 Θ 下任何带变量实参的 `Construct`
-         * 都被假拒，而同一夹具**直接**调 `argcheck` 是 YES —— 说明错的是调用方的
-         * 视图，不是被调方。
-         *
-         * 附带：`depth0 == 0` 时 `lz2_lift` 恒等，所以闭项/空 Θ 的行为完全不变
-         * （那正是既有测试覆盖的面，也是这个缺陷长期没被发现的原因）。 */
-        sigE = ctor;
-        for (k = 0u; k < nargs; k += 1u) {
-            argk[k] = stackbuf[k];
+        if (nargs > (uint32_t)LZ2_SIG_STACK_ARGS) {
+            return lz2_v_err(LZ_E_ARENA_FULL, t);
         }
-
-        /* b. 空 Θ 帧上跑逐位检查（`argcheck` 的出口**无条件** pop 回它的入口深度） */
+        for (k = 0u; k < nargs; k += 1u) {
+            if (inf_tbl_term(c->a, args, k, &stackbuf[k]) != LZ_OK) {
+                return lz2_v_err(LZ_E_BAD_REF, t);
+            }
+        }
+        sigE = ctor;
+        for (k = 0u; k < nargs; k += 1u) argk[k] = stackbuf[k];
         saved = depth0;
         v = lz2_check_args_against_sig(c->a, c->env, c->th, &c->dl,
                                        lz2_fuel_default(), sigE, argk, nargs,
                                        &used);
-        /* c. 视图必须回来（硬约束：Θ 深度等于入口值） */
         if (lz2_theta_depth(c->th) != saved) {
             return lz2_v_err(LZ_E_INTERNAL, t);
         }
         if (!lz2_v_is_yes(v)) return v;
-        if (used != nargs) {
-            /* YES 却少于 nargs ⇒ 签名链比实参数短 ⇒ 本函数上面的
-             * `n_binds >= n_sig == nargs` 已经排除 ⇒ 内部不变量坏。 */
-            return lz2_v_err(LZ_E_INTERNAL, t);
-        }
+        if (used != nargs) return lz2_v_err(LZ_E_INTERNAL, t);
     }
-    e = lz2_construct_indices(c->a, ind, idx, stackbuf, nargs, &idxs);
-    if (e != LZ_OK) return lz2_v_err(e, t);
-
-    /* **`idxs` 必须被真的用到**（否则"复用了块 1"退化成"调了它但没人看"，
-     * P-53：恒真的闸门不是控制）。⇒ 与 `args` 的对应位置逐位比：
-     * 不一致 ⇒ 块 1 的 S3 与这里的重建顺序分叉了 ⇒ **内部不变量坏**。 */
-    for (k = 0u; k < n_indices; k += 1u) {
-        uint32_t got = 0u;
-        lz2_term want = stackbuf[n_params + k];
-        if (lz2_table_get(c->a, idxs, k, &got) != LZ_OK) {
-            return lz2_v_err(LZ_E_INTERNAL, t);
-        }
-        v = lz2_inf_ty_eq(c, got, want);
-        /*  `lz2_inf_ty_eq` 在**预算耗尽**时返一个
-         * **干净的 INC**（审核探针实测：`inf_ty_eq(beta, Sort1)` 在 red=0/1 下 `kind=INC cut=FUEL has_err=0`）。
-         * 下一行若把它折成 `INTERNAL`，就是**把"判不了"当"错了"**。同文件 `926`/`1334` 就是先透传 INC。 */
-        if (lz2_v_is_inc(v)) return v;
-        if (!lz2_v_is_yes(v)) return lz2_v_err(LZ_E_INTERNAL, t);
-    }
-
-    /* 结果 = `App(App(…(I, a0), …), a_{n_sig-1})`。 */
-    acc = ind;
-    for (k = 0u; k < nargs; k += 1u) {
-        lz2_term nx = LZ2_TERM_NONE;
-        if (lz2_app(c->a, acc, stackbuf[k], &nx) != LZ_OK) {
-            return lz2_v_err(LZ_E_ARENA_FULL, t);
-        }
-        acc = nx;
-    }
-    *out = acc;
-    return lz2_v_yes();
+    return inf_construct_residual(c, ind, ctor, body, n_binds, nargs, args,
+                                  out);
 }
 
 /* =====================================================================
@@ -2645,21 +2685,18 @@ static lz2_err inf_pi_at(inf_ctx *c, lz2_term pi0, uint32_t k,
  *  **诚实边界 H-B10-6**：`inf_fresh_var` 仍被 `inf_case_target` 使用（S6 的
  *   `w` 位置的 `ā`）。本函数不再用它 ⇒ 那个 `(void)n_indices` 的旧参数也删了。 */
 static lz2_err inf_case_instantiate(inf_ctx *c, lz2_term ind, uint32_t k,
-                                    uint32_t n_binds, uint32_t n_a,
-                                    lz2_table *out_indices) {
+                                    uint32_t n_binds, lz2_table *out_indices) {
     lz2_term buf[LZ2_SIG_STACK_ARGS];
     uint32_t i;
 
-    if (n_a > (uint32_t)LZ2_SIG_STACK_ARGS) return LZ_E_ARENA_FULL;
-    /* 位置向量引用的是签名链的前 `n_a` 层 ⇒ 链必须至少有 `n_a` 层。
-     * （`n_binds >= n_params + n_indices` 已由调用点查过；这里再挡一次是因为
-     *  下标 `n_binds - 1 - i` 在 `n_binds < n_a` 时是 uint32 **下溢**。） */
-    if (n_binds < n_a) return LZ_E_BAD_REF;
-    for (i = 0u; i < n_a; i += 1u) {
+    if (n_binds > (uint32_t)LZ2_SIG_STACK_ARGS) return LZ_E_ARENA_FULL;
+    /* 标准 CIC：构造子的全部绑定器（params + fields）都是符号实参；返回
+     * 索引是这些实参的函数。旧式（索引也是绑定器）同样在这里被覆盖。 */
+    for (i = 0u; i < n_binds; i += 1u) {
         lz2_err e = lz2_var(c->a, n_binds - 1u - i, &buf[i]);
         if (e != LZ_OK) return e;
     }
-    return lz2_construct_indices(c->a, ind, k, buf, n_a, out_indices);
+    return lz2_construct_indices(c->a, ind, k, buf, n_binds, out_indices);
 }
 
 /* S6：`T_k = P[ y_i := indices_k[i] ][ w := Construct(I, k, ā) ]`。
@@ -2673,72 +2710,26 @@ static lz2_err inf_case_instantiate(inf_ctx *c, lz2_term ind, uint32_t k,
  *   直接建应用串也行，但那要多一次 `conv` 的归约（更多 fuel ⇒ 更多 INC），
  *   而 S7 要的正是"同一个视角下的两个 `Π` 链"。 */
 static lz2_err inf_case_target(inf_ctx *c, lz2_term ind, uint32_t k,
-                               lz2_term body, lz2_table idxk, uint32_t n_a,
+                               lz2_term body, lz2_table idxk,
                                uint32_t n_indices, uint32_t n_binds,
                                lz2_term *out) {
-    lz2_term rev[LZ2_SIG_STACK_ARGS];
-    lz2_term with_y = LZ2_TERM_NONE;
+    lz2_term vals[LZ2_SIG_STACK_ARGS];
     lz2_term cons = LZ2_TERM_NONE;
     lz2_table targs;
     uint32_t i;
     lz2_err e;
 
-    if (n_a > (uint32_t)LZ2_SIG_STACK_ARGS) return LZ_E_ARENA_FULL;
-    /*  **CIC-B9 修的 bug**：`idxk` 的长度是 `n_indices`（`lz2_construct_indices`
-     *   的交付物），**不是** `n_a`（= 参数 + 索引）。
-     *   修前这里写 `for (i = 0; i < n_a; ...) lz2_table_get(idxk, i, ...)`
-     *   ⇒ 一旦 `n_params > 0`（`Vec A n` 这种），`i = n_indices` 立刻越界
-     *   ⇒ `BAD_REF` ⇒ `inf_case` 把 S6 报成 `STUCK`。
-     *   实测 修前 `probe_b9_case3.c`：`n_a=1`,`n_indices=0` ⇒ `get(idxk,0)`
-     *   就 BAD_REF ⇒ S6 恒失败 ⇒ **S6/S7 从来没有被跑到过**。
-     *   ⇒ 这解释了"断言数为 0"的一种可能：**不是夹具写不出，是实现越界**。 */
-    if (n_indices > n_a) return LZ_E_BAD_REF;
-
-    for (i = 0u; i < n_indices; i += 1u) {
-        uint32_t v = 0u;
-        if (lz2_table_get(c->a, idxk, i, &v) != LZ_OK) return LZ_E_BAD_REF;
-        if (v == (uint32_t)LZ2_TERM_NONE) return LZ_E_BAD_REF;
-        rev[n_a - 1u - i] = (lz2_term)v;      /* `subst.h`: args[0] = Var 0 */
+    if (n_indices + 1u > (uint32_t)LZ2_SIG_STACK_ARGS ||
+        n_binds > (uint32_t)LZ2_SIG_STACK_ARGS) {
+        return LZ_E_ARENA_FULL;
     }
-    /* 参数位置（前 `n_a - n_indices` 个）—— 这些 `y` 不在 `indices_k` 里，
-     * 它们的 binder 由 S7 的 `Π` 链承担。
-     *
-     *  **CIC-B10 改**：旧版在这里填**新 `Var`**（`inf_fresh_var` =
-     *   `Var(theta_depth)`）。那造出的是一批**不指向任何东西**的 Var：
-     *   它们在 S7 被套进 `Π` 链，再交给 `lz2_conv` 与分支体的类型比，
-     *   而 `lz2_conv` 比的是**编号**（`conv.c:146-150`）⇒ 两侧编号**恰好**
-     *   都是 `theta_depth` ⇒ **碰巧相等**的 YES（U-18 的形态）。
-     *
-     *   现在填签名自己的绑定（与 S5 同一条规律）：`y_j = Var(n_binds-1-j)`。
-     *   ⇒ 这些 Var **指得到东西**（S7 的 `Π` 链就是它们的 binder），
-     *     于是"两侧编号相等"变成**视角正确**，而不是巧合。 */
-    for (i = n_indices; i < n_a; i += 1u) {
-        if (n_binds < n_a) return LZ_E_BAD_REF;
-        e = lz2_var(c->a, n_binds - 1u - i, &rev[n_a - 1u - i]);
-        if (e != LZ_OK) return e;
-    }
-
-    /* 先代 `y`（`k = n_a`）。`n_a == 0` ⇒ 恒等且不分配。 */
-    e = lz2_subst_var(c->a, body, n_a, rev, &with_y);
-    if (e != LZ_OK) return e;
-
-    /* 再代 `w`（`k = 1`），代成 `Construct(I, k, ā)`。
-     *
-     *  **CIC-B10 改**：`ā` 原来是 `n_a` 个**新 `Var`**（与上面同一族幽灵 Var）。
-     *   现在填签名自己的绑定 —— `ā[q] = Var(n_binds-1-q)`。
-     *   ⇒ `Construct(I,k,ā)` 一旦被 `infer` 到，`lz2_construct_indices` 会把
-     *     它算回 `Indices_k`（那正是 `Construct` 的规则），于是
-     *     `T_k[w := Construct(…)]` 与 S5 的 `Idx_k` **同一视角、同一编号**。 */
+    /*  `Construct(I, k, b̄)`：b̄ 是构造子的全部绑定器变量。 */
     targs.mark = (size_t)-1;
     targs.head = 0u;
     e = lz2_table_new(c->a, &targs);
     if (e != LZ_OK) return e;
-    for (i = 0u; i < n_a; i += 1u) {
+    for (i = 0u; i < n_binds; i += 1u) {
         lz2_term fv = LZ2_TERM_NONE;
-        if (n_binds < n_a) {
-            lz2_table_discard(c->a, &targs);
-            return LZ_E_BAD_REF;
-        }
         e = lz2_var(c->a, n_binds - 1u - i, &fv);
         if (e == LZ_OK) e = lz2_fill(c->a, &targs, fv);
         if (e != LZ_OK) {
@@ -2751,12 +2742,18 @@ static lz2_err inf_case_target(inf_ctx *c, lz2_term ind, uint32_t k,
         lz2_table_discard(c->a, &targs);
         return e;
     }
-    {
-        lz2_term one[1];
-        one[0] = cons;
-        e = lz2_subst_var(c->a, with_y, 1u, one, out);
+
+    /* P 处在 `n_indices + 1` 个绑定器之下（`y_1..y_n, w`，w 最内层）。
+     * 按绑定器从外到内给实参：y_j → indices_k[j-1]，w → Construct。 */
+    for (i = 0u; i < n_indices; i += 1u) {
+        uint32_t v = 0u;
+        if (lz2_table_get(c->a, idxk, i, &v) != LZ_OK) return LZ_E_BAD_REF;
+        if (v == (uint32_t)LZ2_TERM_NONE) return LZ_E_BAD_REF;
+        vals[i] = (lz2_term)v;
     }
-    return e;
+    vals[n_indices] = cons;
+    return inf_subst_prefix(c, body, n_indices + 1u, n_indices + 1u, vals,
+                            out);
 }
 
 /* S7：分支 k 的期望类型 = `T_k` 外套构造子签名的 `Π` 链（**逆序**套）。
@@ -3114,7 +3111,8 @@ static lz2_verdict inf_case_branch(inf_ctx *c, lz2_table branches, uint32_t k,
                                    lz2_term ctor, uint32_t n_binds,
                                    lz2_term target, lz2_table idxk,
                                    uint32_t n_indices,
-                                   const lz2_term *actual) {
+                                   const lz2_term *actual,
+                                   int force_reach) {
     lz2_term br = LZ2_TERM_NONE;
     lz2_term br_ty = LZ2_TERM_NONE;
     lz2_term want = LZ2_TERM_NONE;
@@ -3126,13 +3124,19 @@ static lz2_verdict inf_case_branch(inf_ctx *c, lz2_table branches, uint32_t k,
         return lz2_v_err(LZ_E_BAD_REF, 0u);
     }
 
-    /* ② 可达性（**不豁免**：不可达也要判出来） */
-    v = lz2_inf_case_matches(c, idxk, n_indices, actual);
-    if (!lz2_v_is_yes(v)) {
-        /* NO ⇒ 不可达（D5）：Case 类型照常算，本分支不需要类型。
-         * INC ⇒ 判不了 ⇒ **原样传出**（D6：INC 不是 NO）。 */
-        if (lz2_v_is_inc(v)) return v;
-        return lz2_v_yes();
+    /* ② 可达性（**不豁免**：不可达也要判出来）。
+     * 若被消去项本身就是**第 k 个构造子**的实例，这个分支必然可达：即使
+     * 索引项含构造子绑定变量、`conv` 对符号索引判不了，也直接检查分支体。
+     * 此时其它构造子的分支在该具体实例上永远不被 ι 选中（`force_reach < 0`）。 */
+    if (force_reach < 0) return lz2_v_yes();
+    if (force_reach == 0) {
+        v = lz2_inf_case_matches(c, idxk, n_indices, actual);
+        if (!lz2_v_is_yes(v)) {
+            /* NO ⇒ 不可达（D5）：Case 类型照常算，本分支不需要类型。
+             * INC ⇒ 判不了 ⇒ **原样传出**（D6：INC 不是 NO）。 */
+            if (lz2_v_is_inc(v)) return v;
+            return lz2_v_yes();
+        }
     }
 
     /* ③ 可达 ⇒ 必须真的是那个类型 */
@@ -3273,6 +3277,8 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
     uint32_t n_params = 0u;
     uint32_t n_indices = 0u;
     uint32_t n_ctors = 0u;
+    int scrut_is_ctor = 0;
+    uint32_t scrut_idx = 0u;
     lz2_verdict v;
     lz2_err e;
 
@@ -3436,6 +3442,23 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
     if (!lz2_v_is_yes(v)) return v;
     if (n_a != n_params + n_indices) return lz2_v_err(LZ_E_BAD_REF, s_w);
 
+    /* 被消去项若是构造子实例，则它对应的那个分支必然可达；否则符号索引
+     * 的可达性由 D5 判（对计算索引可能给 INC）。这保证 `Case` 能消去一个
+     * 索引归纳的具体构造子（iota 用的正是该分支）。 */
+    {
+        lz2_term hd = lz2_get_app_fn(c->a, scrut);
+        if (lz2_is_construct(c->a, hd)) {
+            lz2_term cind = LZ2_TERM_NONE;
+            uint32_t cidx = 0u;
+            if (lz2_try_construct_ind(c->a, hd, &cind) == LZ_OK &&
+                lz2_try_construct_idx(c->a, hd, &cidx) == LZ_OK &&
+                cind == ind) {
+                scrut_is_ctor = 1;
+                scrut_idx = cidx;
+            }
+        }
+    }
+
     /* ---- ④ (S2)：motive 的类型必须是一条至少 `m+1` 层的 `Π` 链 -------- */
     {
         lz2_term m_ty = LZ2_TERM_NONE;
@@ -3567,17 +3590,13 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
              *   `rev_args`、`argcheck.c` 的 `ac_subst_prefix`）都是**先倒序**。 */
             if (n_indices > 0u) {
                 lz2_term inst = LZ2_TERM_NONE;
-                lz2_term rev[LZ2_SIG_STACK_ARGS];
-                uint32_t ri;
                 lz2_err se;
 
                 if (n_indices > (uint32_t)LZ2_SIG_STACK_ARGS) {
                     return lz2_v_inc(LZ2_CUT_RESOURCE, motive);
                 }
-                for (ri = 0u; ri < n_indices; ri += 1u) {
-                    rev[ri] = (lz2_term)scap[n_params + (n_indices - 1u - ri)];
-                }
-                se = lz2_subst_var(c->a, dchk, n_indices, rev, &inst);
+                se = inf_subst_prefix(c, dchk, n_indices, n_indices,
+                                      scap + n_params, &inst);
                 if (se != LZ_OK) return lz2_v_err(se, motive);
                 dchk = inst;
             }
@@ -3635,24 +3654,30 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
              *  顺序：`n_binds` 来自上面的签名读取 ⇒ S5 **必须**在它之后
              *   （CIC-B10：旧版 S5 不需要绑定数，新版需要 —— 绑定的编号就是
              *    实参向量的编号）。*/
-            e = inf_case_instantiate(c, ind, i, n_binds, n_a, &idxk);
+            e = inf_case_instantiate(c, ind, i, n_binds, &idxk);
             if (e != LZ_OK) return lz2_v_err(e, t);
-            /* 签名形状与 `Ind` 声明必须自洽（与 `inf_ind_sort` 三条同源） */
-            if (n_binds < n_params + n_indices) {
+            /* 签名形状与 `Ind` 声明必须自洽（标准 CIC：绑定器只需覆盖
+             * params；结果位置数仍需恰好 n_params + n_indices）。 */
+            if (n_binds < n_params) {
                 return lz2_v_err(LZ_E_BAD_REF, ctor);
             }
-            if (n_params + n_indices > 0u && n_pos != n_params + n_indices) {
+            if (n_pos != n_params + n_indices) {
                 return lz2_v_err(LZ_E_BAD_REF, ctor);
             }
+            v = inf_ctor_param_pos_ok(c, cb, n_binds, n_params);
+            if (!lz2_v_is_yes(v)) return v;
 
-            /* S6：`T_k = P[y := indices_k][w := Construct(I,k,ā)]` */
-            e = inf_case_target(c, ind, i, body, idxk, n_a, n_indices,
+            /* S6：`T_k = P[y := indices_k][w := Construct(I,k,b̄)]` */
+            e = inf_case_target(c, ind, i, body, idxk, n_indices,
                                 n_binds, &target);
             if (e != LZ_OK) return lz2_v_err(e, ctor);
 
             /* S7 + ⑦ 与分支比（含 D3/D5 的可达性处理） */
             v = inf_case_branch(c, branches, i, ctor, n_binds, target, idxk,
-                                n_indices, scap + n_params);
+                                n_indices, scap + n_params,
+                                (scrut_is_ctor != 0)
+                                    ? ((scrut_idx == i) ? 1 : -1)
+                                    : 0);
             if (!lz2_v_is_yes(v)) return v;
         }
     }

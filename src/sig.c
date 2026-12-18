@@ -158,6 +158,90 @@ static lz2_err table_n(const lz2_arena *a, lz2_table t, uint32_t *out) {
 /* ① 形状校验                                                     */
 /* ------------------------------------------------------------------ */
 
+/* 项的自由变量是否都落在 `n_binds` 个构造子绑定器之内（允许项内部自己的
+ * binder 加深）。返回 1 = 全部在作用域内；0 = 有越界自由变量或形状无法确认。
+ *
+ * 标准 CIC 的索引实参是任意项，但只能是 params/fields 的函数；一个游离的
+ * `Var 5` 会让结果类型指到声明之外。这里只做作用域检查，不做类型检查。 */
+static int term_scope_ok(const lz2_arena *a, lz2_term t, uint32_t n_binds,
+                         uint32_t depth, uint32_t budget) {
+    const struct lz2_tnode *n;
+    uint32_t i, len;
+
+    if (budget == 0u) return 0;
+    if (t == LZ2_TERM_NONE) return 0;
+    n = lz2_get(a, t);
+    if (n == NULL) return 0;
+    switch ((lz2_tag)n->tag) {
+    case LZ2_T_SORT:
+    case LZ2_T_CONST:
+    case LZ2_T_IND:
+        return 1;
+    case LZ2_T_VAR:
+        return ((uint64_t)n->a < (uint64_t)n_binds + (uint64_t)depth) ? 1 : 0;
+    case LZ2_T_APP:
+        return term_scope_ok(a, (lz2_term)n->a, n_binds, depth, budget - 1u) &&
+               term_scope_ok(a, (lz2_term)n->b, n_binds, depth, budget - 1u);
+    case LZ2_T_PI:
+    case LZ2_T_LAM:
+        return term_scope_ok(a, (lz2_term)n->a, n_binds, depth, budget - 1u) &&
+               term_scope_ok(a, (lz2_term)n->b, n_binds, depth + 1u,
+                             budget - 1u);
+    case LZ2_T_LETIN:
+        return term_scope_ok(a, (lz2_term)n->a, n_binds, depth, budget - 1u) &&
+               term_scope_ok(a, (lz2_term)n->b, n_binds, depth, budget - 1u) &&
+               term_scope_ok(a, (lz2_term)n->c, n_binds, depth + 1u,
+                             budget - 1u);
+    case LZ2_T_CONSTRUCT: {
+        lz2_table args;
+        if (lz2_try_construct_args(a, t, &args) != LZ_OK) return 0;
+        if (lz2_table_len_ex(a, args, &len) != LZ_OK) return 0;
+        for (i = 0u; i < len; i += 1u) {
+            uint32_t v = 0u;
+            if (lz2_table_get(a, args, i, &v) != LZ_OK) return 0;
+            if (!term_scope_ok(a, (lz2_term)v, n_binds, depth, budget - 1u)) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    case LZ2_T_CASE: {
+        lz2_term m = LZ2_TERM_NONE, s = LZ2_TERM_NONE;
+        lz2_table brs;
+        if (lz2_try_case_motive(a, t, &m) != LZ_OK) return 0;
+        if (lz2_try_case_scrut(a, t, &s) != LZ_OK) return 0;
+        if (lz2_try_case_branches(a, t, &brs) != LZ_OK) return 0;
+        if (!term_scope_ok(a, m, n_binds, depth, budget - 1u)) return 0;
+        if (!term_scope_ok(a, s, n_binds, depth, budget - 1u)) return 0;
+        if (lz2_table_len_ex(a, brs, &len) != LZ_OK) return 0;
+        for (i = 0u; i < len; i += 1u) {
+            uint32_t v = 0u;
+            if (lz2_table_get(a, brs, i, &v) != LZ_OK) return 0;
+            if (!term_scope_ok(a, (lz2_term)v, n_binds, depth, budget - 1u)) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    case LZ2_T_FIX: {
+        lz2_table refs;
+        if (lz2_try_fix_refs(a, t, &refs) != LZ_OK) return 0;
+        if (lz2_table_len_ex(a, refs, &len) != LZ_OK) return 0;
+        for (i = 0u; i < len; i += 1u) {
+            uint32_t v = 0u;
+            if (lz2_table_get(a, refs, i, &v) != LZ_OK) return 0;
+            if (!term_scope_ok(a, (lz2_term)v, n_binds, depth, budget - 1u)) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    case LZ2_TAG_COUNT:
+        return 0;
+    }
+    return 0;
+}
+
 /* 单条构造子签名的形状检查。
  *
  *     Pi 链（k 层）→ 体 = App(…(App(I, p1)…, pm), i1 … in)
@@ -189,11 +273,13 @@ static lz2_err ctor_shape_ok(const lz2_arena *a, lz2_term ctor,
     uint32_t n_binds = 0u;
     uint32_t n_pos = 0u;
 
-    if (!lz2_is_pi(a, ctor)) return LZ_E_BAD_REF;
+    /* 标准 CIC：绑定器只要求覆盖 params；零参数族允许零绑定器的构造子
+     * （此时 ctor 直接是返回类型应用串）。 */
     if (pi_chain_bod(a, ctor, a->nterms, &body, &n_binds) != LZ_OK) {
         return LZ_E_BAD_REF;
     }
-    (void)n_binds;   /* 绑定数不在这里约束：它由构造子自己决定，在代入时判 */
+    if (n_binds < n_params) return LZ_E_BAD_REF;
+    (void)n_binds;   /* 绑定数不在这里约束：字段绑定器任意多 */
 
     /* ② 体是应用串 */
     if (app_head(a, body, &fn, &n_pos) != LZ_OK) return LZ_E_BAD_REF;
@@ -226,7 +312,7 @@ static lz2_err ctor_shape_ok(const lz2_arena *a, lz2_term ctor,
      *
      * `n_binds` 是整条链的层数（含只在造值里出现的 x / xs），而位置项只引用其中的前 m
      * 个 ⇒ 用 `n_binds` 定位，用 `n_params` 限个数。 */
-    if (n_params > 0u) {
+    {
         lz2_term pos[LZ2_SIG_STACK_ARGS];
         uint32_t j;
         int ovf = 0;
@@ -242,6 +328,12 @@ static lz2_err ctor_shape_ok(const lz2_arena *a, lz2_term ctor,
             uint32_t want = n_binds - 1u - j;
             if (nd == NULL) return LZ_E_BAD_REF;
             if (nd->tag != (uint8_t)LZ2_T_VAR || (uint32_t)nd->a != want) {
+                return LZ_E_BAD_REF;
+            }
+        }
+        /* 索引实参可以是任意计算项，但自由变量必须落在构造子绑定器之内。 */
+        for (j = n_params; j < n_pos; j += 1u) {
+            if (!term_scope_ok(a, pos[j], n_binds, 0u, 256u)) {
                 return LZ_E_BAD_REF;
             }
         }
