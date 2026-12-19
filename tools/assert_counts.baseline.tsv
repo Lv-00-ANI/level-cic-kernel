@@ -134,6 +134,7 @@ test_term.c	47
 test_theta_args.c	77
 test_theta_views.c	97
 test_universe_const.c	110
+test_universe_ind.c	49
 test_universe_obj.c	47
 test_whnf.c	39
 test_whnf_cache.c	27

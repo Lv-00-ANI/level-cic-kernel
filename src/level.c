@@ -1722,3 +1722,9 @@ lz2_err lz2_level_subst_params(lz2_arena *a, lz2_lvl l,
     if (nargs != 0u && args == NULL) return LZ_E_INTERNAL;
     return level_subst_rec(a, l, args, nargs, 0u, out);
 }
+
+lz2_err lz2_level_scope_check(const lz2_arena *a, lz2_lscope sc, lz2_lvl l)
+{
+    if (a == NULL) return LZ_E_INTERNAL;
+    return level_scope_ok(a, sc, l);
+}

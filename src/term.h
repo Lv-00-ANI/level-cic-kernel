@@ -486,6 +486,12 @@ lz2_err lz2_term_instantiate_levels(lz2_arena *a, lz2_lvl_ws *ws,
                                     const lz2_lvl *args, uint32_t nargs,
                                     lz2_lscope tmpl_scope,
                                     lz2_term *out);
+
+/* P5: every level `param i` occurring in a Sort level or Const level-argument
+ * list of `t` must satisfy i < sc.n_params.  Ind tables/arity of a root Ind are
+ * checked with nested Ind nodes treated as leaves (self references are legal). */
+lz2_err lz2_term_level_scope_check(const lz2_arena *a, lz2_lscope sc,
+                                   lz2_term t);
 lz2_err lz2_pi(lz2_arena *a, lz2_term dom, lz2_term cod, uint32_t name,
                lz2_term *out);
 lz2_err lz2_lam(lz2_arena *a, lz2_term dom, lz2_term bod, uint32_t name,

@@ -608,20 +608,32 @@ static lz2_err rw_ind(lz2_arena *a, lz2_term e, lz2_rewrite_fn f, void *ctx,
     err = lz2_try_ind_ctors(a, e, &tin[2]);
     if (err != LZ_OK) return err;
 
-    /*  **arity 原样带上。**
+    /*  **arity 随重建保留，并在 P5 一并遍历。**
      *
      *  重建 `Ind` 必须给出与原件相同的 `d`，否则 `lift` / 代换会把一个
      *  `Nat : Sort 1` 变成 `Nat : 未声明` —— 一个静默的语义降级（宇宙从
      *  `Type 0` 掉回"推不出"）。`lz2_struct_eq` 把 `d` 算进结构，所以
      *  "重建后仍与原件结构相等"这条判据也会当场变红。
      *
-     *  **诚实边界**：arity **不参与**本函数的遍历 —— 它不像三张表那样被
-     *  lift / 代换。对今天的声明形态够用（arity 的共域是 `Sort l`，`l` 是
-     *  具体层级；参数域里的 `Var` 指向 `Ind` 外层，而 `Ind` 本身不开 binder
-     *  ⇒ 顶层 lift 不变，嵌套在 binder 之下时会滞留旧视角）。把它也重走一遍
-     *  需要给 arity 一个"与表元同层"的遍历位置；那是下一步，不是本次改动。 */
+     *  P5: arity 是层级模板的一部分（可能含 level param），与三张表处于同一
+     *  外层 binder 偏移下。若它因 lift/subst/level 实例化而改变，下面的
+     *  `lz2_ind_decl` 会用新 arity 重建节点。 */
     err = lz2_try_ind_arity(a, e, &arity);
     if (err != LZ_OK) return err;
+    /* P5: the arity is a term too.  It may contain level parameters (P5
+     * levelParams templates) and free term variables of enclosing binders
+     * (when the Ind sits under a binder).  Traverse it at the same offset as
+     * the Ind node's other table elements; a changed arity is rebuilt with
+     * lz2_ind_decl below. */
+    if (arity != LZ2_TERM_NONE) {
+        lz2_term narity = LZ2_TERM_NONE;
+        err = lz2_rewrite_d(a, arity, f, ctx, &narity, depth + 1u, offset);
+        if (err != LZ_OK) return err;
+        if (!lz2_struct_eq(a, narity, arity)) {
+            arity = narity;
+            changed = 1;
+        }
+    }
 
     for (s = 0u; s < 3u; s += 1u) {
         uint32_t j;

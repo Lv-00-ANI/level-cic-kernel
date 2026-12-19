@@ -1039,6 +1039,14 @@ static lz2_err term_level_param_scan(const lz2_arena *a, lz2_term t, int *has)
                 break;
             case LZ2_T_IND: {
                 uint32_t f;
+                /* P5: the arity (d) is a term template and may contain level
+                 * parameters just like the constructor tables. */
+                if (n->d != 0u) {
+                    if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) {
+                        *has = 1; return LZ_OK;
+                    }
+                    stk[sp++] = (lz2_term)n->d;
+                }
                 for (f = 0u; f < 3u; f += 1u) {
                     uint32_t hd = (f == 0u) ? n->a : (f == 1u) ? n->b : n->c;
                     lz2_table tb = lz2_table_view(a, hd);
@@ -1070,12 +1078,170 @@ static lz2_err term_level_param_scan(const lz2_arena *a, lz2_term t, int *has)
     return LZ_OK;
 }
 
+/* P5: check every level parameter occurrence in a template against the
+ * current declaration scope.  Ind nodes are treated as leaves while walking
+ * (their tables may reference themselves through constructors); the root Ind
+ * itself is checked table-by-table. */
+static lz2_err scope_walk_children(const lz2_arena *a, lz2_lscope sc,
+                                   lz2_term t)
+{
+    lz2_term stk[LZ2_MAX_STRUCT_DEPTH * 4u];
+    uint32_t sp = 0u;
+    uint64_t steps = 0u, limit;
+    lz2_err e;
+
+    if (a == NULL) return LZ_E_INTERNAL;
+    limit = 4u * ((uint64_t)a->nterms + 1u) + 1024u;
+    stk[sp++] = t;
+    while (sp > 0u) {
+        lz2_term cur = stk[--sp];
+        const struct lz2_tnode *n;
+        if (++steps > limit) return LZ_E_DEPTH_EXCEEDED;
+        n = lz2_get(a, cur);
+        if (n == NULL) return LZ_E_BAD_REF;
+        if (n->tag == (uint8_t)LZ2_T_SORT) {
+            lz2_lvl lv = 0u;
+            if (lz2_try_sort_level(a, cur, &lv) != LZ_OK) return LZ_E_BAD_REF;
+            e = level_scope_check(a, sc, lv);
+            if (e != LZ_OK) return e;
+            continue;
+        }
+        if (n->tag == (uint8_t)LZ2_T_CONST) {
+            uint32_t cnt = lz2_const_level_count(a, cur), i;
+            for (i = 0u; i < cnt; i += 1u) {
+                lz2_lvl lv = 0u;
+                if (lz2_const_level_get(a, cur, i, &lv) != LZ_OK) {
+                    return LZ_E_BAD_REF;
+                }
+                e = level_scope_check(a, sc, lv);
+                if (e != LZ_OK) return e;
+            }
+            continue;
+        }
+        if (n->tag == (uint8_t)LZ2_T_IND) continue;   /* leaf (see above) */
+        if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) {
+            return LZ_E_DEPTH_EXCEEDED;
+        }
+        switch ((lz2_tag)n->tag) {
+            case LZ2_T_SORT:
+            case LZ2_T_CONST:
+                break;
+            case LZ2_T_VAR:
+                break;
+            case LZ2_T_PI:
+            case LZ2_T_LAM:
+            case LZ2_T_APP:
+                if (sp + 2u > (uint32_t)(sizeof stk / sizeof stk[0])) {
+                    return LZ_E_DEPTH_EXCEEDED;
+                }
+                stk[sp++] = n->a;
+                stk[sp++] = n->b;
+                break;
+            case LZ2_T_LETIN:
+                if (sp + 3u > (uint32_t)(sizeof stk / sizeof stk[0])) {
+                    return LZ_E_DEPTH_EXCEEDED;
+                }
+                stk[sp++] = n->a;
+                stk[sp++] = n->b;
+                stk[sp++] = n->c;
+                break;
+            case LZ2_T_CONSTRUCT: {
+                lz2_table tb = lz2_table_view(a, n->c);
+                uint32_t len = 0u, i, v = 0u;
+                stk[sp++] = n->a;
+                if (lz2_table_len_ex(a, tb, &len) != LZ_OK) return LZ_E_BAD_REF;
+                for (i = 0u; i < len; i += 1u) {
+                    if (lz2_table_get(a, tb, i, &v) != LZ_OK) return LZ_E_BAD_REF;
+                    if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) {
+                        return LZ_E_DEPTH_EXCEEDED;
+                    }
+                    stk[sp++] = (lz2_term)v;
+                }
+                break;
+            }
+            case LZ2_T_CASE: {
+                lz2_table tb = lz2_table_view(a, n->c);
+                uint32_t len = 0u, i, v = 0u;
+                if (sp + 2u > (uint32_t)(sizeof stk / sizeof stk[0])) {
+                    return LZ_E_DEPTH_EXCEEDED;
+                }
+                stk[sp++] = n->a;
+                stk[sp++] = n->b;
+                if (lz2_table_len_ex(a, tb, &len) != LZ_OK) return LZ_E_BAD_REF;
+                for (i = 0u; i < len; i += 1u) {
+                    if (lz2_table_get(a, tb, i, &v) != LZ_OK) return LZ_E_BAD_REF;
+                    if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) {
+                        return LZ_E_DEPTH_EXCEEDED;
+                    }
+                    stk[sp++] = (lz2_term)v;
+                }
+                break;
+            }
+            case LZ2_T_FIX: {
+                lz2_table tb = lz2_table_view(a, n->a);
+                uint32_t len = 0u, i, v = 0u;
+                if (lz2_table_len_ex(a, tb, &len) != LZ_OK) return LZ_E_BAD_REF;
+                for (i = 0u; i < len; i += 1u) {
+                    if (lz2_table_get(a, tb, i, &v) != LZ_OK) return LZ_E_BAD_REF;
+                    if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) {
+                        return LZ_E_DEPTH_EXCEEDED;
+                    }
+                    stk[sp++] = (lz2_term)v;
+                }
+                break;
+            }
+            case LZ2_T_IND:
+                break;
+            case LZ2_TAG_COUNT:
+                return LZ_E_INTERNAL;
+        }
+    }
+    return LZ_OK;
+}
+
+lz2_err lz2_term_level_scope_check(const lz2_arena *a, lz2_lscope sc,
+                                   lz2_term t)
+{
+    const struct lz2_tnode *n;
+    lz2_err e;
+    if (a == NULL) return LZ_E_INTERNAL;
+    n = lz2_get(a, t);
+    if (n == NULL) return LZ_E_BAD_REF;
+    if (n->tag != (uint8_t)LZ2_T_IND) return scope_walk_children(a, sc, t);
+    if (n->d != 0u) {
+        e = scope_walk_children(a, sc, (lz2_term)n->d);
+        if (e != LZ_OK) return e;
+    }
+    {
+        uint32_t f;
+        for (f = 0u; f < 3u; f += 1u) {
+            uint32_t hd = (f == 0u) ? n->a : (f == 1u) ? n->b : n->c;
+            lz2_table tb = lz2_table_view(a, hd);
+            uint32_t len = 0u, i, v = 0u;
+            if (lz2_table_len_ex(a, tb, &len) != LZ_OK) return LZ_E_BAD_REF;
+            for (i = 0u; i < len; i += 1u) {
+                if (lz2_table_get(a, tb, i, &v) != LZ_OK) return LZ_E_BAD_REF;
+                e = scope_walk_children(a, sc, (lz2_term)v);
+                if (e != LZ_OK) return e;
+            }
+        }
+    }
+    return LZ_OK;
+}
+
 typedef struct {
     lz2_arena      *a;
     const lz2_lvl  *args;
     uint32_t        nargs;
     lz2_err         err;
+    lz2_term        self_from;   /* P5: old Ind handle to replace */
+    lz2_term        self_to;     /* new Ind handle (backfilled tables) */
 } inst_lvl_ctx;
+
+static lz2_err inst_ind_levels(lz2_arena *a, lz2_lvl_ws *ws,
+                               lz2_term old_ind, const lz2_lvl *args,
+                               uint32_t nargs, lz2_lscope scope,
+                               lz2_term *out);
 
 static lz2_rewrite_result inst_lvl_cb(void *vctx, const lz2_arena *a,
                                       lz2_term e, uint32_t offset)
@@ -1090,6 +1256,16 @@ static lz2_rewrite_result inst_lvl_cb(void *vctx, const lz2_arena *a,
     if (c->err != LZ_OK) return r;
     n = lz2_get(a, e);
     if (n == NULL) { c->err = LZ_E_BAD_REF; return r; }
+
+    /* P5: within an Ind's tables, its self-occurrences must point at the new
+     * rebuilt Ind handle (otherwise an instantiated recursive constructor
+     * would still mention the template with free level parameters). */
+    if (n->tag == (uint8_t)LZ2_T_IND && c->self_from != LZ2_TERM_NONE &&
+        e == c->self_from) {
+        r.has_result = 1;
+        r.out = c->self_to;
+        return r;
+    }
 
     if (n->tag == (uint8_t)LZ2_T_SORT) {
         lz2_lvl oldlv = 0u, newlv = 0u;
@@ -1158,6 +1334,109 @@ static lz2_rewrite_result inst_lvl_cb(void *vctx, const lz2_arena *a,
     return r;
 }
 
+/* P5: instantiate a root Ind template while rebuilding its tables with self
+ * occurrences redirected to the new Ind handle.  The generic rw_ind leaves
+ * table elements that mention the old Ind untouched (to avoid cycles), so
+ * level instantiation needs this explicit one-level backfill. */
+static lz2_err inst_ind_levels(lz2_arena *a, lz2_lvl_ws *ws,
+                               lz2_term old_ind, const lz2_lvl *args,
+                               uint32_t nargs, lz2_lscope scope,
+                               lz2_term *out)
+{
+    lz2_table tin[3], tout[3];
+    uint32_t len[3], s, j;
+    lz2_term arity = LZ2_TERM_NONE, narity = LZ2_TERM_NONE;
+    lz2_term newind = LZ2_TERM_NONE;
+    lz2_err e;
+
+    e = lz2_try_ind_params(a, old_ind, &tin[0]);
+    if (e != LZ_OK) return e;
+    e = lz2_try_ind_indices(a, old_ind, &tin[1]);
+    if (e != LZ_OK) return e;
+    e = lz2_try_ind_ctors(a, old_ind, &tin[2]);
+    if (e != LZ_OK) return e;
+    e = lz2_try_ind_arity(a, old_ind, &arity);
+    if (e != LZ_OK) return e;
+
+    narity = arity;
+    if (arity != LZ2_TERM_NONE) {
+        e = lz2_term_instantiate_levels(a, ws, arity, args, nargs, scope,
+                                        &narity);
+        if (e != LZ_OK) return e;
+    }
+
+    /* params / indices must be strictly older than the new Ind node. */
+    for (s = 0u; s < 2u; s += 1u) {
+        e = lz2_table_len_ex(a, tin[s], &len[s]);
+        if (e != LZ_OK) return e;
+        e = lz2_table_new(a, &tout[s]);
+        if (e != LZ_OK) return e;
+        for (j = 0u; j < len[s]; j += 1u) {
+            uint32_t v = 0u;
+            lz2_term nv = LZ2_TERM_NONE;
+            inst_lvl_ctx ctx;
+            if (lz2_table_get(a, tin[s], j, &v) != LZ_OK) return LZ_E_BAD_REF;
+            ctx.a = a;
+            ctx.args = args;
+            ctx.nargs = nargs;
+            ctx.err = LZ_OK;
+            ctx.self_from = LZ2_TERM_NONE;
+            ctx.self_to = LZ2_TERM_NONE;
+            e = lz2_rewrite(a, (lz2_term)v, inst_lvl_cb, &ctx, &nv);
+            if (ctx.err != LZ_OK) return ctx.err;
+            if (e != LZ_OK) return e;
+            if (lz2_struct_eq(a, nv, (lz2_term)v)) nv = (lz2_term)v;
+            if (lz2_fill(a, &tout[s], (uint32_t)nv) != LZ_OK) {
+                return LZ_E_ARENA_FULL;
+            }
+        }
+    }
+
+    if (arity != LZ2_TERM_NONE) {
+        e = lz2_ind_decl_begin(a, narity, &newind);
+        if (e != LZ_OK) return e;
+    } else {
+        e = lz2_ind_begin(a, &newind);
+        if (e != LZ_OK) return e;
+    }
+
+    /* Constructor templates may mention the old Ind handle (recursion). */
+    {
+        s = 2u;
+        e = lz2_table_len_ex(a, tin[2], &len[2]);
+        if (e != LZ_OK) return e;
+        e = lz2_table_new(a, &tout[2]);
+        if (e != LZ_OK) return e;
+        for (j = 0u; j < len[2]; j += 1u) {
+            uint32_t v = 0u;
+            lz2_term nv = LZ2_TERM_NONE;
+            if (lz2_table_get(a, tin[2], j, &v) != LZ_OK) return LZ_E_BAD_REF;
+            if ((lz2_term)v == old_ind) {
+                nv = newind;
+            } else {
+                inst_lvl_ctx ctx;
+                ctx.a = a;
+                ctx.args = args;
+                ctx.nargs = nargs;
+                ctx.err = LZ_OK;
+                ctx.self_from = old_ind;
+                ctx.self_to = newind;
+                e = lz2_rewrite(a, (lz2_term)v, inst_lvl_cb, &ctx, &nv);
+                if (ctx.err != LZ_OK) return ctx.err;
+                if (e != LZ_OK) return e;
+                if (lz2_struct_eq(a, nv, (lz2_term)v)) nv = (lz2_term)v;
+            }
+            if (lz2_fill(a, &tout[2], (uint32_t)nv) != LZ_OK) {
+                return LZ_E_ARENA_FULL;
+            }
+        }
+    }
+    e = lz2_ind_set_tables(a, newind, tout[0], tout[1], tout[2]);
+    if (e != LZ_OK) return e;
+    *out = newind;
+    return LZ_OK;
+}
+
 lz2_err lz2_term_instantiate_levels(lz2_arena *a, lz2_lvl_ws *ws,
                                     lz2_term tmpl,
                                     const lz2_lvl *args, uint32_t nargs,
@@ -1183,10 +1462,19 @@ lz2_err lz2_term_instantiate_levels(lz2_arena *a, lz2_lvl_ws *ws,
     if (e != LZ_OK) return e;
     if (!has) { *out = tmpl; return LZ_OK; }
 
+    {
+        const struct lz2_tnode *tn = lz2_get(a, tmpl);
+        if (tn != NULL && tn->tag == (uint8_t)LZ2_T_IND) {
+            return inst_ind_levels(a, ws, tmpl, args, nargs, tmpl_scope, out);
+        }
+    }
+
     ctx.a = a;
     ctx.args = args;
     ctx.nargs = nargs;
     ctx.err = LZ_OK;
+    ctx.self_from = LZ2_TERM_NONE;
+    ctx.self_to = LZ2_TERM_NONE;
     e = lz2_rewrite(a, tmpl, inst_lvl_cb, &ctx, &res);
     if (ctx.err != LZ_OK) return ctx.err;
     if (e != LZ_OK) return e;

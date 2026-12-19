@@ -447,7 +447,7 @@ static lz2_verdict whnf_to_sort(inf_ctx *c, lz2_term t, lz2_term *out) {
             if (lz2_try_bvar_idx(c->a, t, &vi) == LZ_OK &&
                 lz2_level_of_pi_of_var_layer(c->a, c->th, vi,
                                              scratch, ns, &lv) == LZ_OK &&
-                lz2_sort(c->a, lv, out) == LZ_OK) {
+                lz2_sort_scoped(c->a, c->level_scope, lv, out) == LZ_OK) {
                 return lz2_v_yes();
             }
         }
@@ -511,8 +511,8 @@ static lz2_verdict inf_sort(inf_ctx *c, lz2_lvl l, lz2_term *out) {
         lz2_err e = lz2_level_succ_ex(c->a, l, &s);
         if (e == LZ2_E_LEVEL_OVERFLOW) return lz2_v_inc(LZ2_CUT_LEVEL, 0u);
         if (e != LZ_OK) return lz2_v_err(e, 0u);
-        return lz2_sort(c->a, s, out) == LZ_OK ? lz2_v_yes()
-                                               : lz2_v_err(LZ_E_ARENA_FULL, 0u);
+        e = lz2_sort_scoped(c->a, c->level_scope, s, out);
+        return e == LZ_OK ? lz2_v_yes() : lz2_v_err(e, 0u);
     }
 }
 
@@ -566,12 +566,21 @@ static lz2_verdict inf_const(inf_ctx *c, lz2_term t, uint32_t obj,
         for (i = 0u; i < arity; i += 1u) {
             e = lz2_const_level_get(c->a, t, i, &cargs[i]);
             if (e != LZ_OK) return lz2_v_err(e, t);
+            /* P5: a parameter in an argument belongs to the *current* scope,
+             * not to the constant's template scope. */
+            e = lz2_level_scope_check(c->a, c->level_scope, cargs[i]);
+            if (e != LZ_OK) return lz2_v_err(e, t);
         }
         sc.n_params = arity;
         e = lz2_term_instantiate_levels(c->a, &c->lws, tmpl,
                                         cargs, arity, sc, &inst);
         if (e != LZ_OK) return lz2_v_err(e, t);
         tmpl = inst;
+    }
+    if (c->level_scope.n_params != 0u || arity != 0u ||
+        (tn->flags & (uint8_t)LZ2_F_CONST_LVLS) != 0u) {
+        lz2_err se = lz2_term_level_scope_check(c->a, c->level_scope, tmpl);
+        if (se != LZ_OK) return lz2_v_err(se, t);
     }
     *out = tmpl;
     return lz2_v_yes();
@@ -814,12 +823,20 @@ static lz2_verdict inf_pi(inf_ctx *c, lz2_term dom, lz2_term cod,
                 if (!lz2_v_is_yes(v)) return v;
             }
         }
-        e = lz2_level_of_pi_of_types(c->a, dom_ty_w, cod_ty_w, &result_lvl);
+        {
+            lz2_lvl lv_dom = 0u, lv_cod = 0u;
+            if (lz2_try_sort_level(c->a, dom_ty_w, &lv_dom) != LZ_OK ||
+                lz2_try_sort_level(c->a, cod_ty_w, &lv_cod) != LZ_OK) {
+                return lz2_v_err(LZ_E_STUCK, dom);
+            }
+            /* P5: unified Pi rule imax(dom_sort, cod_sort). */
+            e = lz2_level_of_pi_ex(c->a, &c->lws, lv_dom, lv_cod, &result_lvl);
+        }
     }
     if (e != LZ_OK) return lz2_v_err(e, dom);
 
-    return lz2_sort(c->a, result_lvl, out) == LZ_OK
-               ? lz2_v_yes() : lz2_v_err(LZ_E_ARENA_FULL, 0u);
+    e = lz2_sort_scoped(c->a, c->level_scope, result_lvl, out);
+    return e == LZ_OK ? lz2_v_yes() : lz2_v_err(e, 0u);
 }
 
 
@@ -1735,11 +1752,14 @@ static lz2_verdict inf_ind_step(inf_ctx *c, void *stv, uint32_t y,
     if (y == 0u) {
         *lv_io = lv;
     } else {
-        /* **LVL-OVF**：走唯一的 `+1`（`lv` 到顶时不能回绕成 0）。 */
-        int ok = 1;
-        lz2_lvl s = lz2_level_succ(lv, &ok);
-        if (!ok) return lz2_v_inc(LZ2_CUT_LEVEL, 0u);
-        *lv_io = lz2_level_of_pi(*lv_io, s);
+        /* P5: arity/signature chain uses succ_ex + imax, not concrete +1/max. */
+        lz2_lvl s = 0u, m = 0u;
+        lz2_err e = lz2_level_succ_ex(c->a, lv, &s);
+        if (e == LZ2_E_LEVEL_OVERFLOW) return lz2_v_inc(LZ2_CUT_LEVEL, 0u);
+        if (e != LZ_OK) return lz2_v_err(e, 0u);
+        e = lz2_level_of_pi_ex(c->a, &c->lws, *lv_io, s, &m);
+        if (e != LZ_OK) return lz2_v_err(e, 0u);
+        *lv_io = m;
     }
     return lz2_v_yes();
 }
@@ -1770,13 +1790,20 @@ static lz2_verdict inf_ind_step(inf_ctx *c, void *stv, uint32_t y,
  *   构造子域 join 出来（推不出就给 INC）。 */
 static lz2_verdict inf_sig_tail_level(inf_ctx *c, lz2_term body,
                                       int has_family_lvl, lz2_lvl family_lvl,
-                                      lz2_lvl *lv) {
+                                      lz2_lvl *lv, lz2_lvl *tail_lvl) {
     lz2_term w = LZ2_TERM_NONE;
     lz2_lvl b = 0u;
     lz2_verdict v;
 
+    *tail_lvl = 0u;
     if (lz2_is_app(c->a, body)) {
-        if (has_family_lvl != 0) *lv = lz2_level_of_pi(*lv, family_lvl);
+        if (has_family_lvl != 0) {
+            lz2_lvl m = 0u;
+            lz2_err e = lz2_level_of_pi_ex(c->a, &c->lws, *lv, family_lvl, &m);
+            if (e != LZ_OK) return lz2_v_err(e, body);
+            *lv = m;
+            *tail_lvl = family_lvl;
+        }
         return lz2_v_yes();
     }
 
@@ -1797,7 +1824,13 @@ static lz2_verdict inf_sig_tail_level(inf_ctx *c, lz2_term body,
         const struct lz2_tnode *nd = lz2_get(c->a, body);
 
         if (nd != NULL && nd->tag == (uint8_t)LZ2_T_IND) {
-            if (has_family_lvl != 0) *lv = lz2_level_of_pi(*lv, family_lvl);
+            if (has_family_lvl != 0) {
+                lz2_lvl m = 0u;
+                lz2_err e = lz2_level_of_pi_ex(c->a, &c->lws, *lv, family_lvl, &m);
+                if (e != LZ_OK) return lz2_v_err(e, body);
+                *lv = m;
+                *tail_lvl = family_lvl;
+            }
             return lz2_v_yes();
         }
     }
@@ -1808,11 +1841,15 @@ static lz2_verdict inf_sig_tail_level(inf_ctx *c, lz2_term body,
         return lz2_v_inc(LZ2_CUT_LEVEL, body);
     }
     {
-        /* **LVL-OVF**：`b` 到顶时不能回绕成 0。 */
-        int ok = 1;
-        lz2_lvl s = lz2_level_succ(b, &ok);
-        if (!ok) return lz2_v_inc(LZ2_CUT_LEVEL, body);
-        *lv = lz2_level_of_pi(*lv, s);
+        /* P5: b+1 via succ_ex, then imax. */
+        lz2_lvl s = 0u, m = 0u;
+        lz2_err e = lz2_level_succ_ex(c->a, b, &s);
+        if (e == LZ2_E_LEVEL_OVERFLOW) return lz2_v_inc(LZ2_CUT_LEVEL, body);
+        if (e != LZ_OK) return lz2_v_err(e, body);
+        e = lz2_level_of_pi_ex(c->a, &c->lws, *lv, s, &m);
+        if (e != LZ_OK) return lz2_v_err(e, body);
+        *lv = m;
+        *tail_lvl = s;
     }
     return lz2_v_yes();
 }
@@ -1882,6 +1919,7 @@ static lz2_verdict inf_ind_sort(inf_ctx *c, lz2_term t, lz2_table params,
         uint32_t n_binds = 0u;
         uint32_t n_pos = 0u;
         lz2_lvl lv = 0u;
+        lz2_lvl tail_lvl = 0u;
         inf_ind_st st;
 
         v = inf_ctor_sig(c, t, ci, n_ctors, ctors, &ctor, &body,
@@ -1910,8 +1948,26 @@ static lz2_verdict inf_ind_sort(inf_ctx *c, lz2_term t, lz2_table params,
         v = inf_walk_sig(c, ctor, n_binds, inf_ind_step, &st, &lv);
         if (!lz2_v_is_yes(v)) return v;
 
-        v = inf_sig_tail_level(c, body, has_arity, arity_lvl, &lv);
+        v = inf_sig_tail_level(c, body, has_arity, arity_lvl, &lv, &tail_lvl);
         if (!lz2_v_is_yes(v)) return v;
+
+        /* P5: the constructor's result type must fit in the declared
+         * inductive universe.  Compare only the result-type universe (the
+         * tail contribution), not the whole Pi type level.  NO is a definite
+         * declaration violation; INC is not folded into it. */
+        if (has_arity != 0) {
+            lz2_lscope bsc;
+            lz2_verdict bv;
+            lz2_err be;
+            bsc.n_params = 0xFFFFFFFFu;
+            be = lz2_level_leq_ex(c->a, &c->lws, bsc, tail_lvl, arity_lvl, &bv);
+            if (be != LZ_OK) return lz2_v_err(be, ctor);
+            if (lz2_v_is_inc(bv)) {
+                if (bv.at == LZ2_TERM_NONE) bv.at = ctor;
+                return bv;
+            }
+            if (lz2_v_is_no(bv)) return lz2_v_no();
+        }
 
         /* join：取**最宽**的（单调性由 `lz2_level_geq` 判，不自己写 `<`）。
          * 起点可能非 0（arity 声明的层），因此第一轮也走 join —— 写成
@@ -1936,7 +1992,10 @@ static lz2_verdict inf_ind_sort(inf_ctx *c, lz2_term t, lz2_table params,
     }
 
     /* ---- 组装 `Π` 链（逆序，见上）---------------------------------- */
-    if (lz2_sort(c->a, best, &s) != LZ_OK) return lz2_v_err(LZ_E_ARENA_FULL, t);
+    {
+        lz2_err se = lz2_sort_scoped(c->a, c->level_scope, best, &s);
+        if (se != LZ_OK) return lz2_v_err(se, t);
+    }
     acc = s;
     for (j = n_sig; j > 0u; j -= 1u) {
         uint32_t k = j - 1u;
@@ -2005,6 +2064,10 @@ static lz2_verdict inf_ind(inf_ctx *c, lz2_term t, lz2_term *out) {
     uint32_t n_ctors = 0u;
     uint32_t i;
     lz2_verdict v;
+    {
+        lz2_err se = lz2_term_level_scope_check(c->a, c->level_scope, t);
+        if (se != LZ_OK) return lz2_v_err(se, t);
+    }
 
     v = inf_ind_tables(c, t, &params, &indices, &ctors,
                        &n_params, &n_indices, &n_ctors);
@@ -2244,6 +2307,73 @@ static lz2_verdict inf_construct_residual(inf_ctx *c, lz2_term ind,
  *   INC + `LZ2_CUT_LOOKUP`  `ind` 是 `Const` ⇒ **内核查不到构造子表**
  *                   （`term.h:366` 明文允许）。P-59：这不是类型错，是"不知道"。
  *   INC + `LZ2_CUT_LEVEL`   签名是形态 A / 依赖体 ⇒ 推不出来 */
+/* P5: resolve an inductive reference.  A raw `Ind` is already a template in
+ * the current declaration scope.  A `Const` reference may carry universe
+ * arguments; the resolver (or, failing that, an inductive-valued get_body)
+ * yields the raw Ind template, which is then instantiated with that Const's
+ * level arguments.  The result is always a raw Ind. */
+static lz2_verdict inf_resolve_ind(inf_ctx *c, lz2_term ind, lz2_term *out) {
+    uint32_t cid = 0u;
+    uint32_t arity = 0u;
+    uint32_t cnt;
+    lz2_term raw = LZ2_TERM_NONE;
+    lz2_verdict v;
+
+    if (lz2_is_ind(c->a, ind)) { *out = ind; return lz2_v_yes(); }
+    if (lz2_try_const_obj(c->a, ind, &cid) != LZ_OK) {
+        return lz2_v_inc(LZ2_CUT_LOOKUP, ind);
+    }
+    if (c->res != NULL && c->res->fn != NULL) {
+        v = c->res->fn(c->res->ctx, cid, &raw);
+        if (lz2_v_has_err(v)) v = lz2_v_no();
+        if (lz2_v_is_inc(v)) return v;
+        if (!lz2_v_is_yes(v) || !lz2_is_ind(c->a, raw)) raw = LZ2_TERM_NONE;
+    }
+    if (raw == LZ2_TERM_NONE && c->env != NULL && c->env->get_body != NULL) {
+        lz2_term bod = LZ2_TERM_NONE;
+        lz2_lookup lk = c->env->get_body(c->env->ctx, cid, &bod);
+        if (lk == LZ2_LOOKUP_OK && lz2_is_ind(c->a, bod)) raw = bod;
+    }
+    if (raw == LZ2_TERM_NONE) return lz2_v_inc(LZ2_CUT_LOOKUP, ind);
+
+    if (c->env == NULL || c->env->get_level_arity == NULL) {
+        arity = 0u;
+    } else {
+        lz2_lookup al = c->env->get_level_arity(c->env->ctx, cid, &arity);
+        if (al == LZ2_LOOKUP_MISSING) return lz2_v_err(LZ_E_BAD_REF, ind);
+        if (al != LZ2_LOOKUP_OK) return lz2_v_err(LZ_E_STUCK, ind);
+    }
+    cnt = lz2_const_level_count(c->a, ind);
+    if (cnt != arity) return lz2_v_err(LZ_E_BAD_REF, ind);
+    if (arity == 0u) {
+        lz2_err se = lz2_term_level_scope_check(c->a, (lz2_lscope){0u}, raw);
+        if (se != LZ_OK) return lz2_v_err(se, ind);
+        *out = raw;
+        return lz2_v_yes();
+    } else {
+        lz2_lvl cargs[LZ2_MAX_STRUCT_DEPTH];
+        lz2_lscope sc;
+        lz2_err e;
+        uint32_t i;
+        lz2_term inst = LZ2_TERM_NONE;
+        if (arity > (uint32_t)LZ2_MAX_STRUCT_DEPTH) {
+            return lz2_v_err(LZ_E_ARENA_FULL, ind);
+        }
+        for (i = 0u; i < arity; i += 1u) {
+            e = lz2_const_level_get(c->a, ind, i, &cargs[i]);
+            if (e != LZ_OK) return lz2_v_err(e, ind);
+            e = lz2_level_scope_check(c->a, c->level_scope, cargs[i]);
+            if (e != LZ_OK) return lz2_v_err(e, ind);
+        }
+        sc.n_params = arity;
+        e = lz2_term_instantiate_levels(c->a, &c->lws, raw,
+                                        cargs, arity, sc, &inst);
+        if (e != LZ_OK) return lz2_v_err(e, ind);
+        *out = inst;
+        return lz2_v_yes();
+    }
+}
+
 static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
     lz2_term ind = LZ2_TERM_NONE;
     uint32_t idx = 0u;
@@ -2273,8 +2403,15 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
         return lz2_v_err(LZ_E_BAD_REF, t);
     }
 
-    /* `ind` 不是 `Ind`（例如 `Const`）⇒ 内核查不到构造子表 ⇒ INC，不当拒绝。 */
-    if (!lz2_is_ind(c->a, ind)) return lz2_v_inc(LZ2_CUT_LOOKUP, t);
+    /* P5: `ind` may be a Const carrying universe arguments.  Resolve it to
+     * the raw Ind template and instantiate the template's tables/arity.
+     * Anything that is not an Ind/Const remains an unknown lookup, not a NO. */
+    v = inf_resolve_ind(c, ind, &ind);
+    if (!lz2_v_is_yes(v)) return v;
+    {
+        lz2_err se = lz2_term_level_scope_check(c->a, c->level_scope, ind);
+        if (se != LZ_OK) return lz2_v_err(se, t);
+    }
 
     v = inf_ind_tables(c, ind, &params, &indices, &ctors,
                        &n_params, &n_indices, &n_ctors);
@@ -3415,17 +3552,17 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
          *   ⇒ 下一轮：给那几处打标记，而不是再猜夹具。
          *   → 本行之前我两次猜夹具都失败（/ 46），都**已移除**，
          *     树保持绿；那两次的教训写在 `test_infer_case_indexed.c` 的文件头。 */
-        if (!lz2_is_ind(c->a, bare) && c->res != NULL && c->res->fn != NULL) {
-            uint32_t bcid = 0u;
-            if (lz2_try_const_obj(c->a, bare, &bcid) == LZ_OK) {
-                lz2_term brid = LZ2_TERM_NONE;
-                lz2_verdict brv = c->res->fn(c->res->ctx, bcid, &brid);
-                if (lz2_v_has_err(brv)) brv = lz2_v_no();
-                if (lz2_v_is_inc(brv)) return brv;
-                if (lz2_v_is_yes(brv) && lz2_is_ind(c->a, brid)) bare = brid;
+        if (!lz2_is_ind(c->a, bare)) {
+            lz2_term resolved = LZ2_TERM_NONE;
+            lz2_verdict rv = inf_resolve_ind(c, bare, &resolved);
+            if (!lz2_v_is_yes(rv)) {
+                if (lz2_v_is_inc(rv) && !lz2_v_has_err(rv)) {
+                    return inf_err_or_stuck(LZ_E_STUCK, scrut);
+                }
+                return rv;
             }
+            bare = resolved;
         }
-        if (!lz2_is_ind(c->a, bare)) return inf_err_or_stuck(LZ_E_STUCK, scrut);
         ind = bare;
         n_a = 0u;
     } else {
@@ -3441,52 +3578,25 @@ static lz2_verdict inf_case(inf_ctx *c, lz2_term t, lz2_term *out) {
             return lz2_v_err(LZ_E_BAD_REF, s_w);
         }
         if (!lz2_is_ind(c->a, fn)) {
-            /*  **RESOLVER（）**：`I` 可以是 `Const(id)`
-             * （`sig.h`："头部不要求是本 `Ind` 节点"）。
-             *
-             * 修前这里**直接** `INC/LOOKUP` ⇒ indexed `Case` 永远走不通，
-             * 而 `inf_case_tail` 的索引实参修复**从来没被执行到**。
-             *
-             * 现在：有解析器就问它；解出来就当 `Ind` 用，
-             * 解不出来（NO / err）就**回退到原行为**。 */
-            if (c->res != NULL && c->res->fn != NULL) {
-                lz2_term rid = LZ2_TERM_NONE;
-                uint32_t cid = 0u;
-                if (lz2_try_const_obj(c->a, fn, &cid) == LZ_OK) {
-                    lz2_verdict rv = c->res->fn(c->res->ctx, cid, &rid);
-                    /*  **RESOLVER-ERR（对抗性D2）**
-                     *
-                     * `obj.h`/`infer.h` 的契约是：「`NO` / **err** ⇒ 当作没解析出来
-                     * ⇒ 回退到原行为」。
-                     *
-                     * 实测 修前这里先判 `if (lz2_v_is_inc(rv)) return rv;`
-                     * —— 而 **`lz2_v_err` 的 kind 就是 `INC`**（`term.c` 的
-                     * `lz2_v_err` 里 `kind = INC`）⇒ `err` 会**先命中**这一句
-                     * ⇒ "err 回退"那条契约**在实现上根本不存在**。
-                     *
-                     * 后果：解析器返回 `lz2_v_err(LZ_E_INTERNAL, …)` ⇒
-                     * 产物是 `INC + cut=CUT_UNKNOWN + err=INTERNAL`，
-                     * 而 `LZ_E_INTERNAL -> LZ2_CUT_UNKNOWN` 的映射在 `term.c` 里，
-                     * 且 `term.h` 逐字写着「`UNKNOWN` **出现即为缺陷**」。
-                     *
-                     * ⇒ 新公开入口把"缺陷标记"合法地送进了产物 —— 这正是本仓
-                     *   最反对的形态（"宁报错不给错"的反面）。
-                     *
-                     * ⇒ 修法：先判 `has_err` ⇒ **归一成 `NO`**（= 没解析出来）
-                     *   ⇒ 落到下面的回退分支（`INC/CUT_LOOKUP`，与无解析器同）。 */
-                    if (lz2_v_has_err(rv)) rv = lz2_v_no();
-                    if (lz2_v_is_inc(rv)) return rv;
-                    if (lz2_v_is_yes(rv) && lz2_is_ind(c->a, rid)) {
-                        fn = rid;
-                    }
+            /* P5: the head may be a Const carrying universe arguments.  Resolve
+             * + instantiate the Ind template; an unknown lookup stays INC (not
+             * NO), preserving the resolver contract for errors/NO. */
+            lz2_term resolved = LZ2_TERM_NONE;
+            lz2_verdict rv = inf_resolve_ind(c, fn, &resolved);
+            if (!lz2_v_is_yes(rv)) {
+                if (lz2_v_is_inc(rv) && !lz2_v_has_err(rv)) {
+                    return lz2_v_inc(LZ2_CUT_LOOKUP, fn);
                 }
+                return rv;
             }
-            if (!lz2_is_ind(c->a, fn)) {
-                return lz2_v_inc(LZ2_CUT_LOOKUP, fn);
-            }
+            fn = resolved;
         }
         ind = fn;
         n_a = n_pos;
+    }
+    {
+        lz2_err se = lz2_term_level_scope_check(c->a, c->level_scope, ind);
+        if (se != LZ_OK) return lz2_v_err(se, scrut);
     }
 
     /* ---- ③ (S4)：取 `m`（索引数）与 `n`（构造子数）—— **必须先做**，因为 ④ 要用 ---- */
@@ -4564,10 +4674,12 @@ static lz2_verdict infer_with(inf_ctx       *c_out,
                               lz2_fuel       fuel_io,
                               lz2_term       t,
                               lz2_term      *out,
-                              const lz2_resolver *res) {
+                              const lz2_resolver *res,
+                              lz2_lscope     lsc) {
     if (a == NULL || th == NULL || out == NULL || c_out == NULL) {
         return lz2_v_err(LZ_E_INTERNAL, t);
     }
+    c_out->level_scope = lsc;
     lz2_inf_fill_env(env, &c_out->env_buf);
 
     c_out->a = a;
@@ -4631,7 +4743,8 @@ lz2_verdict lz2_infer(lz2_arena     *a,
         return lz2_v_err(LZ_E_INTERNAL, t);
     }
 
-    v = infer_with(&c, a, env, th, delta, fuel_io, t, out, NULL);
+    v = infer_with(&c, a, env, th, delta, fuel_io, t, out, NULL,
+                   (lz2_lscope){0u});
 
     if (fuel_out != NULL) *fuel_out = c.fuel;
     /* P-67：Δ 是调用时的**副本**，出口丢弃（不写回调用者的表）。 */
@@ -4655,20 +4768,56 @@ lz2_verdict lz2_infer_r(lz2_arena     *a,
     if (a == NULL || th == NULL || out == NULL) {
         return lz2_v_err(LZ_E_INTERNAL, t);
     }
-    v = infer_with(&c, a, env, th, delta, fuel_io, t, out, res);
+    v = infer_with(&c, a, env, th, delta, fuel_io, t, out, res,
+                   (lz2_lscope){0u});
     if (fuel_out != NULL) *fuel_out = c.fuel;
     lz2_delta_clear(&c.dl);
     return v;
 }
 
-lz2_verdict lz2_check_fuel(lz2_arena     *a,
-                           const lz2_env *env,
-                           lz2_theta     *th,
-                           lz2_delta     *delta,
-                           lz2_fuel       fuel_io,
-                           lz2_term       t,
-                           lz2_term       T,
-                           lz2_fuel      *fuel_out) {
+lz2_verdict lz2_infer_r_scoped(lz2_arena     *a,
+                               const lz2_env *env,
+                               lz2_theta     *th,
+                               lz2_delta     *delta,
+                               lz2_fuel       fuel_io,
+                               lz2_lscope     sc,
+                               lz2_term       t,
+                               lz2_term      *out,
+                               lz2_fuel      *fuel_out,
+                               const lz2_resolver *res) {
+    inf_ctx c;
+    lz2_verdict v;
+    if (a == NULL || th == NULL || out == NULL) {
+        return lz2_v_err(LZ_E_INTERNAL, t);
+    }
+    v = infer_with(&c, a, env, th, delta, fuel_io, t, out, res, sc);
+    if (fuel_out != NULL) *fuel_out = c.fuel;
+    lz2_delta_clear(&c.dl);
+    return v;
+}
+
+lz2_verdict lz2_infer_scoped(lz2_arena     *a,
+                             const lz2_env *env,
+                             lz2_theta     *th,
+                             lz2_delta     *delta,
+                             lz2_fuel       fuel_io,
+                             lz2_lscope     sc,
+                             lz2_term       t,
+                             lz2_term      *out,
+                             lz2_fuel      *fuel_out) {
+    return lz2_infer_r_scoped(a, env, th, delta, fuel_io, sc, t, out,
+                              fuel_out, NULL);
+}
+
+static lz2_verdict check_fuel_impl(lz2_arena     *a,
+                                   const lz2_env *env,
+                                   lz2_theta     *th,
+                                   lz2_delta     *delta,
+                                   lz2_fuel       fuel_io,
+                                   lz2_term       t,
+                                   lz2_term       T,
+                                   lz2_fuel      *fuel_out,
+                                   lz2_lscope     sc) {
     inf_ctx c;
     lz2_conv_hooks h;
     lz2_term inferred = LZ2_TERM_NONE;
@@ -4726,7 +4875,8 @@ lz2_verdict lz2_check_fuel(lz2_arena     *a,
      *
      * ⇒ P-23 的判据：注释里"由 X 承担 / 见 X / X 提供"，X 必须能 grep 到实现。
      *   本句里的 `lz2_conv` 在 `src/kernel2/conv.c` 有定义、在 `conv.h` 有声明。 */
-    v = infer_with(&c, a, env, th, delta, fuel_io, t, &inferred, NULL);
+    v = infer_with(&c, a, env, th, delta, fuel_io, t, &inferred, NULL,
+                   sc);
     if (!lz2_v_is_yes(v)) {
         lz2_delta_clear(&c.dl);
         /*  **两条返回路径都必须交预算**。修前只交了最后那条 ——
@@ -4747,6 +4897,32 @@ lz2_verdict lz2_check_fuel(lz2_arena     *a,
     return v;
 }
 
+lz2_verdict lz2_check_fuel(lz2_arena     *a,
+                           const lz2_env *env,
+                           lz2_theta     *th,
+                           lz2_delta     *delta,
+                           lz2_fuel       fuel_io,
+                           lz2_term       t,
+                           lz2_term       T,
+                           lz2_fuel      *fuel_out)
+{
+    return check_fuel_impl(a, env, th, delta, fuel_io, t, T, fuel_out,
+                           (lz2_lscope){0u});
+}
+
+lz2_verdict lz2_check_fuel_scoped(lz2_arena     *a,
+                                  const lz2_env *env,
+                                  lz2_theta     *th,
+                                  lz2_delta     *delta,
+                                  lz2_fuel       fuel_io,
+                                  lz2_lscope     sc,
+                                  lz2_term       t,
+                                  lz2_term       T,
+                                  lz2_fuel      *fuel_out)
+{
+    return check_fuel_impl(a, env, th, delta, fuel_io, t, T, fuel_out, sc);
+}
+
 /* 薄包装：旧签名没有预算出口，等价于"不关心剩余量"。 */
 lz2_verdict lz2_check(lz2_arena     *a,
                       const lz2_env *env,
@@ -4756,6 +4932,17 @@ lz2_verdict lz2_check(lz2_arena     *a,
                       lz2_term       t,
                       lz2_term       T) {
     return lz2_check_fuel(a, env, th, delta, fuel_io, t, T, NULL);
+}
+
+lz2_verdict lz2_check_scoped(lz2_arena     *a,
+                             const lz2_env *env,
+                             lz2_theta     *th,
+                             lz2_delta     *delta,
+                             lz2_fuel       fuel_io,
+                             lz2_lscope     sc,
+                             lz2_term       t,
+                             lz2_term       T) {
+    return lz2_check_fuel_scoped(a, env, th, delta, fuel_io, sc, t, T, NULL);
 }
 
 lz2_verdict lz2_is_prop(lz2_arena     *a,

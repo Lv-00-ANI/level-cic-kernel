@@ -208,4 +208,7 @@ lz2_err lz2_level_subst_params(lz2_arena *a, lz2_lvl l,
                                const lz2_lvl *args, uint32_t nargs,
                                lz2_lvl *out);
 
+/* P5: validate that every parameter occurrence in `l` is within `sc`. */
+lz2_err lz2_level_scope_check(const lz2_arena *a, lz2_lscope sc, lz2_lvl l);
+
 #endif /* LZ2_LEVEL_H */

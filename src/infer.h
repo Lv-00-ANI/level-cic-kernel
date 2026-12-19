@@ -130,6 +130,9 @@ struct lz2_inf_ctx {
     uint32_t       delta_buf[NE_MAX_DELTA];
     lz2_fuel       fuel;
     uint32_t       depth;
+    /* P5: level-parameter scope of the declaration currently being checked.
+     * Old entry points use n_params == 0. */
+    lz2_lscope     level_scope;
     /* P3 level-decision workspace.  Embedded so a checking session reuses one
      * scratch buffer (no per-comparison allocation, no global state). */
     lz2_lvl_ws     lws;
@@ -152,6 +155,30 @@ lz2_verdict lz2_infer_r(lz2_arena     *a,
                         lz2_term      *out,
                         lz2_fuel      *fuel_out,
                         const lz2_resolver *res);
+
+/* P5 scoped entry points.  Raw `Ind` / `Construct` templates use level
+ * parameters `0..sc.n_params-1`; the old entry points are the sc.n_params==0
+ * compatibility calls. */
+lz2_verdict lz2_infer_r_scoped(lz2_arena     *a,
+                               const lz2_env *env,
+                               lz2_theta     *th,
+                               lz2_delta     *delta,
+                               lz2_fuel       fuel_io,
+                               lz2_lscope     sc,
+                               lz2_term       t,
+                               lz2_term      *out,
+                               lz2_fuel      *fuel_out,
+                               const lz2_resolver *res);
+
+lz2_verdict lz2_infer_scoped(lz2_arena     *a,
+                             const lz2_env *env,
+                             lz2_theta     *th,
+                             lz2_delta     *delta,
+                             lz2_fuel       fuel_io,
+                             lz2_lscope     sc,
+                             lz2_term       t,
+                             lz2_term      *out,
+                             lz2_fuel      *fuel_out);
 
 /* Infer the type of `t`. `*out` receives a type term, not necessarily in weak head
  * normal form.
@@ -192,6 +219,25 @@ lz2_verdict lz2_check_fuel(lz2_arena     *a,
                            lz2_term       t,
                            lz2_term       T,
                            lz2_fuel      *fuel_out);
+
+lz2_verdict lz2_check_fuel_scoped(lz2_arena     *a,
+                                  const lz2_env *env,
+                                  lz2_theta     *th,
+                                  lz2_delta     *delta,
+                                  lz2_fuel       fuel_io,
+                                  lz2_lscope     sc,
+                                  lz2_term       t,
+                                  lz2_term       T,
+                                  lz2_fuel      *fuel_out);
+
+lz2_verdict lz2_check_scoped(lz2_arena     *a,
+                             const lz2_env *env,
+                             lz2_theta     *th,
+                             lz2_delta     *delta,
+                             lz2_fuel       fuel_io,
+                             lz2_lscope     sc,
+                             lz2_term       t,
+                             lz2_term       T);
 
 /* `lz2_check_fuel` without the budget output. */
 lz2_verdict lz2_check(lz2_arena     *a,

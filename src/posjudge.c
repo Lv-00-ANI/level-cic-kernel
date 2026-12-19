@@ -2276,9 +2276,11 @@ int lz2_infer_no_ctx(lz2_arena *a, lz2_term t, lz2_term *out)
     if (lz2_try_sort_level(a, t, &lv) == LZ_OK) {
         /* **LVL-OVF**：走唯一的 `+1`。到顶时无法构造 `Sort (lv+1)`
          * ⇒ 保守地返回 0（"推不出"），不回绕成 `Sort 0`。 */
-        int ok = 1;
-        lz2_lvl s = lz2_level_succ(lv, &ok);
-        if (!ok) return 0;
+        /* P5: symbolic universes use the arena-aware successor, not the
+         * concrete overflow check.  Resource/overflow remains "cannot infer"
+         * in this narrow boolean helper (never a false YES). */
+        lz2_lvl s = 0u;
+        if (lz2_level_succ_ex(a, lv, &s) != LZ_OK) return 0;
         return lz2_sort(a, s, out) == LZ_OK;
     }
     return 0;   /* var / const / pi / lam / app → none */
