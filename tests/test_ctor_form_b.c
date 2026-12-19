@@ -82,6 +82,8 @@ static lz2_verdict inf(lz2_theta *th, lz2_delta *dl, lz2_term t, lz2_term *out)
     env.is_transparent = NULL;
     env.get_height = NULL;
     env.get_level_arity = NULL;
+    env.get_recursor = NULL;
+    env.get_recursor_rule = NULL;
     env.is_well_founded = NULL;
     env.ctx = NULL;
     return lz2_infer(&g_a, &env, th, dl, lz2_fuel_default(), t, out, NULL);

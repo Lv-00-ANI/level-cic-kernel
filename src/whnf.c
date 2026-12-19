@@ -241,6 +241,10 @@ typedef struct {
     lz2_lookup (*get_body)(void *ctx, uint32_t obj, lz2_term *out);
     int        (*is_transparent)(void *ctx, uint32_t obj);
     lz2_lookup (*get_level_arity)(void *ctx, uint32_t obj, uint32_t *out);
+    lz2_lookup (*get_recursor)(void *ctx, uint32_t obj,
+                               lz2_recursor_shape *out);
+    lz2_lookup (*get_recursor_rule)(void *ctx, uint32_t obj, uint32_t ctor_index,
+                                    uint32_t *nfields_out, lz2_term *rhs_out);
 } whnf_ops;
 
 /*  引用完整性的唯一实现。
@@ -297,6 +301,160 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                              lz2_term       *out,
                              lz2_fuel       *fuel_out,
                              lz2_whnf_cache *cache);
+
+/* ------------------------------------------------------------------ */
+/* Recursor iota                                                       */
+/* ------------------------------------------------------------------ */
+
+typedef enum {
+    REC_ACTION_NOT       = 0,  /* not a recursor: the caller may try delta */
+    REC_ACTION_STUCK     = 1,  /* a recursor, but iota cannot fire here    */
+    REC_ACTION_FIRED     = 2,  /* out_red is the one-step reduct           */
+    REC_ACTION_INC       = 3,  /* inconclusive, out_cut is valid           */
+    REC_ACTION_ERR       = 4   /* named error, out_err is valid            */
+} rec_action;
+
+/* Try the single iota step for App(Const(obj), args[0..nargs)).
+ *
+ * The argument layout is fixed by lz2_recursor_shape:
+ *
+ *   params  motives  minors  indices  major  extras
+ *
+ * The rule RHS is a lambda telescope over params, motives, minors and the
+ * constructor fields.  Indices and the major are not passed to the RHS; the
+ * indices were used only to locate the major and the major supplies the
+ * constructor fields.  Extra arguments after the major are re-applied to the
+ * result, exactly as the existing Case iota re-applies the args it peeled.
+ *
+ * This helper never touches delta: it does not consult allow_delta, does not
+ * read get_body and does not add anything to the delta set.  It may call
+ * whnf_impl on the major, which consumes the caller's depth budget (the same
+ * guard as the Case scrutinee and the Fix argument). */
+static rec_action recursor_iota(lz2_arena *a, const whnf_ops *ops, void *env_ctx,
+                                int have_env, int allow_delta, lz2_delta *delta,
+                                lz2_fuel *fuel, lz2_whnf_cache *cache,
+                                uint32_t obj, const lz2_term *args, uint32_t nargs,
+                                lz2_term *out_red, lz2_cut *out_cut,
+                                lz2_err *out_err) {
+    lz2_recursor_shape sh;
+    lz2_term mred = LZ2_TERM_NONE;
+    lz2_term ahd = LZ2_TERM_NONE;
+    lz2_term abuf[LZ2_MAX_STRUCT_DEPTH];
+    lz2_term cargs[LZ2_MAX_STRUCT_DEPTH];
+    lz2_term rule_args[LZ2_MAX_STRUCT_DEPTH];
+    lz2_term rhs = LZ2_TERM_NONE;
+    lz2_term red = LZ2_TERM_NONE;
+    lz2_table sargs;
+    lz2_verdict v;
+    uint64_t prefix64, major64;
+    uint32_t prefix, nf = 0u, cidx = 0u, ns = 0u, na = 0u, nc, i;
+    int ovf = 0;
+    lz2_err e;
+
+    if (ops->get_recursor == NULL || ops->get_recursor_rule == NULL)
+        return REC_ACTION_NOT;
+    if (ops->get_recursor(env_ctx, obj, &sh) != LZ2_LOOKUP_OK)
+        return REC_ACTION_NOT;
+
+    prefix64 = (uint64_t)sh.nparams + (uint64_t)sh.nmotives + (uint64_t)sh.nminors;
+    major64  = prefix64 + (uint64_t)sh.nindices;
+    if (prefix64 > (uint64_t)UINT32_MAX) return REC_ACTION_STUCK;
+    if (major64 >= (uint64_t)nargs) return REC_ACTION_STUCK;
+    /* Fewer than one rule, or an empty constructor table, cannot match any
+     * major.  This is a legal recursor (e.g. a Prop recursor with no iota
+     * rules) and must simply stay in whnf. */
+    if (sh.n_rules == 0u || sh.nctors == 0u) return REC_ACTION_STUCK;
+    if (major64 > (uint64_t)LZ2_MAX_STRUCT_DEPTH) return REC_ACTION_STUCK;
+    prefix = (uint32_t)prefix64;
+
+    /* The major is a subterm whose reduction must be bounded in the same way
+     * as the Case scrutinee.  Passing fuel by pointer mirrors the Case call. */
+    if (fuel->depth == 0u) {
+        *out_cut = LZ2_CUT_DEPTH;
+        return REC_ACTION_INC;
+    }
+    fuel->depth -= 1u;
+    v = whnf_impl(a, ops, env_ctx, have_env, allow_delta, delta, *fuel,
+                  args[(uint32_t)major64], &mred, fuel, cache);
+    if (lz2_v_has_err(v)) {
+        *out_err = v.err;
+        return REC_ACTION_ERR;
+    }
+    if (!lz2_v_is_yes(v)) {
+        *out_cut = lz2_v_is_inc(v) ? v.cut : LZ2_CUT_UNKNOWN;
+        return REC_ACTION_INC;
+    }
+
+    /* The major whnf must be constructor-headed.  An applied constructor is
+     * an App whose head is Construct; peel the application spine once, with
+     * the same helper the Case iota uses. */
+    na = lz2_get_app_args(a, mred, &ahd, abuf,
+                          (uint32_t)LZ2_MAX_STRUCT_DEPTH, &ovf);
+    if (ovf || na == LZ2_APP_ARGS_OVERFLOW) {
+        *out_cut = LZ2_CUT_DEPTH;
+        return REC_ACTION_INC;
+    }
+    {
+        const struct lz2_tnode *ahn = lz2_get(a, ahd);
+        if (ahn == NULL) {
+            *out_err = LZ_E_BAD_REF;
+            return REC_ACTION_ERR;
+        }
+        if (ahn->tag != (uint8_t)LZ2_T_CONSTRUCT)
+            return REC_ACTION_STUCK;
+    }
+
+    e = lz2_try_construct_idx(a, ahd, &cidx);
+    if (e != LZ_OK) { *out_err = e; return REC_ACTION_ERR; }
+    if (cidx >= sh.nctors) return REC_ACTION_STUCK;
+    if (ops->get_recursor_rule(env_ctx, obj, cidx, &nf, &rhs) != LZ2_LOOKUP_OK)
+        return REC_ACTION_STUCK;
+    if (rhs == LZ2_TERM_NONE) return REC_ACTION_STUCK;
+
+    e = lz2_try_construct_args(a, ahd, &sargs);
+    if (e != LZ_OK) { *out_err = e; return REC_ACTION_ERR; }
+    e = lz2_table_len_ex(a, sargs, &ns);
+    if (e != LZ_OK) { *out_err = e; return REC_ACTION_ERR; }
+    if ((uint64_t)ns + (uint64_t)na > (uint64_t)LZ2_MAX_STRUCT_DEPTH) {
+        *out_cut = LZ2_CUT_DEPTH;
+        return REC_ACTION_INC;
+    }
+    nc = ns + na;
+    if ((uint64_t)nc != (uint64_t)sh.nparams + (uint64_t)nf)
+        return REC_ACTION_STUCK;
+    if ((uint64_t)prefix + (uint64_t)nf > (uint64_t)LZ2_MAX_STRUCT_DEPTH) {
+        *out_cut = LZ2_CUT_DEPTH;
+        return REC_ACTION_INC;
+    }
+
+    /* Constructor arguments: its own table arguments first (params), then
+     * the application arguments (fields for the normal applied form). */
+    for (i = 0u; i < ns; i += 1u) {
+        e = arg_at(a, sargs, i, &cargs[i]);
+        if (e != LZ_OK) { *out_err = e; return REC_ACTION_ERR; }
+    }
+    for (i = 0u; i < na; i += 1u) cargs[ns + i] = abuf[i];
+
+    /* Rule RHS arguments: all params, motives and minors in the outer
+     * application, followed by the fields.  Indices are deliberately omitted. */
+    for (i = 0u; i < prefix; i += 1u) rule_args[i] = args[i];
+    for (i = 0u; i < nf; i += 1u)
+        rule_args[prefix + i] = cargs[sh.nparams + i];
+
+    e = apply_args(a, rhs, rule_args, prefix + nf, &red);
+    if (e != LZ_OK) { *out_err = e; return REC_ACTION_ERR; }
+
+    /* Re-apply arguments that came after the major. */
+    for (i = (uint32_t)major64 + 1u; i < nargs; i += 1u) {
+        lz2_term nxt = LZ2_TERM_NONE;
+        e = lz2_app(a, red, args[i], &nxt);
+        if (e != LZ_OK) { *out_err = e; return REC_ACTION_ERR; }
+        red = nxt;
+    }
+
+    *out_red = red;
+    return REC_ACTION_FIRED;
+}
 
 static lz2_verdict whnf_impl(lz2_arena      *a,
                              const whnf_ops  *ops,
@@ -1181,6 +1339,41 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                  * 三个面在所有取值组合下的结果，面间差异为零 —— 那一项在所有
                  * 真实入口下恒真，而恒真的闸门不控制任何东西。
                  * ⇒ 只保留 `allow_delta`。 */
+                /* Recursor iota is an iota rule, not a delta rule: it is
+                 * dispatched BEFORE the delta gate and is not conditioned on
+                 * allow_delta.  A recursor is recognised by its environment
+                 * metadata; if iota cannot fire (under-applied, non-ctor
+                 * major, no rule, wrong field count), the reducer stops at
+                 * the original application with `break`.  It must not fall
+                 * through to delta: recursors have no body and reduce only
+                 * by these rules. */
+                if (hn->tag == (uint8_t)LZ2_T_CONST &&
+                    ops->get_recursor != NULL &&
+                    ops->get_recursor_rule != NULL) {
+                    lz2_term rred = LZ2_TERM_NONE;
+                    lz2_cut rcut = LZ2_CUT_NONE;
+                    lz2_err rerr = LZ_OK;
+                    rec_action ra = recursor_iota(a, ops, env_ctx, have_env,
+                                                  allow_delta, delta, &fuel, cache,
+                                                  hn->a, args, num_args, &rred,
+                                                  &rcut, &rerr);
+                    if (ra == REC_ACTION_ERR) {
+                        if (fuel_out) *fuel_out = fuel;
+                        return lz2_v_err(rerr, cur);
+                    }
+                    if (ra == REC_ACTION_INC) {
+                        if (fuel_out) *fuel_out = fuel;
+                        return lz2_v_inc(rcut, cur);
+                    }
+                    if (ra == REC_ACTION_FIRED) {
+                        cur = rred;
+                        steps += 1u;
+                        continue;
+                    }
+                    if (ra == REC_ACTION_STUCK) break;
+                    /* NOT: ordinary constant, let the delta gate below run. */
+                }
+
                 if (hn->tag == (uint8_t)LZ2_T_CONST && allow_delta &&
                     ops->is_transparent != NULL &&
                     ops->get_body != NULL &&
@@ -1376,6 +1569,8 @@ static lz2_verdict whnf_named(lz2_arena      *a,
         ops.get_body = env->get_body ? env->get_body : no_body;
         ops.is_transparent = env->is_transparent ? env->is_transparent : no_trans;
         ops.get_level_arity = env->get_level_arity;
+        ops.get_recursor = env->get_recursor;
+        ops.get_recursor_rule = env->get_recursor_rule;
         return whnf_impl(a, &ops, env->ctx, 1, allow_delta,
                          delta, fuel_io, t, out, fuel_out, cache);
     }
@@ -1383,6 +1578,8 @@ static lz2_verdict whnf_named(lz2_arena      *a,
     ops.get_body = no_body;
     ops.is_transparent = no_trans;
     ops.get_level_arity = NULL;
+    ops.get_recursor = NULL;
+    ops.get_recursor_rule = NULL;
     return whnf_impl(a, &ops, NULL, 0, 0,
                      delta, fuel_io, t, out, fuel_out, cache);
 }

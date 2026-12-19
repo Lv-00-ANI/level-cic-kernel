@@ -438,6 +438,8 @@ lz2_verdict lz2_test_inf_fix_wf_align(lz2_arena *a, lz2_term wf_arg,
     env.get_height = l23_get_height;
     env.get_level_arity = NULL;
     env.is_well_founded = NULL;   /* default: no WellFounded declaration */
+    env.get_recursor = NULL;      /* no recursor metadata in this fixture */
+    env.get_recursor_rule = NULL;
     env.ctx = (void *)&k;
 
     th = lz2_theta_placement_new(thbuf);

@@ -212,6 +212,8 @@ static void mk_env_from(lz2_env *env,
     env->is_transparent = tr;
     env->get_height = a_height;
     env->get_level_arity = NULL;
+    env->get_recursor = NULL;
+    env->get_recursor_rule = NULL;
     env->is_well_founded = NULL;
     env->ctx = ctx;
 }

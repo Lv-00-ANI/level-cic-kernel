@@ -106,6 +106,8 @@ static void env_setup(lz2_env *e, int with_arity)
     e->is_transparent = te_trans;
     e->get_height = te_height;
     e->get_level_arity = with_arity ? te_arity : NULL;
+    e->get_recursor = NULL;
+    e->get_recursor_rule = NULL;
     e->is_well_founded = NULL;
     e->ctx = &g_te;
 }

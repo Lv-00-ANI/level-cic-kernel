@@ -274,6 +274,8 @@ static void env_init(lz2_env *env)
     env->is_transparent = tb_trans;
     env->get_height = tb_height;
     env->get_level_arity = NULL;
+    env->get_recursor = NULL;
+    env->get_recursor_rule = NULL;
     env->is_well_founded = NULL;
     env->ctx = NULL;
 }

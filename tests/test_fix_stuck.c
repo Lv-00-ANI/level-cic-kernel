@@ -131,6 +131,8 @@ int main(void)
     g_env.is_transparent = NULL;
     g_env.get_height = NULL;
     g_env.get_level_arity = NULL;
+    g_env.get_recursor = NULL;
+    g_env.get_recursor_rule = NULL;
     g_env.is_well_founded = NULL;
     g_env.ctx = NULL;
     none[0] = LZ2_TERM_NONE;

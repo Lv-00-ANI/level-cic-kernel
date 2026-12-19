@@ -80,6 +80,12 @@ typedef enum {
      * 前者是"算出来装不下"，后者是"推不出层级"。旧 `lz2_level_succ`
      * 仍用 `ok = 0` 表达同一事实；新 `_ex` 接口返回本码。 */
     LZ2_E_LEVEL_OVERFLOW = 33,
+    /* Recursor derivation is outside the current capability tier (P1:
+       indices, level parameters, Prop/large elimination, ...).  This is a
+       capability boundary, not a malformed recursor and not a NO. */
+    LZ_E_RECURSOR_UNSUPPORTED = 34,
+    /* The candidate recursor is definitely not the canonical one. */
+    LZ_E_RECURSOR_MISMATCH    = 35,
 
     /* 对象 */
     LZ_E_OBJ_NOT_FOUND   = 64,

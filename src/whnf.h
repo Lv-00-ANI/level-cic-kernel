@@ -79,6 +79,7 @@
 
 #include "term.h"
 #include "whnf_cache.h"
+#include "recursor.h"
 
 /* A node-count bound kept for callers that still want one.
  *
@@ -164,6 +165,30 @@ typedef struct lz2_env {
      * usual; this hook only identifies the constructor, it does not synthesize
      * its type or the Acc inductive. */
     lz2_wf_answer (*is_well_founded)(void *ctx, uint32_t obj);
+
+    /* Recursor reduction metadata.  These are pure queries:
+     *
+     *   get_recursor       OK        obj is a recursor with complete metadata
+     *                      NO_BODY   obj exists but is not a recursor
+     *                      MISSING   obj is unknown to this environment
+     *   get_recursor_rule  OK        a rule exists for ctor_index
+     *                      NO_BODY   this constructor has no rule (legal: a
+     *                                recursor with no iota rules stops)
+     *                      MISSING   metadata unavailable
+     *
+     * whnf only attempts reduction when get_recursor answers OK and both
+     * callbacks are non-NULL.  Any other answer means "not reducible", never
+     * BAD_REF.  The type remains the get_type answer; these callbacks do not
+     * duplicate it.  Output term handles live in the same arena as the terms
+     * being reduced and the answers must be stable for the environment's
+     * lifetime (the whnf cache key contains no environment content).
+     *
+     * NULL (both, or either one) preserves the old environment's behaviour:
+     * no recursor reduction is attempted. */
+    lz2_lookup (*get_recursor)(void *ctx, uint32_t obj,
+                               lz2_recursor_shape *out);
+    lz2_lookup (*get_recursor_rule)(void *ctx, uint32_t obj, uint32_t ctor_index,
+                                    uint32_t *nfields_out, lz2_term *rhs_out);
 
     void *ctx;
 } lz2_env;

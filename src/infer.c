@@ -4517,6 +4517,11 @@ void lz2_inf_fill_env(const lz2_env *env, lz2_env *tmp) {
         /* **默认不变**：没有显式提供 WellFounded 声明时保持 NULL，`infer(Fix)`
          * 的出口仍是原来的 INC/CUT_LOOKUP。 */
         tmp->is_well_founded = env->is_well_founded;
+        /* Recursor iota must be visible through the environment copies used
+         * by infer's own whnf calls.  NULL stays NULL: an old environment does
+         * not gain recursor reduction by accident. */
+        tmp->get_recursor = env->get_recursor;
+        tmp->get_recursor_rule = env->get_recursor_rule;
         tmp->ctx = env->ctx;
     } else {
         tmp->get_type = no_type;
@@ -4525,6 +4530,8 @@ void lz2_inf_fill_env(const lz2_env *env, lz2_env *tmp) {
         tmp->get_height = no_h;
         tmp->get_level_arity = NULL;
         tmp->is_well_founded = NULL;
+        tmp->get_recursor = NULL;
+        tmp->get_recursor_rule = NULL;
         tmp->ctx = NULL;
     }
 }

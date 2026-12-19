@@ -158,6 +158,10 @@ void lz2_env_from_obj(lz2_env_obj_ctx *c, lz2_env *out_env)
      * keeps Fix at its previous INC/CUT_LOOKUP exit.  A future declaration
      * mechanism must supply its own hook rather than inferring one from a type. */
     out_env->is_well_founded = NULL;
+    /* The object layer does not carry recursor metadata yet (P2).  NULL is
+     * the old behaviour: no recursor iota through the adapter. */
+    out_env->get_recursor = NULL;
+    out_env->get_recursor_rule = NULL;
     out_env->ctx = (void *)c;
 }
 

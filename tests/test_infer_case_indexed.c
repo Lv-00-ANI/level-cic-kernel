@@ -278,6 +278,8 @@ int main(void)
     env.is_transparent = p_is_transp;
     env.get_height = p_height;
     env.get_level_arity = NULL;
+    env.get_recursor = NULL;
+    env.get_recursor_rule = NULL;
     env.is_well_founded = NULL;
     env.ctx = NULL;
     res.fn = res_fn;

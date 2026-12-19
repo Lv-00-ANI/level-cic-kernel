@@ -421,6 +421,8 @@ int main(void) {
     g_env.is_transparent = o_trans;
     g_env.get_height = o_h;
     g_env.get_level_arity = NULL;
+    g_env.get_recursor = NULL;
+    g_env.get_recursor_rule = NULL;
     g_env.is_well_founded = NULL;
     g_env.ctx = NULL;
 

@@ -72,6 +72,8 @@ const char *lz2_err_name(lz2_err e) {
         case LZ_E_BAD_DEBRUIJN:      return "BAD_DEBRUIJN";
         case LZ_E_STUCK:             return "STUCK";
         case LZ2_E_LEVEL_OVERFLOW:   return "LEVEL_OVERFLOW";
+        case LZ_E_RECURSOR_UNSUPPORTED: return "RECURSOR_UNSUPPORTED";
+        case LZ_E_RECURSOR_MISMATCH:    return "RECURSOR_MISMATCH";
         case LZ_E_OBJ_NOT_FOUND:     return "OBJ_NOT_FOUND";
         case LZ_E_OBJ_READONLY:      return "OBJ_READONLY";
         case LZ_E_OBJ_BAD_NAME:      return "OBJ_BAD_NAME";
@@ -166,6 +168,11 @@ lz2_verdict lz2_v_err(lz2_err err, lz2_term at) {
         case LZ_E_OBJ_NOT_FOUND:     v.cut = LZ2_CUT_LOOKUP;   break;
         case LZ_E_STUCK:             v.cut = LZ2_CUT_LEVEL;    break;
         case LZ2_E_LEVEL_OVERFLOW:   v.cut = LZ2_CUT_LEVEL;    break;
+        /* These two are returned directly by the recursor derivation API.
+         * If a caller wraps them in a verdict they are capability/consistency
+         * failures, not the "unclassified defect" UNKNOWN cut. */
+        case LZ_E_RECURSOR_UNSUPPORTED: v.cut = LZ2_CUT_LEVEL; break;
+        case LZ_E_RECURSOR_MISMATCH:    v.cut = LZ2_CUT_LEVEL; break;
         /* ---- 未分类 ---- */
         case LZ_E_OBJ_READONLY:      v.cut = LZ2_CUT_UNKNOWN;  break;
         case LZ_E_OBJ_BAD_NAME:      v.cut = LZ2_CUT_UNKNOWN;  break;

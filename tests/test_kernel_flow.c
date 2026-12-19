@@ -262,6 +262,8 @@ int main(void)
         env.is_transparent = d5_is_transparent;
         env.get_height = d5_get_height;
         env.get_level_arity = NULL;
+        env.get_recursor = NULL;
+        env.get_recursor_rule = NULL;
         env.is_well_founded = NULL;
         env.ctx = NULL;
 
@@ -458,6 +460,8 @@ int main(void)
         env3.is_transparent = d5_is_transparent;
         env3.get_height = d5_get_height;
         env3.get_level_arity = NULL;
+        env3.get_recursor = NULL;
+        env3.get_recursor_rule = NULL;
         env3.is_well_founded = NULL;
         env3.ctx = NULL;
 

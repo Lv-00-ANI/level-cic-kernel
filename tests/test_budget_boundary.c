@@ -93,6 +93,8 @@ static lz2_verdict inf(lz2_term t, uint32_t red, lz2_term *out, lz2_fuel *fio)
     env.is_transparent = NULL;
     env.get_height = NULL;
     env.get_level_arity = NULL;
+    env.get_recursor = NULL;
+    env.get_recursor_rule = NULL;
     env.is_well_founded = NULL;
     env.ctx = NULL;
     lz2_delta_init(&dl, dbuf, 8u);
