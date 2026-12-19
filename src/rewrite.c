@@ -739,9 +739,23 @@ static lz2_err rw_ind(lz2_arena *a, lz2_term e, lz2_rewrite_fn f, void *ctx,
              * `Ind -> Pi -> Ind` 的间接环会让 C 栈耗尽，而不是给出可诊断的错误。
              *
              * ⇒ 重入深度由 `lz2_rewrite_d` 的深度闸统一限制，本处只负责把 `depth` 递增。 */
-            err = lz2_rewrite_d(a, v, f, ctx, &nv, depth + 1u,
-                                    offset);   /* 传真实的外层 binder 深度 */
-                if (err != LZ_OK) return err;
+            {
+                /* Parameter entries are types of parameter j under the j
+                 * previous parameter binders; index entries are under all
+                 * parameters and the j previous indices.  Pass that internal
+                 * depth so lift/substitution leaves the template's own
+                 * bound parameter references alone and shifts only genuine
+                 * outer free variables. */
+                uint64_t inner = 0u;
+                uint64_t off2;
+                if (s == 0u) inner = (uint64_t)j;
+                else if (s == 1u) inner = (uint64_t)len[0] + (uint64_t)j;
+                off2 = (uint64_t)offset + inner;
+                if (off2 > (uint64_t)UINT32_MAX) return LZ_E_DEPTH_EXCEEDED;
+                err = lz2_rewrite_d(a, v, f, ctx, &nv, depth + 1u,
+                                    (uint32_t)off2);
+            }
+            if (err != LZ_OK) return err;
             }
 
             /*  判"改没改"必须用结构相等，不是句柄相等。

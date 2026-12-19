@@ -587,7 +587,7 @@ static lz2_err rc_construct_term(const rc_build *b, uint32_t ci, uint32_t depth,
         e = lz2_fill(b->a, &t, v);
         if (e != LZ_OK) return e;
     }
-    return lz2_construct(b->a, b->ind, ci, t, out);
+    return lz2_construct(b->a, b->ind_ref, ci, t, out);
 }
 
 /* minor_ci : Pi bu. Pi IH.... motive (Construct(ind,ci,params,bu)).

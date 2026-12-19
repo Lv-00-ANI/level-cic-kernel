@@ -5,11 +5,12 @@
  *     IH whose recursive call carries the field's computed index;
  *   - Eq (universe-polymorphic Prop, parameters + index, no fields): small
  *     elimination, level_arity == ind_level_arity, explicit Const(ind_obj),
- *     shape/rules and iota (its recursor type inference with the dependency-
- *     resolving test env is still blocked by the wider const-application issue);
+ *     shape/rules and iota; its full type infers YES at scope 1 with derived
+ *     type Sort 0 (scoped type criterion: test_recursor_p2_type.c);
  *   - List over a universe parameter (Type-valued): fresh motive universe,
  *     level_arity == k+1, level arguments of Ind/Construct/self calls shifted,
- *     recursive iota at concrete level arguments (same inference caveat);
+ *     recursive iota at concrete level arguments; its full type infers YES at
+ *     scope 2 with a symbolic Sort level (test_recursor_p2_type.c);
  *   - rejection of malformed index shapes, missing ind_obj, out-of-scope level
  *     parameters, and mutated specs/rules via spec_check_ex.
  */

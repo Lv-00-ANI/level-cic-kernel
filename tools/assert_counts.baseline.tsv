@@ -118,12 +118,14 @@ test_posjudge_self_guard.c	14
 test_recursor_infer.c	6
 test_recursor_iota.c	16
 test_recursor_p2.c	25
+test_recursor_p2_type.c	7
 test_recursor_reject.c	11
 test_recursor_spec.c	30
 test_red_coverage.c	37
 test_reduce_iota_zeta.c	90
 test_regress_round2.c	56
 test_rewrite_ind_fix.c	71
+test_rewrite_ind_param_depth.c	15
 test_rewrite_recursive_ind_skip.c	21
 test_rewrite_res_capacity.c	21
 test_rewrite_width_not_depth.c	23
@@ -137,7 +139,7 @@ test_term.c	47
 test_theta_args.c	77
 test_theta_views.c	97
 test_universe_const.c	110
-test_universe_ind.c	49
+test_universe_ind.c	50
 test_universe_obj.c	47
 test_whnf.c	39
 test_whnf_cache.c	27

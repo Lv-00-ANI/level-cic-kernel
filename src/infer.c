@@ -2230,7 +2230,46 @@ static lz2_err inf_subst_prefix(inf_ctx *c, lz2_term t, uint32_t n_binds,
  * 实参个数独立于 `n_sig = n_params + n_indices`：标准 CIC 里索引不是构造子的
  * 绑定器，饱和点是 n_binds。旧式（索引也作为绑定器）的签名同样适用：它的
  * n_binds 更大，前 n_sig 个实参给定时仍是一个未饱和的 Pi 类型。 */
+
+/* P5: a Const ind reference must remain visible in the inferred result type.
+ * Resolution only instantiates a raw Ind template for reading tables and
+ * signatures; the result type is re-headed with the caller's original
+ * expression (e.g. `Const(ind_obj)@{u}`), so the family reference keeps its
+ * universe arguments and converts with the recursor templates built from the
+ * same Const expression.  Raw Ind inputs have from == to and cost nothing. */
+typedef struct inf_rehead_ctx {
+    lz2_term from;
+    lz2_term to;
+} inf_rehead_ctx;
+
+static lz2_rewrite_result inf_rehead_cb(void *vctx, const lz2_arena *a,
+                                        lz2_term e, uint32_t offset)
+{
+    inf_rehead_ctx *ctx = (inf_rehead_ctx *)vctx;
+    lz2_rewrite_result r;
+    (void)a;
+    (void)offset;
+    r.has_result = 0;
+    r.out = e;
+    if (e == ctx->from) {
+        r.has_result = 1;
+        r.out = ctx->to;
+    }
+    return r;
+}
+
+static lz2_err inf_rehead_type(inf_ctx *c, lz2_term t, lz2_term from,
+                               lz2_term to, lz2_term *out)
+{
+    inf_rehead_ctx ctx;
+    if (from == to) { *out = t; return LZ_OK; }
+    ctx.from = from;
+    ctx.to = to;
+    return lz2_rewrite(c->a, t, inf_rehead_cb, &ctx, out);
+}
+
 static lz2_verdict inf_construct_residual(inf_ctx *c, lz2_term ind,
+                                          lz2_term outer_ind,
                                           lz2_term ctor, lz2_term body,
                                           uint32_t n_binds,
                                           uint32_t nargs, lz2_table args,
@@ -2242,7 +2281,6 @@ static lz2_verdict inf_construct_residual(inf_ctx *c, lz2_term ind,
     uint32_t i;
     lz2_err e;
 
-    (void)ind;
     if (nargs > n_binds) return lz2_v_err(LZ_E_BAD_REF, ctor);
     if (n_binds > (uint32_t)LZ2_SIG_STACK_ARGS) {
         return lz2_v_err(LZ_E_ARENA_FULL, ctor);
@@ -2277,6 +2315,12 @@ static lz2_verdict inf_construct_residual(inf_ctx *c, lz2_term ind,
             return lz2_v_err(LZ_E_ARENA_FULL, ctor);
         }
         target = pi;
+    }
+    if (ind != outer_ind) {
+        lz2_term redirected = LZ2_TERM_NONE;
+        e = inf_rehead_type(c, target, ind, outer_ind, &redirected);
+        if (e != LZ_OK) return lz2_v_err(e, ctor);
+        target = redirected;
     }
     *out = target;
     return lz2_v_yes();
@@ -2390,6 +2434,7 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
     uint32_t nargs = 0u;
     lz2_term ctor = LZ2_TERM_NONE;
     lz2_term body = LZ2_TERM_NONE;
+    lz2_term outer_ind = LZ2_TERM_NONE;
     uint32_t n_binds = 0u;
     uint32_t n_pos = 0u;
     uint32_t k;
@@ -2403,6 +2448,7 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
     if (lz2_table_len_ex(c->a, args, &nargs) != LZ_OK) {
         return lz2_v_err(LZ_E_BAD_REF, t);
     }
+    outer_ind = ind;
 
     /* P5: `ind` may be a Const carrying universe arguments.  Resolve it to
      * the raw Ind template and instantiate the template's tables/arity.
@@ -2476,7 +2522,7 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
      * ⇒ 现在它在所有校验之后：零元 ctor 必须 `nargs == 0`
      *   （由 `nargs > n_sig` 保证，`n_sig = 0`），且每个实参都已验可读。 */
     if (ctor == ind) {
-        *out = ind;
+        *out = outer_ind;
         return lz2_v_yes();
     }
 
@@ -2574,6 +2620,10 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
             }
         }
         sigE = ctor;
+        if (outer_ind != ind) {
+            lz2_err re = inf_rehead_type(c, ctor, ind, outer_ind, &sigE);
+            if (re != LZ_OK) return lz2_v_err(re, t);
+        }
         for (k = 0u; k < nargs; k += 1u) argk[k] = stackbuf[k];
         saved = depth0;
         v = lz2_check_args_against_sig(c->a, c->env, c->th, &c->dl,
@@ -2585,8 +2635,8 @@ static lz2_verdict inf_construct(inf_ctx *c, lz2_term t, lz2_term *out) {
         if (!lz2_v_is_yes(v)) return v;
         if (used != nargs) return lz2_v_err(LZ_E_INTERNAL, t);
     }
-    return inf_construct_residual(c, ind, ctor, body, n_binds, nargs, args,
-                                  out);
+    return inf_construct_residual(c, ind, outer_ind, ctor, body, n_binds,
+                                  nargs, args, out);
 }
 
 /* =====================================================================

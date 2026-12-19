@@ -389,33 +389,41 @@ int main(void)
         out = LZ2_TERM_NONE;
         v = inf_sc(&g_a, &cenv, th, (lz2_lscope){0u}, cterm, &out, &res);
         ck(lz2_v_is_yes(v), "Construct with resolved+instantiated Ind: YES");
-        /* The helper creates a fresh isomorphic Ind; zl2_struct_eq across two
-         * self-referential Ind handles cannot close the cycle.  Inspect the
-         * residual shape directly instead. */
+        /* P5 path-1 canonical convention: the resolution to a raw Ind copy is
+         * only used to read/check the constructor signature.  The result type
+         * must keep the caller's Const(77)@{1} family reference, including its
+         * level argument, instead of the raw Ind copy. */
         {
-            const struct lz2_tnode *on = lz2_get(&g_a, out);
-            int shape = (on != NULL && on->tag == (uint8_t)LZ2_T_PI);
-            if (shape) {
-                lz2_term dom = (lz2_term)on->a, cod = (lz2_term)on->b;
-                const struct lz2_tnode *oc = lz2_get(&g_a, cod);
+            lz2_term expect = mk_pi(a0, mk_app(cind, a0));
+            ck(lz2_v_is_yes(v) && lz2_struct_eq(&g_a, out, expect),
+               "Construct result is residual Pi(x:Sort0). (Const(77)@{1}) Sort0");
+            {
+                const struct lz2_tnode *on = lz2_get(&g_a, out);
+                const struct lz2_tnode *fnn = NULL;
                 lz2_term fn = LZ2_TERM_NONE, arg = LZ2_TERM_NONE;
-                lz2_term fn_arity = LZ2_TERM_NONE;
-                lz2_term ex_arity = mk_pi(mk_sort(1u), mk_sort(2u));
+                lz2_lvl got = 0u;
                 int ovf = 0;
-                if (!lz2_struct_eq(&g_a, dom, a0) ||
-                    oc == NULL || oc->tag != (uint8_t)LZ2_T_APP) {
-                    shape = 0;
-                } else if (lz2_get_app_args(&g_a, cod, &fn, &arg, 1u, &ovf) != 1u ||
-                           ovf != 0 || !lz2_is_ind(&g_a, fn) ||
-                           !lz2_struct_eq(&g_a, arg, a0)) {
-                    shape = 0;
-                } else if (lz2_try_ind_arity(&g_a, fn, &fn_arity) != LZ_OK ||
-                           !lz2_struct_eq(&g_a, fn_arity, ex_arity)) {
-                    shape = 0;
+                int shape = (on != NULL && on->tag == (uint8_t)LZ2_T_PI);
+                if (shape) {
+                    lz2_term cod = (lz2_term)on->b;
+                    if (lz2_get_app_args(&g_a, cod, &fn, &arg, 1u, &ovf) != 1u ||
+                        ovf != 0 || !lz2_struct_eq(&g_a, arg, a0)) {
+                        shape = 0;
+                    }
                 }
+                if (shape) {
+                    fnn = lz2_get(&g_a, fn);
+                    if (fn != cind || fnn == NULL ||
+                        fnn->tag != (uint8_t)LZ2_T_CONST || fnn->a != 77u ||
+                        lz2_const_level_count(&g_a, fn) != 1u ||
+                        lz2_const_level_get(&g_a, fn, 0u, &got) != LZ_OK ||
+                        got != 1u) {
+                        shape = 0;
+                    }
+                }
+                ck(shape,
+                   "Construct result head is the Const(77)@{1} family reference");
             }
-            ck(lz2_v_is_yes(v) && shape,
-               "Construct result is residual Pi(x:Sort0). Box_1 Sort0");
         }
 
         {
