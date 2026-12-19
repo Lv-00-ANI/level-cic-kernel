@@ -452,11 +452,28 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term t, lz2_rewrite_fn f,
  * 类型是浅包装，但自引用可以落在第四个 binder 之后，给 4 会把可判的表元误判成环。
  * 判据：`test_rewrite_ind_fix` 的 ③b。
  *
- * 漏判（比 `d` 更深）时表元仍会被重入改写，此时剩下的防线是引擎的重入深度闸。 */
-static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
+ * 漏判（比 `d` 更深）时表元仍会被重入改写，此时剩下的防线是引擎的重入深度闸。
+ *
+ * 仅有深度界还不够：递归归纳 `Nat` 的表元里又有 `Nat`，找另一个归纳
+ * `Point` 于 `Nat` 函数域的表元时会反复重走 `Nat` 的三张表，路径深度受限
+ * 但路径数是分支指数。因此本搜索对 Ind 节点做 (句柄, 剩余深度) memo：
+ * 同一节点以不更深的预算再次到达时直接返回；到达更浅的剩余深度时更新
+ * 预算再走。固定容量的 memo 满时退回无记忆的深度受限遍历（仍是旧语义，
+ * 深度每层递减故有限），不会为了快而答一个假的“命中/不命中”。
+ * 回归判据：`test_recursor_infer`（Point.rec 的类型必须 infer 成 YES）。 */
+typedef struct {
+    const lz2_arena *a;
+    lz2_term e;
+    lz2_term seen[LZ2_MAX_STRUCT_DEPTH];
+    uint32_t seen_d[LZ2_MAX_STRUCT_DEPTH];
+    uint32_t nseen;
+} mentions_ctx;
+
+static int mentions_rec(mentions_ctx *mc, lz2_term v, uint32_t d) {
+    const lz2_arena *a = mc->a;
     const struct lz2_tnode *n;
 
-    if (v == e) return 1;
+    if (v == mc->e) return 1;
     if (d == 0u) return 0;
     n = lz2_get(a, v);
     if (n == NULL) return 0;
@@ -464,8 +481,8 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
         case LZ2_T_PI:
         case LZ2_T_LAM:
         case LZ2_T_APP:
-            return mentions(a, (lz2_term)n->a, e, d - 1u) ||
-                   mentions(a, (lz2_term)n->b, e, d - 1u);
+            return mentions_rec(mc, (lz2_term)n->a, d - 1u) ||
+                   mentions_rec(mc, (lz2_term)n->b, d - 1u);
         case LZ2_T_CONSTRUCT: {
             /*  除了 `a`（`ind`），还要看 `c`（实参表）。
              *
@@ -478,7 +495,7 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
             lz2_table tb;
             uint32_t tl = 0u, ti;
 
-            if (mentions(a, (lz2_term)n->a, e, d - 1u)) return 1;
+            if (mentions_rec(mc, (lz2_term)n->a, d - 1u)) return 1;
             tb.mark = (size_t)-1;
             tb.head = (uint32_t)n->c;
             tb.owner = a;
@@ -488,7 +505,7 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
                 uint32_t v2 = 0u;
 
                 if (lz2_table_get(a, tb, ti, &v2) != LZ_OK) return 0;
-                if (mentions(a, (lz2_term)v2, e, d - 1u)) return 1;
+                if (mentions_rec(mc, (lz2_term)v2, d - 1u)) return 1;
             }
             return 0;
         }
@@ -512,17 +529,17 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
              *  `Ind` 时，`mentions` 说"不含" ⇒ 该子项被重新进入改写 ⇒
              *  `Ind -> LetIn -> Ind` 的环只能靠重入深度闸兜住 ⇒ 报 `DEPTH_EXCEEDED`
              *  而不是按"间接自引用、原样保留"处理。审计实测 8/8。 */
-            return mentions(a, (lz2_term)n->a, e, d - 1u) ||
-                   mentions(a, (lz2_term)n->b, e, d - 1u) ||
-                   mentions(a, (lz2_term)n->c, e, d - 1u);
+            return mentions_rec(mc, (lz2_term)n->a, d - 1u) ||
+                   mentions_rec(mc, (lz2_term)n->b, d - 1u) ||
+                   mentions_rec(mc, (lz2_term)n->c, d - 1u);
         }
         case LZ2_T_CASE: {
             /*  `a` = motive、`b` = scrutinee（都是项）；`c` = 分支表。 */
             lz2_table tb;
             uint32_t tl = 0u, ti;
 
-            if (mentions(a, (lz2_term)n->a, e, d - 1u)) return 1;
-            if (mentions(a, (lz2_term)n->b, e, d - 1u)) return 1;
+            if (mentions_rec(mc, (lz2_term)n->a, d - 1u)) return 1;
+            if (mentions_rec(mc, (lz2_term)n->b, d - 1u)) return 1;
             tb.mark = (size_t)-1;
             tb.head = (uint32_t)n->c;
             tb.owner = a;
@@ -532,7 +549,7 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
                 uint32_t v2 = 0u;
 
                 if (lz2_table_get(a, tb, ti, &v2) != LZ_OK) return 0;
-                if (mentions(a, (lz2_term)v2, e, d - 1u)) return 1;
+                if (mentions_rec(mc, (lz2_term)v2, d - 1u)) return 1;
             }
             return 0;
         }
@@ -550,7 +567,7 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
                 uint32_t v2 = 0u;
 
                 if (lz2_table_get(a, tb, ti, &v2) != LZ_OK) return 0;
-                if (mentions(a, (lz2_term)v2, e, d - 1u)) return 1;
+                if (mentions_rec(mc, (lz2_term)v2, d - 1u)) return 1;
             }
             return 0;
         }
@@ -562,6 +579,36 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
             lz2_table tb;
             uint32_t tl = 0u, ti;
             uint32_t f;
+
+            /*  Memoize the Ind nodes already explored by this top-level
+             *  search.  Without it, looking for Point in a constructor field
+             *  of type Nat repeatedly walks every self-referential table of
+             *  Nat (and of every other earlier recursive Ind) once per
+             *  branch: the depth bound terminates each path, but the number
+             *  of paths is exponential and inferring the generated Point.rec
+             *  type never returns.  A node revisited with no more remaining
+             *  depth cannot discover anything new.  If the fixed memo fills,
+             *  skip memoizing and continue the depth-bounded traversal: the
+             *  answer stays exact and the depth still decreases per step. */
+            {
+                uint32_t si;
+                int found = 0;
+                for (si = 0u; si < mc->nseen; si += 1u) {
+                    if (mc->seen[si] == v) {
+                        if (mc->seen_d[si] >= d) return 0;
+                        mc->seen_d[si] = d;
+                        found = 1;
+                        break;
+                    }
+                }
+                if (found == 0) {
+                    if (mc->nseen < (uint32_t)LZ2_MAX_STRUCT_DEPTH) {
+                        mc->seen[mc->nseen] = v;
+                        mc->seen_d[mc->nseen] = d;
+                        mc->nseen += 1u;
+                    }
+                }
+            }
 
             for (f = 0u; f < 3u; f += 1u) {
                 tb.mark = (size_t)-1;
@@ -575,7 +622,7 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
                     uint32_t v2 = 0u;
 
                     if (lz2_table_get(a, tb, ti, &v2) != LZ_OK) return 0;
-                    if (mentions(a, (lz2_term)v2, e, d - 1u)) return 1;
+                    if (mentions_rec(mc, (lz2_term)v2, d - 1u)) return 1;
                 }
             }
             return 0;
@@ -584,6 +631,15 @@ static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
             break;                          /* 编译期哨兵：新 tag 会在本行失配 */
     }
     return 0;
+}
+
+
+static int mentions(const lz2_arena *a, lz2_term v, lz2_term e, uint32_t d) {
+    mentions_ctx mc;
+    mc.a = a;
+    mc.e = e;
+    mc.nseen = 0u;
+    return mentions_rec(&mc, v, d);
 }
 
 /*  `rw_ind` 必须带 `offset`。
@@ -1094,5 +1150,3 @@ lz2_err lz2_rewrite(lz2_arena *a, lz2_term t, lz2_rewrite_fn f, void *ctx,
                     lz2_term *out) {
     return lz2_rewrite_d(a, t, f, ctx, out, 0u, 0u);
 }
-
-
