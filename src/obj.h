@@ -83,6 +83,7 @@
 #include <stdint.h>
 
 #include "term.h"
+#include "recursor.h"
 #include "obj_limits.h"
 
 /* ------------------------------------------------------------------ */
@@ -363,6 +364,13 @@ lz2_err lz2_obj_resolve_const(const lz2_obj_pool *p, uint32_t const_id,
 /* Whether the declaration is unfoldable. Stored in the low bit of the flag byte; no
  * other meaning is attached to it. */
 #define LZ2_OBJ_FLAG_TRANSPARENT 0x01u
+/* A declaration carrying recursor metadata.  The metadata term lives in the
+ * EXTENDED optional term header; the bit distinguishes it from an unrelated
+ * use of that generic header.  Such a declaration has no body, is not
+ * transparent, and its get_type/get_level_arity answers are the recursor's
+ * type template / universe arity.  This bit was closed before P1.5, hence
+ * object I/O version 6 is required to carry it. */
+#define LZ2_OBJ_FLAG_RECURSOR    0x80u
 
 /* Validate a proposed declaration without allocating anything.
  *
@@ -464,6 +472,47 @@ lz2_err lz2_obj_decl_level_names(const lz2_obj_pool *p, uint32_t const_id,
 /* Singular alias for the optional parameter-name table. */
 lz2_err lz2_obj_decl_level_name(const lz2_obj_pool *p, uint32_t const_id,
                                 lz2_term *out_name);
+
+/* Recursor metadata attached to a declaration.
+ *
+ * The declaration must already exist (by cid), have a type and no body, and
+ * must not be transparent.  shape and rules must describe the same table:
+ * shape.n_rules == n_rules, rules[i].ctor_index < shape.nctors, the ctor
+ * indices are strictly increasing, and every rhs is a live term in arena a.
+ * A recursor may be installed at most once; an unrelated EXTENDED header on
+ * the declaration makes the operation fail rather than overwrite it.
+ *
+ * The metadata (shape plus rhss and the ctor indices/nfields) is encoded as an
+ * arena term and kept in the declaration's EXTENDED term header.  This is the
+ * deliberate compatibility choice: no per-entry byte is added (the object
+ * scale criterion), no control-block growth is needed (callers allocate a
+ * fixed lz2_obj_pool control block), and the existing term-id path already
+ * keeps the RHS handles valid across I/O and arena clones.  The cost is that
+ * reading metadata decodes a small term and is O(number of rules).
+ *
+ * Lifecycle: the encoded term and every rhs belong to arena a.  After
+ * lz2_obj_pool_clone the caller must clone the arena too, as with every other
+ * term payload of the object layer; handles are arena-relative.
+ *
+ * Errors: LZ_E_OBJ_NOT_FOUND if const_id is not a declaration; LZ_E_BAD_REF
+ * for a bad shape/rule table, a declaration with a body or transparency, a
+ * duplicate attachment, an occupied EXTENDED header, or an invalid RHS term;
+ * LZ_E_ARENA_FULL if building the metadata term exhausts the arena.
+ */
+lz2_err lz2_obj_set_recursor(const lz2_arena *a, lz2_obj_pool *p,
+                             uint32_t const_id,
+                             const lz2_recursor_shape *shape,
+                             const lz2_recursor_rule *rules, uint32_t n_rules);
+
+/* Read the shape / one rule back.  LZ2_E_OBJ_NOT_FOUND means the declaration
+ * has no recursor metadata (or the requested ctor has no rule);
+ * LZ2_E_BAD_REF means stored metadata is malformed (a corrupted pool cannot
+ * silently pass as recursor-free).  Outputs are written only on success. */
+lz2_err lz2_obj_decl_recursor(const lz2_arena *a, const lz2_obj_pool *p,
+                              uint32_t const_id, lz2_recursor_shape *out_shape);
+lz2_err lz2_obj_decl_recursor_rule(const lz2_arena *a, const lz2_obj_pool *p,
+                                   uint32_t const_id, uint32_t ctor_index,
+                                   uint32_t *nfields_out, lz2_term *rhs_out);
 
 /* ------------------------------------------------------------------ */
 /* Values of the eight optional headers                                */
@@ -853,11 +902,15 @@ lz2_err lz2_obj_invariant(const lz2_obj_pool *p);
  *     declaration therefore holds exactly one reference, and a caller that needs more
  *     takes them after loading.
  *
- * The stream is version 5 when P4 level metadata is present; version 4 uses
- * the unchanged 28 + 64*n layout.  Version 5 appends the declaration's
- * `level_arity` and optional `level_names` term ID to each entry.  A version-4
- * stream is still readable and yields default (arity 0, no names) metadata.
- * Any other version is rejected by the version check, never reinterpreted. */
+ * The stream is version 6 when any declaration carries recursor metadata
+ * (LZ2_OBJ_FLAG_RECURSOR), version 5 when only P4 level metadata is present,
+ * and version 4 otherwise.  Version 5 appends the declaration's `level_arity`
+ * and optional `level_names` term ID to each entry; version 6 has the same
+ * layout and additionally permits the recursor flag, whose metadata term is
+ * already carried by the EXTENDED optional header (an ordinary term ID).
+ * Version 4 yields default (arity 0, no names) metadata.  Version 4 and 5
+ * streams with recursor flags are refused, as are all other versions; the
+ * loader never silently reinterprets a stream. */
 typedef struct lz2_obj_io {
     int (*write)(void *ctx, const void *buf, size_t n);   /* returns bytes written */
     int (*read)(void *ctx, void *buf, size_t n);         /* returns bytes read */

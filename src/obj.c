@@ -1605,8 +1605,19 @@ lz2_err lz2_obj_invariant(const lz2_obj_pool *p)
             }
 
             /*  `flags` 是闭合位集：0..6 已用，7 必须为 0。 */
-            if ((e->flags & (uint8_t)0x80u) != 0u) {   /*  bits 0..6 are used, 7 is closed */
-                return LZ_E_INTERNAL;
+            /* bits 0..6 are transparent/mod/kind.  Bit 7 is the recursor
+             * metadata marker: only a bodyless, non-transparent declaration
+             * with a non-empty EXTENDED term header may carry it.  The
+             * metadata term is validated by the setter and the I/O loader
+             * (both have an arena; this invariant does not). */
+            if ((e->flags & (uint8_t)LZ2_OBJ_FLAG_RECURSOR) != 0u) {
+                if (e->type_id != (uint32_t)LZ2_OBJ_TYPE_DECL ||
+                    e->cid == 0u || e->ty == 0u || e->payload != 0u ||
+                    (e->flags & (uint8_t)LZ2_OBJ_FLAG_TRANSPARENT) != 0u ||
+                    (e->info_mask & (uint8_t)LZ2_OBJ_INFO_EXTENDED) == 0u ||
+                    e->info_termv[1] == 0u) {
+                    return LZ_E_INTERNAL;
+                }
             }
         } else if (!slot_is_free(e)) {
             /*  这里必须用与 `survey` 同一个 `slot_is_free`。若此处置入手写副本，而
@@ -2118,6 +2129,301 @@ lz2_err lz2_obj_decl_level_name(const lz2_obj_pool *p, uint32_t const_id,
 }
 
 /* ==================================================================== */
+/* Recursor metadata                                                   */
+/* ==================================================================== */
+/*
+ * The metadata is an arena term stored in the declaration's EXTENDED term
+ * header and marked by LZ2_OBJ_FLAG_RECURSOR.  Encoding it as a term is the
+ * compatibility choice: the entry size, the control-block size and the
+ * per-entry scale criterion stay unchanged; real CIC term handles inside the
+ * metadata are carried by the existing term-id I/O mapping and by an arena
+ * clone, exactly like every other term payload.
+ *
+ *   number n       := Var(n)                     (n is a uint32)
+ *   nil            := Const(NIL_TAG)
+ *   rule           := Const(RULE_TAG) ci nf rhs rest   (four applications)
+ *   metadata       := Const(META_TAG) nparams nmotives nminors nindices
+ *                                  nctors n_rules k rules
+ *
+ * The metadata term is never handed to infer/whnf: it is data, not a type.
+ */
+#define LZ2_REC_META_TAG 0x5245434Du  /* "RECM" */
+#define LZ2_REC_RULE_TAG 0x52554C45u  /* "RULE" */
+#define LZ2_REC_NIL_TAG  0x4E494C00u  /* "NIL\0" */
+
+static lz2_err rec_meta_get_num(const lz2_arena *a, lz2_term t, uint32_t *out)
+{
+    const struct lz2_tnode *n = lz2_get(a, t);
+    if (n == NULL || n->tag != (uint8_t)LZ2_T_VAR) return LZ_E_BAD_REF;
+    *out = n->a;
+    return LZ_OK;
+}
+
+/* Parse an application spine whose head is Const(magic) and which has exactly
+ * expect arguments.  The arguments are written to argv in application order. */
+static lz2_err rec_meta_app(const lz2_arena *a, lz2_term t, lz2_term *argv,
+                            uint32_t expect, uint32_t magic)
+{
+    lz2_term fn = LZ2_TERM_NONE;
+    const struct lz2_tnode *fnn;
+    int ovf = 0;
+    uint32_t n;
+
+    n = lz2_get_app_args(a, t, &fn, argv, expect, &ovf);
+    if (ovf || n == LZ2_APP_ARGS_OVERFLOW || n != expect) return LZ_E_BAD_REF;
+    fnn = lz2_get(a, fn);
+    if (fnn == NULL || fnn->tag != (uint8_t)LZ2_T_CONST || fnn->a != magic)
+        return LZ_E_BAD_REF;
+    return LZ_OK;
+}
+
+static int rec_meta_is_nil(const lz2_arena *a, lz2_term t)
+{
+    const struct lz2_tnode *n = lz2_get(a, t);
+    return n != NULL && n->tag == (uint8_t)LZ2_T_CONST &&
+           n->a == (uint32_t)LZ2_REC_NIL_TAG;
+}
+
+static lz2_err rec_meta_decode(const lz2_arena *a, lz2_term meta,
+                               lz2_recursor_shape *shape, lz2_term *list_out)
+{
+    lz2_term argv[8];
+    uint32_t v[7];
+    uint32_t i;
+    lz2_err e = rec_meta_app(a, meta, argv, 8u, LZ2_REC_META_TAG);
+
+    if (e != LZ_OK) return e;
+    for (i = 0u; i < 7u; i += 1u) {
+        e = rec_meta_get_num(a, argv[i], &v[i]);
+        if (e != LZ_OK) return e;
+    }
+    if (v[6] > 1u) return LZ_E_BAD_REF;
+    shape->nparams = v[0];
+    shape->nmotives = v[1];
+    shape->nminors = v[2];
+    shape->nindices = v[3];
+    shape->nctors = v[4];
+    shape->n_rules = v[5];
+    shape->k = (uint8_t)v[6];
+    *list_out = argv[7];
+    return LZ_OK;
+}
+
+static lz2_err rec_meta_validate(const lz2_arena *a, lz2_term meta)
+{
+    lz2_recursor_shape sh;
+    lz2_term list = LZ2_TERM_NONE;
+    uint32_t seen = 0u, prev = 0u;
+    int has_prev = 0;
+    lz2_err e = rec_meta_decode(a, meta, &sh, &list);
+
+    if (e != LZ_OK) return e;
+    if (sh.n_rules > sh.nctors) return LZ_E_BAD_REF;
+    for (;;) {
+        lz2_term argv[4];
+        uint32_t ci = 0u, nf = 0u;
+        lz2_term rhs;
+
+        if (rec_meta_is_nil(a, list)) break;
+        if (seen >= sh.n_rules) return LZ_E_BAD_REF;
+        e = rec_meta_app(a, list, argv, 4u, LZ2_REC_RULE_TAG);
+        if (e != LZ_OK) return e;
+        e = rec_meta_get_num(a, argv[0], &ci);
+        if (e == LZ_OK) e = rec_meta_get_num(a, argv[1], &nf);
+        if (e != LZ_OK) return e;
+        (void)nf;
+        rhs = argv[2];
+        if (rhs == LZ2_TERM_NONE || lz2_get(a, rhs) == NULL) return LZ_E_BAD_REF;
+        if (ci >= sh.nctors) return LZ_E_BAD_REF;
+        if (has_prev != 0 && ci <= prev) return LZ_E_BAD_REF;
+        prev = ci;
+        has_prev = 1;
+        seen += 1u;
+        list = argv[3];
+    }
+    if (seen != sh.n_rules) return LZ_E_BAD_REF;
+    return LZ_OK;
+}
+
+static lz2_err rec_meta_app_num(lz2_arena *a, lz2_term t, uint32_t v,
+                                lz2_term *out)
+{
+    lz2_term n = LZ2_TERM_NONE;
+    lz2_err e = lz2_var(a, v, &n);
+    if (e != LZ_OK) return e;
+    return lz2_app(a, t, n, out);
+}
+
+static lz2_err rec_meta_build(lz2_arena *a, const lz2_recursor_shape *shape,
+                              const lz2_recursor_rule *rules, uint32_t n_rules,
+                              lz2_term *out_meta)
+{
+    lz2_term list = LZ2_TERM_NONE;
+    lz2_term t = LZ2_TERM_NONE;
+    uint32_t i;
+    lz2_err e;
+
+    e = lz2_const(a, LZ2_REC_NIL_TAG, &list);
+    if (e != LZ_OK) return e;
+    for (i = n_rules; i > 0u; i -= 1u) {
+        const lz2_recursor_rule *r = &rules[i - 1u];
+        e = lz2_const(a, LZ2_REC_RULE_TAG, &t);
+        if (e == LZ_OK) e = rec_meta_app_num(a, t, r->ctor_index, &t);
+        if (e == LZ_OK) e = rec_meta_app_num(a, t, r->nfields, &t);
+        if (e == LZ_OK) e = lz2_app(a, t, r->rhs, &t);
+        if (e == LZ_OK) e = lz2_app(a, t, list, &t);
+        if (e != LZ_OK) return e;
+        list = t;
+    }
+    e = lz2_const(a, LZ2_REC_META_TAG, &t);
+    if (e == LZ_OK) e = rec_meta_app_num(a, t, shape->nparams, &t);
+    if (e == LZ_OK) e = rec_meta_app_num(a, t, shape->nmotives, &t);
+    if (e == LZ_OK) e = rec_meta_app_num(a, t, shape->nminors, &t);
+    if (e == LZ_OK) e = rec_meta_app_num(a, t, shape->nindices, &t);
+    if (e == LZ_OK) e = rec_meta_app_num(a, t, shape->nctors, &t);
+    if (e == LZ_OK) e = rec_meta_app_num(a, t, shape->n_rules, &t);
+    if (e == LZ_OK) e = rec_meta_app_num(a, t, (uint32_t)shape->k, &t);
+    if (e == LZ_OK) e = lz2_app(a, t, list, &t);
+    if (e != LZ_OK) return e;
+    *out_meta = t;
+    return LZ_OK;
+}
+
+lz2_err lz2_obj_set_recursor(const lz2_arena *a, lz2_obj_pool *p,
+                             uint32_t const_id,
+                             const lz2_recursor_shape *shape,
+                             const lz2_recursor_rule *rules, uint32_t n_rules)
+{
+    struct lz2_obj_ent *ent;
+    lz2_handle h = LZ2_HANDLE_NONE;
+    lz2_term meta = LZ2_TERM_NONE;
+    uint8_t old_mask;
+    uint32_t i;
+    lz2_err e;
+
+    if (a == NULL || p == NULL || shape == NULL) return LZ_E_INTERNAL;
+    if (n_rules > 0u && rules == NULL) return LZ_E_BAD_REF;
+    if (shape->n_rules != n_rules) return LZ_E_BAD_REF;
+    if (shape->n_rules > shape->nctors) return LZ_E_BAD_REF;
+    if (shape->k > 1u) return LZ_E_BAD_REF;
+    for (i = 0u; i < n_rules; i += 1u) {
+        if (rules[i].ctor_index >= shape->nctors) return LZ_E_BAD_REF;
+        if (i > 0u && rules[i].ctor_index <= rules[i - 1u].ctor_index)
+            return LZ_E_BAD_REF;
+        if (rules[i].rhs == LZ2_TERM_NONE || lz2_get(a, rules[i].rhs) == NULL)
+            return LZ_E_BAD_REF;
+    }
+
+    ent = find_cid(p, const_id);
+    if (ent == NULL || ent->type_id != (uint32_t)LZ2_OBJ_TYPE_DECL ||
+        ent->ty == 0u) return LZ_E_OBJ_NOT_FOUND;
+    if (ent->payload != 0u ||
+        (ent->flags & (uint8_t)LZ2_OBJ_FLAG_TRANSPARENT) != 0u)
+        return LZ_E_BAD_REF;
+    if ((ent->flags & (uint8_t)LZ2_OBJ_FLAG_RECURSOR) != 0u)
+        return LZ_E_BAD_REF;            /* install at most once */
+    if ((ent->info_mask & (uint8_t)LZ2_OBJ_INFO_EXTENDED) != 0u &&
+        ent->info_termv[1] != 0u)
+        return LZ_E_BAD_REF;            /* EXTENDED already occupied */
+
+    e = rec_meta_build((lz2_arena *)a, shape, rules, n_rules, &meta);
+    if (e != LZ_OK) return e;
+    e = lz2_obj_find(p, const_id, &h);
+    if (e != LZ_OK) return LZ_E_OBJ_NOT_FOUND;
+
+    old_mask = ent->info_mask;
+    ent->info_mask = (uint8_t)(old_mask | (uint8_t)LZ2_OBJ_INFO_EXTENDED);
+    e = lz2_obj_set_info_term(a, p, h, (uint8_t)LZ2_OBJ_INFO_EXTENDED, meta);
+    if (e != LZ_OK) {
+        ent->info_mask = old_mask;
+        return e;
+    }
+    ent = find_cid(p, const_id);
+    if (ent == NULL) return LZ_E_INTERNAL;
+    ent->flags = (uint8_t)(ent->flags | (uint8_t)LZ2_OBJ_FLAG_RECURSOR);
+    return LZ_OK;
+}
+
+/* Common locator for the two readers.  Returns the declaration entry's
+ * metadata term; the caller validates it. */
+static lz2_err rec_meta_locate(const lz2_arena *a, const lz2_obj_pool *p,
+                               uint32_t const_id, lz2_term *out_meta)
+{
+    const struct lz2_obj_ent *ent;
+
+    if (a == NULL || p == NULL || out_meta == NULL) return LZ_E_INTERNAL;
+    ent = find_cid_c(p, const_id);
+    if (ent == NULL || ent->type_id != (uint32_t)LZ2_OBJ_TYPE_DECL ||
+        ent->ty == 0u) return LZ_E_OBJ_NOT_FOUND;
+    if ((ent->flags & (uint8_t)LZ2_OBJ_FLAG_RECURSOR) == 0u)
+        return LZ_E_OBJ_NOT_FOUND;
+    if (ent->payload != 0u ||
+        (ent->flags & (uint8_t)LZ2_OBJ_FLAG_TRANSPARENT) != 0u ||
+        (ent->info_mask & (uint8_t)LZ2_OBJ_INFO_EXTENDED) == 0u ||
+        ent->info_termv[1] == 0u)
+        return LZ_E_BAD_REF;
+    *out_meta = (lz2_term)ent->info_termv[1];
+    return LZ_OK;
+}
+
+lz2_err lz2_obj_decl_recursor(const lz2_arena *a, const lz2_obj_pool *p,
+                              uint32_t const_id, lz2_recursor_shape *out_shape)
+{
+    lz2_term meta = LZ2_TERM_NONE;
+    lz2_recursor_shape sh;
+    lz2_term list = LZ2_TERM_NONE;
+    lz2_err e;
+
+    if (out_shape == NULL) return LZ_E_INTERNAL;
+    e = rec_meta_locate(a, p, const_id, &meta);
+    if (e != LZ_OK) return e;
+    e = rec_meta_validate(a, meta);
+    if (e != LZ_OK) return e;
+    e = rec_meta_decode(a, meta, &sh, &list);
+    if (e != LZ_OK) return e;
+    (void)list;
+    *out_shape = sh;
+    return LZ_OK;
+}
+
+lz2_err lz2_obj_decl_recursor_rule(const lz2_arena *a, const lz2_obj_pool *p,
+                                   uint32_t const_id, uint32_t ctor_index,
+                                   uint32_t *nfields_out, lz2_term *rhs_out)
+{
+    lz2_term meta = LZ2_TERM_NONE;
+    lz2_recursor_shape sh;
+    lz2_term list = LZ2_TERM_NONE;
+    lz2_err e;
+
+    if (nfields_out == NULL || rhs_out == NULL) return LZ_E_INTERNAL;
+    e = rec_meta_locate(a, p, const_id, &meta);
+    if (e != LZ_OK) return e;
+    e = rec_meta_validate(a, meta);
+    if (e != LZ_OK) return e;
+    e = rec_meta_decode(a, meta, &sh, &list);
+    if (e != LZ_OK) return e;
+    if (ctor_index >= sh.nctors) return LZ_E_OBJ_NOT_FOUND;
+
+    for (;;) {
+        lz2_term argv[4];
+        uint32_t ci = 0u, nf = 0u;
+
+        if (rec_meta_is_nil(a, list)) return LZ_E_OBJ_NOT_FOUND;
+        e = rec_meta_app(a, list, argv, 4u, LZ2_REC_RULE_TAG);
+        if (e != LZ_OK) return e;
+        e = rec_meta_get_num(a, argv[0], &ci);
+        if (e == LZ_OK) e = rec_meta_get_num(a, argv[1], &nf);
+        if (e != LZ_OK) return e;
+        if (ci == ctor_index) {
+            *nfields_out = nf;
+            *rhs_out = argv[2];
+            return LZ_OK;
+        }
+        list = argv[3];
+    }
+}
+
+/* ==================================================================== */
 /* 可选头的值；名字的定位（`locate`）                                   */
 /* ==================================================================== */
 
@@ -2565,6 +2871,7 @@ lz2_err lz2_obj_bind_instance(lz2_obj_pool *p, lz2_handle inst,
  * 可以重新注册，那是一次静默的语义强化，而不是取一个缺省值就能补上的东西。
  * 旧版本的流由版本比对具名拒绝（`LZ_E_BAD_REF`），而不是被误读。 */
 #define LZ2_OBJ_IO_VERSION 5u
+#define LZ2_OBJ_IO_VERSION_V6 6u
 
 static int io_put(const lz2_obj_io *io, uint32_t v)
 {
@@ -2630,6 +2937,7 @@ lz2_err lz2_obj_save(const lz2_obj_pool *p, const lz2_obj_io *io)
     uint32_t i;
     uint32_t n_live = 0u;
     int need_v5 = 0;
+    int need_v6 = 0;
 
     if (p == NULL || p->magic != LZ2_OBJ_POOL_MAGIC) return LZ_E_INTERNAL;
     if (io == NULL || io->write == NULL || io->term_id == NULL) return LZ_E_INTERNAL;
@@ -2645,6 +2953,8 @@ lz2_err lz2_obj_save(const lz2_obj_pool *p, const lz2_obj_io *io)
             p->ents[i].cid == 0u) {
             return LZ_E_BAD_REF;
         }
+        if ((p->ents[i].flags & (uint8_t)LZ2_OBJ_FLAG_RECURSOR) != 0u)
+            need_v6 = 1;
         {
             const struct lz2_obj_level_name *lm =
                 level_names_find((struct lz2_obj_pool *)(uintptr_t)p,
@@ -2655,8 +2965,14 @@ lz2_err lz2_obj_save(const lz2_obj_pool *p, const lz2_obj_io *io)
             }
         }
     }
+    /* Version 6 has the same layout as version 5; it is the marker that makes
+     * the recursor flag (bit 7) legal in the flags word.  Level metadata is
+     * still appended per entry, so any v6 stream uses the v5 encoding too. */
+    if (need_v6) need_v5 = 1;
     if (!io_put(io, LZ2_OBJ_IO_MAGIC)) return LZ_E_INTERNAL;
-    if (!io_put(io, need_v5 ? LZ2_OBJ_IO_VERSION : 4u)) return LZ_E_INTERNAL;
+    if (!io_put(io, need_v6 ? LZ2_OBJ_IO_VERSION_V6
+                            : (need_v5 ? LZ2_OBJ_IO_VERSION : 4u)))
+        return LZ_E_INTERNAL;
     if (!io_put(io, p->cap)) return LZ_E_INTERNAL;
     if (!io_put(io, p->used)) return LZ_E_INTERNAL;
     if (!io_put(io, p->live)) return LZ_E_INTERNAL;
@@ -2741,7 +3057,9 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
     if (p->live != 0u || p->used != 0u) return LZ_E_BAD_REF;
 
     if (!io_get(io, &magic) || magic != LZ2_OBJ_IO_MAGIC) return LZ_E_BAD_REF;
-    if (!io_get(io, &version) || (version != 4u && version != LZ2_OBJ_IO_VERSION)) {
+    if (!io_get(io, &version) ||
+        (version != 4u && version != LZ2_OBJ_IO_VERSION &&
+         version != LZ2_OBJ_IO_VERSION_V6)) {
         return LZ_E_BAD_REF;
     }
     if (!io_get(io, &cap) || !io_get(io, &used) || !io_get(io, &live)) return LZ_E_BAD_REF;
@@ -2812,7 +3130,11 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
             return LZ_E_BAD_REF;                      /* 无体却声称可展开 */
         }
         if (meta != 0u) return LZ_E_BAD_REF;           /* 声明不得带 meta */
-        if ((fl & (uint8_t)0x80u) != 0u) return LZ_E_BAD_REF;   /*  bit 7 closed */
+        /* bit 7 (recursor metadata) is legal only in version 6. */
+        if ((fl & (uint8_t)LZ2_OBJ_FLAG_RECURSOR) != 0u &&
+            version < LZ2_OBJ_IO_VERSION_V6) {
+            return LZ_E_BAD_REF;
+        }
         /*  流里的 `mod` / `kind` 也要做域检查。只查 bit 7 是不够的：`mod=3`、
          * `kind=15` 会被原样装进来，而写路径会拒绝它们——于是同一个池按"直接构造"
          * 与"从流读入"两条路径可以到达不同的状态集合。 */
@@ -2933,6 +3255,17 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
         } else {
             e->level_arity = 0u;
             (void)level_names_set(p, cid, 0u);
+        }
+        if ((fl & (uint8_t)LZ2_OBJ_FLAG_RECURSOR) != 0u) {
+            lz2_err mv;
+            if (payload != 0u ||
+                (fl & (uint8_t)LZ2_OBJ_FLAG_TRANSPARENT) != 0u ||
+                (mask & (uint8_t)LZ2_OBJ_INFO_EXTENDED) == 0u ||
+                e->info_termv[1] == 0u) {
+                return LZ_E_BAD_REF;
+            }
+            mv = rec_meta_validate(io->arena, (lz2_term)e->info_termv[1]);
+            if (mv != LZ_OK) return LZ_E_BAD_REF;
         }
         /*  每条记录都要进 cid 索引：否则后续 `declare` 会以为这个 cid 未被占用而
          * 重复通过。四个 cid 写者（declare / load / kind_register / bind_const）

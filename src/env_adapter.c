@@ -135,6 +135,51 @@ static lz2_lookup ea_get_level_arity(void *ctx, uint32_t obj, uint32_t *out)
     return LZ2_LOOKUP_OK;
 }
 
+/* Recursor metadata is looked up by the declaration's cid.  The object layer's
+ * reader decodes and validates the stored metadata term, so a corrupt table
+ * never looks like an answer (the reducers then decline to fire iota). */
+static lz2_lookup ea_get_recursor(void *ctx, uint32_t obj,
+                                  lz2_recursor_shape *out)
+{
+    const lz2_env_obj_ctx *c = (const lz2_env_obj_ctx *)ctx;
+    lz2_handle h = LZ2_HANDLE_NONE;
+    lz2_recursor_shape sh;
+    lz2_err e;
+
+    if (out == NULL) return LZ2_LOOKUP_MISSING;
+    if (!ea_epoch_ok(c, obj)) return LZ2_LOOKUP_MISSING;
+    if (lz2_obj_find(c->pool, obj, &h) != LZ_OK) return LZ2_LOOKUP_MISSING;
+    e = lz2_obj_decl_recursor(c->arena, c->pool, obj, &sh);
+    if (e == LZ_OK) {
+        *out = sh;
+        return LZ2_LOOKUP_OK;
+    }
+    if (e == LZ_E_OBJ_NOT_FOUND) return LZ2_LOOKUP_NO_BODY;  /* not a recursor */
+    return LZ2_LOOKUP_MISSING;                               /* corrupt metadata */
+}
+
+static lz2_lookup ea_get_recursor_rule(void *ctx, uint32_t obj, uint32_t ctor_index,
+                                       uint32_t *nfields_out, lz2_term *rhs_out)
+{
+    const lz2_env_obj_ctx *c = (const lz2_env_obj_ctx *)ctx;
+    lz2_handle h = LZ2_HANDLE_NONE;
+    uint32_t nf = 0u;
+    lz2_term rhs = LZ2_TERM_NONE;
+    lz2_err e;
+
+    if (nfields_out == NULL || rhs_out == NULL) return LZ2_LOOKUP_MISSING;
+    if (!ea_epoch_ok(c, obj)) return LZ2_LOOKUP_MISSING;
+    if (lz2_obj_find(c->pool, obj, &h) != LZ_OK) return LZ2_LOOKUP_MISSING;
+    e = lz2_obj_decl_recursor_rule(c->arena, c->pool, obj, ctor_index, &nf, &rhs);
+    if (e == LZ_OK) {
+        *nfields_out = nf;
+        *rhs_out = rhs;
+        return LZ2_LOOKUP_OK;
+    }
+    if (e == LZ_E_OBJ_NOT_FOUND) return LZ2_LOOKUP_NO_BODY;  /* no rule for ctor */
+    return LZ2_LOOKUP_MISSING;                               /* corrupt metadata */
+}
+
 void lz2_env_obj_ctx_init(lz2_env_obj_ctx *c, const lz2_obj_pool *p,
                           const lz2_arena *a)
 {
@@ -158,10 +203,8 @@ void lz2_env_from_obj(lz2_env_obj_ctx *c, lz2_env *out_env)
      * keeps Fix at its previous INC/CUT_LOOKUP exit.  A future declaration
      * mechanism must supply its own hook rather than inferring one from a type. */
     out_env->is_well_founded = NULL;
-    /* The object layer does not carry recursor metadata yet (P2).  NULL is
-     * the old behaviour: no recursor iota through the adapter. */
-    out_env->get_recursor = NULL;
-    out_env->get_recursor_rule = NULL;
+    out_env->get_recursor = ea_get_recursor;
+    out_env->get_recursor_rule = ea_get_recursor_rule;
     out_env->ctx = (void *)c;
 }
 

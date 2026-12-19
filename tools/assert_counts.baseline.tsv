@@ -100,6 +100,7 @@ test_obj_name_scale.c	20
 test_obj_no_semantic_heads.c	37
 test_obj_pool_clone.c	22
 test_obj_precheck.c	38
+test_obj_recursor.c	57
 test_obj_recycle.c	44
 test_obj_reuse.c	26
 test_obj_scale_linear.c	17
