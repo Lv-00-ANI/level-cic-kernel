@@ -95,6 +95,28 @@ lz2_err lz2_recursor_spec_build(lz2_arena *a, lz2_term ind, uint32_t rec_obj,
                                 lz2_recursor_rule *rules, uint32_t rule_cap,
                                 lz2_recursor_spec *out);
 
+/* P2 entry point: indexed inductives and universe-level parameters.
+ *
+ *   ind_obj   object id of the inductive declaration.  Required when
+ *             ind_level_arity > 0: references to the inductive/constructors in
+ *             the generated templates become Const(ind_obj) with the shared
+ *             level arguments (the fresh motive universe u shifts them by 1).
+ *             It may be 0 for the monomorphic P1 case.
+ *
+ * In addition to the P1 shapes, indices are taken from the Ind.indices table
+ * (motive binds indices then the major; minor conclusions apply the motive to
+ * the constructor's result indices; recursive calls receive the recursive
+ * field's indices).  A universe-polymorphic Type-valued inductive gets a fresh
+ * motive universe u (level_arity = ind_level_arity + 1); a Prop-valued one
+ * uses small elimination into Sort 0 with level_arity = ind_level_arity and
+ * no fresh u.  K-like reduction and eta are not implemented.  The builder is
+ * a pure term generator: it does not install the recursor into an environment.
+ */
+lz2_err lz2_recursor_spec_build_ex(lz2_arena *a, lz2_term ind, uint32_t ind_obj,
+                                   uint32_t rec_obj, uint32_t ind_level_arity,
+                                   lz2_recursor_rule *rules, uint32_t rule_cap,
+                                   lz2_recursor_spec *out);
+
 /* Check that a candidate spec is exactly the canonical one.
  *
  * This is an audit/reverse-control helper; the installation path never
@@ -118,5 +140,13 @@ lz2_err lz2_recursor_spec_check(lz2_arena *a, lz2_term ind, uint32_t rec_obj,
                                 const lz2_recursor_rule *candidate_rules,
                                 uint32_t n_candidate_rules,
                                 lz2_recursor_rule *scratch, uint32_t scratch_cap);
+
+/* P2 counterpart of lz2_recursor_spec_check. */
+lz2_err lz2_recursor_spec_check_ex(lz2_arena *a, lz2_term ind, uint32_t ind_obj,
+                                   uint32_t rec_obj, uint32_t ind_level_arity,
+                                   const lz2_recursor_spec *candidate,
+                                   const lz2_recursor_rule *candidate_rules,
+                                   uint32_t n_candidate_rules,
+                                   lz2_recursor_rule *scratch, uint32_t scratch_cap);
 
 #endif /* LZ2_RECURSOR_H */

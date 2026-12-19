@@ -1056,12 +1056,13 @@ static lz2_verdict inf_app(inf_ctx *c, lz2_term fn, lz2_term arg,
             extern lz2_err lz2_subst_var(lz2_arena *a, lz2_term body,
                                          uint32_t k, const lz2_term *args,
                                          lz2_term *out);
-            /*  **codomain 不提到被绑变量 ⇒ 代入是恒等式**，
-             * 直接返回。对**非依赖**的 App 脊柱（审核实测 800 实参 = 6.35 ms），
-             * 这把每层一次 O(剩余长度) 的拷贝降为 O(1) ⇒ 整条脊柱从 O(n²) 变回 **O(n)**。
-             * 对**依赖**的情形行为不变（犷还是照原样代入）。 */
+            /*  **codomain 不提到被绑变量**时，仍需把外层自由变量降一层：
+             * 闭项 `lz2_lower` 直接返回原句柄（非依赖 App 脊柱仍为 O(1)）；
+             * 含外层变量的依赖类型必须真正 lower，不能把 cod 原样当结果
+             * （否则 `Π a:A. B` 在 B 不引用 a 时会把 B 中的 A 索引多留一层）。 */
             if (!lz2_mentions_var(c->a, cod, 0u)) {
-                *out = cod;
+                lz2_err e = lz2_lower(c->a, cod, 1u, out);
+                if (e != LZ_OK) return lz2_v_err(e, fn);
                 return lz2_v_yes();
             }
             {

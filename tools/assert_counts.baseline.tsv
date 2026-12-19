@@ -117,6 +117,7 @@ test_posjudge_self_alias.c	15
 test_posjudge_self_guard.c	14
 test_recursor_infer.c	6
 test_recursor_iota.c	16
+test_recursor_p2.c	25
 test_recursor_reject.c	11
 test_recursor_spec.c	30
 test_red_coverage.c	37

@@ -333,7 +333,8 @@ typedef enum {
 static rec_action recursor_iota(lz2_arena *a, const whnf_ops *ops, void *env_ctx,
                                 int have_env, int allow_delta, lz2_delta *delta,
                                 lz2_fuel *fuel, lz2_whnf_cache *cache,
-                                uint32_t obj, const lz2_term *args, uint32_t nargs,
+                                uint32_t obj, lz2_term const_head,
+                                const lz2_term *args, uint32_t nargs,
                                 lz2_term *out_red, lz2_cut *out_cut,
                                 lz2_err *out_err) {
     lz2_recursor_shape sh;
@@ -410,6 +411,32 @@ static rec_action recursor_iota(lz2_arena *a, const whnf_ops *ops, void *env_ctx
     if (ops->get_recursor_rule(env_ctx, obj, cidx, &nf, &rhs) != LZ2_LOOKUP_OK)
         return REC_ACTION_STUCK;
     if (rhs == LZ2_TERM_NONE) return REC_ACTION_STUCK;
+    {
+        uint32_t nlv = lz2_const_level_count(a, const_head);
+        if (nlv != 0u) {
+            lz2_lvl lvargs[LZ2_MAX_STRUCT_DEPTH];
+            lz2_lvl_ws ws;
+            unsigned char ws_buf[LZ2_LEVEL_WS_BYTES];
+            lz2_lscope sc;
+            lz2_term rhs_inst = LZ2_TERM_NONE;
+
+            if (nlv > (uint32_t)LZ2_MAX_STRUCT_DEPTH) {
+                *out_cut = LZ2_CUT_DEPTH;
+                return REC_ACTION_INC;
+            }
+            for (i = 0u; i < nlv; i += 1u) {
+                e = lz2_const_level_get(a, const_head, i, &lvargs[i]);
+                if (e != LZ_OK) { *out_err = e; return REC_ACTION_ERR; }
+            }
+            e = lz2_lvl_ws_init(&ws, ws_buf, sizeof ws_buf);
+            if (e != LZ_OK) { *out_err = e; return REC_ACTION_ERR; }
+            sc.n_params = nlv;
+            e = lz2_term_instantiate_levels(a, &ws, rhs, lvargs, nlv, sc,
+                                            &rhs_inst);
+            if (e != LZ_OK) { *out_err = e; return REC_ACTION_ERR; }
+            rhs = rhs_inst;
+        }
+    }
 
     e = lz2_try_construct_args(a, ahd, &sargs);
     if (e != LZ_OK) { *out_err = e; return REC_ACTION_ERR; }
@@ -1355,7 +1382,7 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                     lz2_err rerr = LZ_OK;
                     rec_action ra = recursor_iota(a, ops, env_ctx, have_env,
                                                   allow_delta, delta, &fuel, cache,
-                                                  hn->a, args, num_args, &rred,
+                                                  hn->a, head, args, num_args, &rred,
                                                   &rcut, &rerr);
                     if (ra == REC_ACTION_ERR) {
                         if (fuel_out) *fuel_out = fuel;
