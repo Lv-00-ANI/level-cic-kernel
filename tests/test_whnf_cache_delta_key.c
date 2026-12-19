@@ -179,6 +179,7 @@ int main(void)
     env.get_body = dkey_body;
     env.is_transparent = dkey_trans;
     env.get_height = dkey_height;
+    env.get_level_arity = NULL;
     env.is_well_founded = NULL;
     env.ctx = &ec;
 

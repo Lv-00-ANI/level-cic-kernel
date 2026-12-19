@@ -81,6 +81,10 @@ typedef struct {
     /* Sort 的完整层级值（P1：具体或带句柄；不再只存低 32 位，否则符号
      * 层级经过名字求值器会丢掉 flags/句柄）。其他 tag 为 0。 */
     lz2_lvl  lvl;
+    /* P4: for NE_CONST, the original Const term handle in the source arena
+     * (0 for free-variable placeholders).  Preserves universe arguments across
+     * conversion and lets the name-path delta key include the level signature. */
+    lz2_term orig;
     /* 绑定的名字存在 namebuf 里，由 name_off/name_len 索引 */
     uint32_t name_off;
 } ne_node;

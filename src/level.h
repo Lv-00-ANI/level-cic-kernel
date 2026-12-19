@@ -167,12 +167,6 @@ int lz2_level_lt(lz2_lvl l1, lz2_lvl l2);
  * call restores `used` before returning, so one workspace can be reused across
  * a whole checking session.  An exhausted workspace is a resource result
  * (INC/CUT_RESOURCE at the decision layer), never a negative answer. */
-typedef struct lz2_lvl_ws {
-    unsigned char *mem;
-    size_t cap;
-    size_t used;
-} lz2_lvl_ws;
-
 lz2_err lz2_lvl_ws_init(lz2_lvl_ws *ws, void *buf, size_t cap);
 
 /* Expression constructors.  A concrete operand stays a concrete value; a
@@ -205,5 +199,13 @@ lz2_err lz2_level_leq_ex(const lz2_arena *a, lz2_lvl_ws *ws,
 lz2_err lz2_level_of_pi_ex(lz2_arena *a, lz2_lvl_ws *ws,
                            lz2_lvl dom_sort, lz2_lvl cod_sort,
                            lz2_lvl *out);
+
+/* P4 helpers: does the level contain a `param` node, and substitute
+ * `param i` with `args[i]` rebuilding only changed level nodes.  Out-of-range
+ * parameter indices are `LZ_E_BAD_REF`. */
+lz2_err lz2_level_has_param(const lz2_arena *a, lz2_lvl l, int *has);
+lz2_err lz2_level_subst_params(lz2_arena *a, lz2_lvl l,
+                               const lz2_lvl *args, uint32_t nargs,
+                               lz2_lvl *out);
 
 #endif /* LZ2_LEVEL_H */

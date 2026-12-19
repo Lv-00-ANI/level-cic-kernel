@@ -278,6 +278,7 @@ int main(void) {
         env.get_body = cx_body;
         env.is_transparent = cx_trans;
         env.get_height = cx_h;
+        env.get_level_arity = NULL;
         env.is_well_founded = NULL;
         env.ctx = &ce;
 

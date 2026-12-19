@@ -131,6 +131,7 @@ int main(void)
     env.get_body = gbd;
     env.is_transparent = gtr;
     env.get_height = ght;
+    env.get_level_arity = NULL;
     env.is_well_founded = NULL;
     env.ctx = NULL;
     r.fn = rfn;

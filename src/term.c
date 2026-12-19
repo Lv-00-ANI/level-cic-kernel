@@ -47,6 +47,8 @@
  */
 
 #include "term.h"
+#include "level.h"
+#include "rewrite.h"
 
 /* 前置声明（定义在文件尾）。 */
 #define LZ2_FREE_NONE ((uint16_t)0xFFFFu)
@@ -774,6 +776,414 @@ lz2_err lz2_const(lz2_arena *a, uint32_t obj, lz2_term *out) {
     n->c = 0u;
     n->d = 0u;      /* 非 Ind ⇒ 0 */
     if (out) *out = a->nterms;
+    return LZ_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/* P4: level arguments of a Const                                     */
+/* ------------------------------------------------------------------ */
+
+static lz2_err const_levels_count(const lz2_arena *a, lz2_term t,
+                                  uint32_t *out_n, uint32_t *out_head)
+{
+    const struct lz2_tnode *n;
+    uint32_t cur, steps = 0u;
+
+    if (out_n != NULL) *out_n = 0u;
+    if (out_head != NULL) *out_head = 0u;
+    if (a == NULL) return LZ_E_INTERNAL;
+    n = lz2_get(a, t);
+    if (n == NULL || n->tag != (uint8_t)LZ2_T_CONST) return LZ_E_BAD_REF;
+    if ((n->flags & (uint8_t)LZ2_F_CONST_LVLS) == 0u) return LZ_OK;
+    cur = n->b;
+    while (cur != 0u) {
+        if (a->lvls == NULL || cur > a->nlvls) return LZ_E_BAD_REF;
+        cur = a->lvls[cur - 1u].next;
+        steps += 1u;
+        if (steps > a->nlvls) return LZ_E_BAD_REF;   /* cycle */
+    }
+    if (out_n != NULL) *out_n = steps;
+    if (out_head != NULL) *out_head = n->b;
+    return LZ_OK;
+}
+
+lz2_err lz2_const_lvls(lz2_arena *a, lz2_lscope sc, uint32_t obj,
+                       const lz2_lvl *args, uint32_t nargs,
+                       lz2_term *out)
+{
+    struct lz2_tnode *n;
+    uint32_t head = 0u, i;
+    uint32_t saved_nlvls;
+    lz2_err e;
+
+    if (a == NULL || out == NULL) return LZ_E_INTERNAL;
+    if (nargs != 0u && args == NULL) return LZ_E_INTERNAL;
+    /* Validate every argument before allocating anything. */
+    for (i = 0u; i < nargs; i += 1u) {
+        e = level_scope_check(a, sc, args[i]);
+        if (e != LZ_OK) return e;
+    }
+    if (nargs > (a->lvl_cap - a->nlvls)) return LZ_E_ARENA_FULL;
+    saved_nlvls = a->nlvls;
+
+    /* cons prepends; build from the last argument so the head is arg 0. */
+    for (i = nargs; i > 0u; i -= 1u) {
+        uint32_t h = 0u;
+        e = lz2_lvlist_cons(a, args[i - 1u], head, &h);
+        if (e != LZ_OK) {
+            a->nlvls = saved_nlvls;
+            return e;
+        }
+        head = h;
+    }
+    e = alloc_node(a, &n);
+    if (e != LZ_OK) {
+        a->nlvls = saved_nlvls;
+        return e;
+    }
+    n->tag = (uint8_t)LZ2_T_CONST;
+    n->flags = (uint8_t)LZ2_F_CONST_LVLS;
+    n->free_min = LZ2_FREE_NONE;
+    n->a = obj;
+    n->b = head;
+    n->c = 0u;
+    n->d = 0u;
+    *out = a->nterms;
+    return LZ_OK;
+}
+
+uint32_t lz2_const_level_count(const lz2_arena *a, lz2_term t)
+{
+    uint32_t n = 0u;
+    if (const_levels_count(a, t, &n, NULL) != LZ_OK) return 0u;
+    return n;
+}
+
+lz2_err lz2_const_level_get(const lz2_arena *a, lz2_term t,
+                            uint32_t i, lz2_lvl *out)
+{
+    uint32_t n = 0u, head = 0u, cur;
+    if (out == NULL) return LZ_E_INTERNAL;
+    *out = 0u;
+    {
+        lz2_err e = const_levels_count(a, t, &n, &head);
+        if (e != LZ_OK) return e;
+    }
+    if (i >= n) return LZ_E_BAD_REF;
+    cur = head;
+    {
+        uint32_t k;
+        for (k = 0u; k < i; k += 1u) {
+            if (cur == 0u || cur > a->nlvls) return LZ_E_BAD_REF;
+            cur = a->lvls[cur - 1u].next;
+        }
+    }
+    if (cur == 0u || cur > a->nlvls) return LZ_E_BAD_REF;
+    *out = a->lvls[cur - 1u].level;
+    return LZ_OK;
+}
+
+lz2_err lz2_try_const_levels(const lz2_arena *a, lz2_term t,
+                             lz2_lvl *buf, uint32_t cap,
+                             uint32_t *nlevels_out)
+{
+    uint32_t n = 0u, head = 0u, cur, k = 0u;
+    lz2_err e;
+
+    if (nlevels_out != NULL) *nlevels_out = 0u;
+    if (a == NULL) return LZ_E_INTERNAL;
+    if (buf == NULL && cap != 0u) return LZ_E_INTERNAL;
+    e = const_levels_count(a, t, &n, &head);
+    if (e != LZ_OK) return e;
+    if (nlevels_out != NULL) *nlevels_out = n;
+    cur = head;
+    while (k < n && k < cap) {
+        if (cur == 0u || cur > a->nlvls) return LZ_E_BAD_REF;
+        buf[k] = a->lvls[cur - 1u].level;
+        cur = a->lvls[cur - 1u].next;
+        k += 1u;
+    }
+    if (n > cap) return LZ_E_ARENA_FULL;
+    return LZ_OK;
+}
+
+uint32_t lz2_const_level_signature(const lz2_arena *a, lz2_term t)
+{
+    uint32_t n = 0u, i, h = 0x811C9DC5u;
+    uint32_t nchar;
+    if (const_levels_count(a, t, &n, NULL) != LZ_OK || n == 0u) return 0u;
+    h = (h ^ n) * 0x01000193u;
+    for (i = 0u; i < n; i += 1u) {
+        lz2_lvl lv = 0u;
+        uint32_t lh = 0u;
+        if (lz2_const_level_get(a, t, i, &lv) != LZ_OK) return 0u;
+        if (!lz2_level_hash(a, lv, &lh)) {
+            /* Fallback: a structural hash failure must not collapse two
+             * different argument lists; mix the handle itself. */
+            lh = (uint32_t)(lv & 0xFFFFFFFFu) ^ ((uint32_t)(lv >> 32u) << 1);
+            lh ^= i * 0x9E3779B1u;
+        }
+        h = (h ^ lh) * 0x01000193u;
+    }
+    nchar = h;
+    return (nchar == 0u) ? 0x9E3779B1u : nchar;
+}
+
+/* Does a term contain a level parameter inside any Sort or Const level list?
+ * This scan allocates nothing: a template without parameters must be returned
+ * as the same handle.  Ind arity (`d`) is deliberately not scanned until P5. */
+static lz2_err term_level_param_scan(const lz2_arena *a, lz2_term t, int *has)
+{
+    lz2_term stk[LZ2_MAX_STRUCT_DEPTH * 4u];
+    uint32_t sp = 0u;
+    uint64_t steps = 0u, limit;
+    lz2_err e;
+
+    *has = 0;
+    if (a == NULL) return LZ_E_INTERNAL;
+    limit = 4u * ((uint64_t)a->nterms + 1u) + 1024u;
+    stk[sp++] = t;
+    while (sp > 0u) {
+        lz2_term cur = stk[--sp];
+        const struct lz2_tnode *n;
+        if (++steps > limit) { *has = 1; return LZ_OK; }
+        n = lz2_get(a, cur);
+        if (n == NULL) return LZ_E_BAD_REF;
+        if (n->tag == (uint8_t)LZ2_T_SORT) {
+            lz2_lvl lv = 0u;
+            int hp = 0;
+            if (lz2_try_sort_level(a, cur, &lv) != LZ_OK) return LZ_E_BAD_REF;
+            e = lz2_level_has_param(a, lv, &hp);
+            if (e != LZ_OK) return e;
+            if (hp) { *has = 1; return LZ_OK; }
+            continue;
+        }
+        if (n->tag == (uint8_t)LZ2_T_CONST) {
+            uint32_t cnt = 0u, head = 0u, i;
+            e = const_levels_count(a, cur, &cnt, &head);
+            if (e != LZ_OK) return e;
+            for (i = 0u; i < cnt; i += 1u) {
+                lz2_lvl lv = 0u;
+                int hp = 0;
+                if (lz2_const_level_get(a, cur, i, &lv) != LZ_OK) {
+                    return LZ_E_BAD_REF;
+                }
+                e = lz2_level_has_param(a, lv, &hp);
+                if (e != LZ_OK) return e;
+                if (hp) { *has = 1; return LZ_OK; }
+            }
+            (void)head;
+            continue;
+        }
+        if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) { *has = 1; return LZ_OK; }
+        switch ((lz2_tag)n->tag) {
+            case LZ2_T_SORT:
+            case LZ2_T_CONST:
+                break;      /* handled above */
+            case LZ2_T_VAR:
+                break;
+            case LZ2_T_PI:
+            case LZ2_T_LAM:
+            case LZ2_T_APP:
+                if (sp + 2u > (uint32_t)(sizeof stk / sizeof stk[0])) {
+                    *has = 1; return LZ_OK;
+                }
+                stk[sp++] = n->a;
+                stk[sp++] = n->b;
+                break;
+            case LZ2_T_LETIN:
+                if (sp + 3u > (uint32_t)(sizeof stk / sizeof stk[0])) {
+                    *has = 1; return LZ_OK;
+                }
+                stk[sp++] = n->a;
+                stk[sp++] = n->b;
+                stk[sp++] = n->c;
+                break;
+            case LZ2_T_CONSTRUCT:
+                stk[sp++] = n->a;
+                /* fall through to the args table */
+                {
+                    lz2_table tb = lz2_table_view(a, n->c);
+                    uint32_t len = 0u, i, v = 0u;
+                    if (lz2_table_len_ex(a, tb, &len) != LZ_OK) return LZ_E_BAD_REF;
+                    for (i = 0u; i < len; i += 1u) {
+                        if (lz2_table_get(a, tb, i, &v) != LZ_OK) return LZ_E_BAD_REF;
+                        if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) { *has = 1; return LZ_OK; }
+                        stk[sp++] = (lz2_term)v;
+                    }
+                }
+                break;
+            case LZ2_T_CASE:
+                if (sp + 2u > (uint32_t)(sizeof stk / sizeof stk[0])) {
+                    *has = 1; return LZ_OK;
+                }
+                stk[sp++] = n->a;
+                stk[sp++] = n->b;
+                {
+                    lz2_table tb = lz2_table_view(a, n->c);
+                    uint32_t len = 0u, i, v = 0u;
+                    if (lz2_table_len_ex(a, tb, &len) != LZ_OK) return LZ_E_BAD_REF;
+                    for (i = 0u; i < len; i += 1u) {
+                        if (lz2_table_get(a, tb, i, &v) != LZ_OK) return LZ_E_BAD_REF;
+                        if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) { *has = 1; return LZ_OK; }
+                        stk[sp++] = (lz2_term)v;
+                    }
+                }
+                break;
+            case LZ2_T_IND: {
+                uint32_t f;
+                for (f = 0u; f < 3u; f += 1u) {
+                    uint32_t hd = (f == 0u) ? n->a : (f == 1u) ? n->b : n->c;
+                    lz2_table tb = lz2_table_view(a, hd);
+                    uint32_t len = 0u, i, v = 0u;
+                    if (lz2_table_len_ex(a, tb, &len) != LZ_OK) return LZ_E_BAD_REF;
+                    for (i = 0u; i < len; i += 1u) {
+                        if (lz2_table_get(a, tb, i, &v) != LZ_OK) return LZ_E_BAD_REF;
+                        if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) { *has = 1; return LZ_OK; }
+                        stk[sp++] = (lz2_term)v;
+                    }
+                }
+                break;
+            }
+            case LZ2_T_FIX: {
+                lz2_table tb = lz2_table_view(a, n->a);
+                uint32_t len = 0u, i, v = 0u;
+                if (lz2_table_len_ex(a, tb, &len) != LZ_OK) return LZ_E_BAD_REF;
+                for (i = 0u; i < len; i += 1u) {
+                    if (lz2_table_get(a, tb, i, &v) != LZ_OK) return LZ_E_BAD_REF;
+                    if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) { *has = 1; return LZ_OK; }
+                    stk[sp++] = (lz2_term)v;
+                }
+                break;
+            }
+            case LZ2_TAG_COUNT:
+                return LZ_E_INTERNAL;
+        }
+    }
+    return LZ_OK;
+}
+
+typedef struct {
+    lz2_arena      *a;
+    const lz2_lvl  *args;
+    uint32_t        nargs;
+    lz2_err         err;
+} inst_lvl_ctx;
+
+static lz2_rewrite_result inst_lvl_cb(void *vctx, const lz2_arena *a,
+                                      lz2_term e, uint32_t offset)
+{
+    inst_lvl_ctx *c = (inst_lvl_ctx *)vctx;
+    lz2_rewrite_result r;
+    const struct lz2_tnode *n;
+
+    (void)offset;
+    r.has_result = 0;
+    r.out = e;
+    if (c->err != LZ_OK) return r;
+    n = lz2_get(a, e);
+    if (n == NULL) { c->err = LZ_E_BAD_REF; return r; }
+
+    if (n->tag == (uint8_t)LZ2_T_SORT) {
+        lz2_lvl oldlv = 0u, newlv = 0u;
+        int has = 0;
+        lz2_err x;
+        if (lz2_try_sort_level(a, e, &oldlv) != LZ_OK) {
+            c->err = LZ_E_BAD_REF;
+            return r;
+        }
+        x = lz2_level_has_param(a, oldlv, &has);
+        if (x != LZ_OK) { c->err = x; return r; }
+        if (!has) return r;
+        x = lz2_level_subst_params(c->a, oldlv, c->args, c->nargs, &newlv);
+        if (x != LZ_OK) { c->err = x; return r; }
+        if (newlv == oldlv) return r;
+        {
+            lz2_term nt = LZ2_TERM_NONE;
+            x = lz2_sort(c->a, newlv, &nt);
+            if (x != LZ_OK) { c->err = x; return r; }
+            r.has_result = 1;
+            r.out = nt;
+        }
+        return r;
+    }
+    if (n->tag == (uint8_t)LZ2_T_CONST &&
+        (n->flags & (uint8_t)LZ2_F_CONST_LVLS) != 0u) {
+        uint32_t cnt = 0u, i;
+        lz2_lvl newargs[LZ2_MAX_STRUCT_DEPTH];
+        lz2_lscope broad;
+        int changed = 0;
+        lz2_err x = const_levels_count(a, e, &cnt, NULL);
+        if (x != LZ_OK) { c->err = x; return r; }
+        if (cnt == 0u) return r;
+        if (cnt > (uint32_t)LZ2_MAX_STRUCT_DEPTH) {
+            c->err = LZ_E_ARENA_FULL;
+            return r;
+        }
+        for (i = 0u; i < cnt; i += 1u) {
+            lz2_lvl lv = 0u, nv = 0u;
+            int has = 0;
+            if (lz2_const_level_get(a, e, i, &lv) != LZ_OK) {
+                c->err = LZ_E_BAD_REF;
+                return r;
+            }
+            x = lz2_level_has_param(a, lv, &has);
+            if (x != LZ_OK) { c->err = x; return r; }
+            if (has) {
+                x = lz2_level_subst_params(c->a, lv, c->args, c->nargs, &nv);
+                if (x != LZ_OK) { c->err = x; return r; }
+                if (nv != lv) changed = 1;
+                newargs[i] = nv;
+            } else {
+                newargs[i] = lv;
+            }
+        }
+        if (!changed) return r;
+        broad.n_params = 0xFFFFFFFFu;
+        {
+            lz2_term nt = LZ2_TERM_NONE;
+            x = lz2_const_lvls(c->a, broad, n->a, newargs, cnt, &nt);
+            if (x != LZ_OK) { c->err = x; return r; }
+            r.has_result = 1;
+            r.out = nt;
+        }
+    }
+    return r;
+}
+
+lz2_err lz2_term_instantiate_levels(lz2_arena *a, lz2_lvl_ws *ws,
+                                    lz2_term tmpl,
+                                    const lz2_lvl *args, uint32_t nargs,
+                                    lz2_lscope tmpl_scope,
+                                    lz2_term *out)
+{
+    int has = 0;
+    lz2_err e;
+    inst_lvl_ctx ctx;
+    lz2_term res = LZ2_TERM_NONE;
+
+    (void)ws;
+    if (a == NULL || out == NULL) return LZ_E_INTERNAL;
+    if (nargs != 0u && args == NULL) return LZ_E_INTERNAL;
+    if (nargs != tmpl_scope.n_params) return LZ_E_BAD_REF;
+    if (lz2_get(a, tmpl) == NULL) return LZ_E_BAD_REF;
+    for (uint32_t i = 0u; i < nargs; i += 1u) {
+        lz2_lvl chk = 0u;
+        e = lz2_level_max_ex(a, args[i], 0u, &chk);
+        if (e != LZ_OK) return e;
+    }
+    e = term_level_param_scan(a, tmpl, &has);
+    if (e != LZ_OK) return e;
+    if (!has) { *out = tmpl; return LZ_OK; }
+
+    ctx.a = a;
+    ctx.args = args;
+    ctx.nargs = nargs;
+    ctx.err = LZ_OK;
+    e = lz2_rewrite(a, tmpl, inst_lvl_cb, &ctx, &res);
+    if (ctx.err != LZ_OK) return ctx.err;
+    if (e != LZ_OK) return e;
+    *out = res;
     return LZ_OK;
 }
 

@@ -340,6 +340,7 @@ int main(void) {
 
         tiny.red = 1u;         /* 只许 1 步 */
         tiny.depth = LZ2_MAX_STRUCT_DEPTH;
+        tiny.depth_cap = 0u;
         v = lz2_whnf_conv(a, NULL,  &delta, tiny, prev, &out, NULL);
         /* **必须是 INC，不是 YES，不是错误码** */
         ck(lz2_v_is_inc(v), "超预算返回 INC（不是 YES）");
@@ -359,6 +360,7 @@ int main(void) {
         env.get_body = NULL;      /* → no_body：恒回 MISSING */
         env.is_transparent = NULL;
         env.get_height = NULL;
+        env.get_level_arity = NULL;
         env.is_well_founded = NULL;
         env.ctx = NULL;
 

@@ -558,4 +558,12 @@
 #define LZ2_LEVEL_WS_BYTES 16384u
 #endif
 
+/* Maximum number of delta entries for which a level signature is tracked
+ * inline.  The caller's id buffer may be larger; beyond this bound a signed
+ * delta add reports ARENA_FULL instead of dropping the signature (which would
+ * merge distinct universe instances). */
+#ifndef LZ2_DELTA_SIG_CAP
+#define LZ2_DELTA_SIG_CAP 256u
+#endif
+
 #endif /* LZ2_CONFIG_LIMITS_H */

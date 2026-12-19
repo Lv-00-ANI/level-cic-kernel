@@ -122,6 +122,19 @@ static uint32_t ea_get_height(void *ctx, uint32_t obj)
     return lz2_obj_decl_height(c->pool, obj);
 }
 
+static lz2_lookup ea_get_level_arity(void *ctx, uint32_t obj, uint32_t *out)
+{
+    const lz2_env_obj_ctx *c = (const lz2_env_obj_ctx *)ctx;
+
+    if (out == NULL) return LZ2_LOOKUP_MISSING;
+    *out = 0u;
+    if (!ea_epoch_ok(c, obj)) return LZ2_LOOKUP_MISSING;
+    if (lz2_obj_decl_level_arity(c->pool, obj, out) != LZ_OK) {
+        return LZ2_LOOKUP_MISSING;
+    }
+    return LZ2_LOOKUP_OK;
+}
+
 void lz2_env_obj_ctx_init(lz2_env_obj_ctx *c, const lz2_obj_pool *p,
                           const lz2_arena *a)
 {
@@ -138,6 +151,7 @@ void lz2_env_from_obj(lz2_env_obj_ctx *c, lz2_env *out_env)
 
     out_env->get_type = ea_get_type;
     out_env->get_body = ea_get_body;
+    out_env->get_level_arity = ea_get_level_arity;
     out_env->is_transparent = ea_is_transparent;
     out_env->get_height = ea_get_height;
     /* The object layer has no WellFounded declaration today; leaving this NULL

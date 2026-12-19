@@ -188,6 +188,7 @@ int main(void)
     env.get_body = budget_body;
     env.is_transparent = budget_trans;
     env.get_height = budget_height;
+    env.get_level_arity = NULL;
     env.is_well_founded = NULL;
     env.ctx = &ec;
 

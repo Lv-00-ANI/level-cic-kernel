@@ -72,6 +72,7 @@ static lz2_err ne_alloc(ne_arena *na, ne_tag tag, ne_term *out) {
     na->nodes[na->n].a = 0u;
     na->nodes[na->n].b = 0u;
     na->nodes[na->n].lvl = 0u;
+    na->nodes[na->n].orig = 0u;
     na->nodes[na->n].name_off = 0u;
     na->n += 1u;
     *out = na->n;
@@ -241,6 +242,7 @@ static lz2_err conv_to_ne(ne_arena *na, const lz2_arena *a, lz2_term t,
              * 对象层 id 上限 0xFFFFF ⇒ 真实调用不会进来；但静默换义必须不可能。 */
             if (n->a >= 0xF0000000u) return LZ_E_BAD_REF;
             ne_get(na, r)->a = n->a;
+            ne_get(na, r)->orig = t;      /* P4: keep universe args */
             *out = r;
             return LZ_OK;
         }
@@ -416,11 +418,14 @@ static lz2_err conv_to_term(ne_arena *na, lz2_arena *a, ne_term t,
         }
         case NE_CONST: {
             lz2_term r = 0;
+            e = LZ_OK;
             if (n->a >= 0xF0000000u) {
                 /* 自由变量占位符 ⇒ 还原成 Var(abs - 当前栈深) */
                 uint32_t identity = n->a - 0xF0000000u;
                 /* 还原：rel = identity + sp */
                 e = lz2_var(a, identity + ns->sp, &r);
+            } else if (n->orig != 0u && lz2_get(a, n->orig) != NULL) {
+                r = n->orig;   /* P4: preserve Const level arguments */
             } else {
                 e = lz2_const(a, n->a, &r);
             }
@@ -554,47 +559,88 @@ static lz2_err ne_subst(ne_arena *na, ne_term t, const char *nm,
 /* 常量体是 de Bruijn 项（在 lz2_arena 里），要走名字路径必须先转成名字项。
  * ne_whnf 的签名里没有 arena ⇒ 用这个上下文把 arena 与缓存一起带着。 */
 typedef struct ne_ctx {
-    const lz2_arena *a;
+    lz2_arena       *a;
     lz2_env          env;
     uint32_t         objs[NE_MAX_TRACKED_CONSTS];  /* 已转换的常量 */
+    uint32_t         csigs[NE_MAX_TRACKED_CONSTS]; /* P4: 常量 level signature */
     ne_term          vers[NE_MAX_TRACKED_CONSTS];
     uint32_t         n;
     uint32_t         delta[NE_MAX_DELTA];   /* R-δ-ONCE */
+    uint32_t         dsig[NE_MAX_DELTA];    /* P4: per-entry level signature */
     uint32_t         ndelta;
 } ne_ctx;
 
-static int ne_delta_has(ne_ctx *c, uint32_t obj) {
+static int ne_delta_has_sig(ne_ctx *c, uint32_t obj, uint32_t sig) {
     uint32_t i;
     for (i = 0u; i < c->ndelta; i += 1u) {
-        if (c->delta[i] == obj) return 1;
+        if (c->delta[i] == obj && c->dsig[i] == sig) return 1;
     }
     return 0;
 }
 
-static lz2_err ne_delta_add(ne_ctx *c, uint32_t obj) {
+static lz2_err ne_delta_add_sig(ne_ctx *c, uint32_t obj, uint32_t sig) {
     if (c->ndelta >= NE_MAX_DELTA) return LZ_E_ARENA_FULL;
     c->delta[c->ndelta] = obj;
+    c->dsig[c->ndelta] = sig;
     c->ndelta += 1u;
     return LZ_OK;
 }
 
-/* 取常量体，转成名字项。三态（GAP-2 的名字路径版本）。 */
+/* 取常量体，转成名字项。三态（GAP-2 的名字路径版本）。
+ * P4: validate the environment arity against the Const's level arguments and
+ * instantiate the body template before converting it.  The body cache key
+ * includes the level signature, not just the object id. */
 static lz2_err ne_const_body(ne_ctx *c, ne_arena *na, uint32_t obj,
-                             ne_term *out) {
+                             lz2_term orig, uint32_t sig, ne_term *out) {
     uint32_t i;
     lz2_term bod = LZ2_TERM_NONE;
     lz2_lookup lk;
     ne_term v = 0;
     lz2_err e;
+    uint32_t arity = 0u;
 
     for (i = 0u; i < c->n; i += 1u) {
-        if (c->objs[i] == obj) { *out = c->vers[i]; return LZ_OK; }
+        if (c->objs[i] == obj && c->csigs[i] == sig) {
+            *out = c->vers[i];
+            return LZ_OK;
+        }
     }
 
     if (c->env.get_body == NULL) return LZ_E_STUCK;
     lk = c->env.get_body(c->env.ctx, obj, &bod);
     if (lk == LZ2_LOOKUP_MISSING) return LZ_E_BAD_REF;   /* GAP-2 */
     if (lk != LZ2_LOOKUP_OK) return LZ_E_STUCK;          /* NO_BODY */
+
+    if (c->env.get_level_arity != NULL) {
+        lz2_lookup al = c->env.get_level_arity(c->env.ctx, obj, &arity);
+        if (al == LZ2_LOOKUP_MISSING) return LZ_E_BAD_REF;
+        if (al != LZ2_LOOKUP_OK) return LZ_E_STUCK;
+    }
+    if (orig != 0u) {
+        const struct lz2_tnode *cn = lz2_get(c->a, orig);
+        uint32_t cnt = lz2_const_level_count(c->a, orig);
+        if (cn == NULL || cn->tag != (uint8_t)LZ2_T_CONST) return LZ_E_BAD_REF;
+        if (cnt != arity) return LZ_E_BAD_REF;
+        if (arity != 0u ||
+            (cn->flags & (uint8_t)LZ2_F_CONST_LVLS) != 0u) {
+            lz2_lvl cargs[LZ2_MAX_STRUCT_DEPTH];
+            lz2_lscope sc;
+            lz2_term ibod = LZ2_TERM_NONE;
+            if (arity > (uint32_t)LZ2_MAX_STRUCT_DEPTH) return LZ_E_ARENA_FULL;
+            for (i = 0u; i < arity; i += 1u) {
+                if (lz2_const_level_get(c->a, orig, i, &cargs[i]) != LZ_OK) {
+                    return LZ_E_BAD_REF;
+                }
+            }
+            sc.n_params = arity;
+            e = lz2_term_instantiate_levels(c->a, NULL, bod, cargs,
+                                            arity, sc, &ibod);
+            if (e != LZ_OK) return e;
+            bod = ibod;
+        }
+    } else if (arity != 0u) {
+        return LZ_E_BAD_REF;
+    }
 
     e = ne_of_term(na, c->a, bod, &v);
     if (e != LZ_OK) return e;
@@ -621,6 +667,7 @@ static lz2_err ne_const_body(ne_ctx *c, ne_arena *na, uint32_t obj,
      *   ⇒ 容量必须**与数组维度同源**（P-47.1）。 */
     if (c->n < (uint32_t)NE_MAX_TRACKED_CONSTS) {
         c->objs[c->n] = obj;
+        c->csigs[c->n] = sig;
         c->vers[c->n] = v;
         c->n += 1u;
     }
@@ -741,17 +788,20 @@ lz2_err ne_whnf_ex(ne_ctx *c, ne_arena *na, ne_term t, ne_term *out,
             if (hn->tag == (uint8_t)NE_CONST) {
                 uint32_t obj = hn->a;
                 int is_ph = (obj >= 0xF0000000u);   /* 自由变量占位符 */
+                uint32_t sig = (c != NULL && hn->orig != 0u)
+                                   ? lz2_const_level_signature(c->a, hn->orig)
+                                   : 0u;
 
                 if (!is_ph && c != NULL &&
                     c->env.is_transparent != NULL &&
                     c->env.is_transparent(c->env.ctx, obj) &&
-                    !ne_delta_has(c, obj)) {
+                    !ne_delta_has_sig(c, obj, sig)) {
                     ne_term bod = 0;
-                    lz2_err e = ne_const_body(c, na, obj, &bod);
+                    lz2_err e = ne_const_body(c, na, obj, hn->orig, sig, &bod);
                     if (e == LZ_E_BAD_REF) return e;   /* GAP-2 */
                     if (e == LZ_OK) {
-                        /* **R-δ-ONCE**：展开后立刻记入 Δ */
-                        e = ne_delta_add(c, obj);
+                        /* **R-δ-ONCE**：展开后立刻记入 Δ（按对象 + 层级签名） */
+                        e = ne_delta_add_sig(c, obj, sig);
                         if (e != LZ_OK) return e;
                         e = ne_apply(na, bod, args, 0u, nargs, &cur);
                         if (e != LZ_OK) return e;

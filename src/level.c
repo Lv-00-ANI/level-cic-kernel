@@ -1613,3 +1613,112 @@ lz2_err lz2_level_of_pi_of_var_layer(lz2_arena *a, const lz2_theta *th,
     *out = acc;
     return LZ_OK;
 }
+
+/* ==================================================================== */
+/* 12. P4: parameter occurrence and substitution over level nodes       */
+/* ==================================================================== */
+
+lz2_err lz2_level_has_param(const lz2_arena *a, lz2_lvl l, int *has)
+{
+    lz2_lvl stk[LZ2_MAX_STRUCT_DEPTH * 2u];
+    uint32_t sp = 0u;
+
+    if (has == NULL) return LZ_E_INTERNAL;
+    *has = 0;
+    if (!level_valid(a, l)) return LZ_E_BAD_REF;
+    if (LZ2_LVL_IS_CONCRETE(l)) return LZ_OK;
+    stk[sp++] = l;
+    while (sp > 0u) {
+        lz2_lvl cur = stk[--sp];
+        const struct lz2_lnode *n;
+        if (LZ2_LVL_IS_CONCRETE(cur)) continue;
+        if (!level_valid(a, cur)) return LZ_E_BAD_REF;
+        n = &a->levels[LZ2_LVL_HANDLE(cur) - 1u];
+        switch ((lz2_lv_tag)n->tag) {
+            case LZ2_LV_PARAM:
+                *has = 1;
+                return LZ_OK;
+            case LZ2_LV_SUCC:
+                if (sp >= (uint32_t)(sizeof stk / sizeof stk[0])) {
+                    return LZ_E_DEPTH_EXCEEDED;
+                }
+                stk[sp++] = n->a;
+                break;
+            case LZ2_LV_MAX:
+            case LZ2_LV_IMAX:
+                if (sp + 2u > (uint32_t)(sizeof stk / sizeof stk[0])) {
+                    return LZ_E_DEPTH_EXCEEDED;
+                }
+                stk[sp++] = n->a;
+                stk[sp++] = n->b;
+                break;
+            case LZ2_LV_ZERO:
+                break;
+            case LZ2_LV_TAG_COUNT:
+                return LZ_E_INTERNAL;
+        }
+    }
+    return LZ_OK;
+}
+
+static lz2_err level_subst_rec(lz2_arena *a, lz2_lvl l,
+                               const lz2_lvl *args, uint32_t nargs,
+                               uint32_t depth, lz2_lvl *out)
+{
+    const struct lz2_lnode *n;
+
+    if (depth > (uint32_t)LZ2_MAX_STRUCT_DEPTH) return LZ_E_DEPTH_EXCEEDED;
+    if (!level_valid(a, l)) return LZ_E_BAD_REF;
+    if (LZ2_LVL_IS_CONCRETE(l)) { *out = l; return LZ_OK; }
+    n = &a->levels[LZ2_LVL_HANDLE(l) - 1u];
+    switch ((lz2_lv_tag)n->tag) {
+        case LZ2_LV_ZERO:
+            *out = l;
+            return LZ_OK;
+        case LZ2_LV_PARAM: {
+            uint32_t idx;
+            if (n->a > (lz2_lvl)0xFFFFFFFFu) return LZ_E_BAD_REF;
+            idx = (uint32_t)n->a;
+            if (idx >= nargs || args == NULL) return LZ_E_BAD_REF;
+            if (!level_valid(a, args[idx])) return LZ_E_BAD_REF;
+            *out = args[idx];
+            return LZ_OK;
+        }
+        case LZ2_LV_SUCC: {
+            lz2_lvl nb = 0u;
+            lz2_err e;
+            if (!LZ2_LVL_IS_CONCRETE(n->b)) return LZ_E_BAD_REF;
+            e = level_subst_rec(a, n->a, args, nargs, depth + 1u, &nb);
+            if (e != LZ_OK) return e;
+            if (nb == n->a) { *out = l; return LZ_OK; }
+            if (n->b > (lz2_lvl)0xFFFFFFFFu) return LZ2_E_LEVEL_OVERFLOW;
+            return succ_n(a, nb, (uint32_t)n->b, out);
+        }
+        case LZ2_LV_MAX:
+        case LZ2_LV_IMAX: {
+            lz2_lvl na = 0u, nb = 0u;
+            lz2_err e;
+            e = level_subst_rec(a, n->a, args, nargs, depth + 1u, &na);
+            if (e != LZ_OK) return e;
+            e = level_subst_rec(a, n->b, args, nargs, depth + 1u, &nb);
+            if (e != LZ_OK) return e;
+            if (na == n->a && nb == n->b) { *out = l; return LZ_OK; }
+            if (n->tag == (uint8_t)LZ2_LV_MAX) {
+                return lz2_level_max_ex(a, na, nb, out);
+            }
+            return lz2_level_imax_ex(a, na, nb, out);
+        }
+        case LZ2_LV_TAG_COUNT:
+            return LZ_E_INTERNAL;
+    }
+    return LZ_E_INTERNAL;
+}
+
+lz2_err lz2_level_subst_params(lz2_arena *a, lz2_lvl l,
+                               const lz2_lvl *args, uint32_t nargs,
+                               lz2_lvl *out)
+{
+    if (a == NULL || out == NULL) return LZ_E_INTERNAL;
+    if (nargs != 0u && args == NULL) return LZ_E_INTERNAL;
+    return level_subst_rec(a, l, args, nargs, 0u, out);
+}

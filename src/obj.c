@@ -106,6 +106,7 @@ struct lz2_obj_ent {
      * 存在池里 ⇒ 适配器只读不猜 ⇒ 对象系统在内核内自足。 */
     uint32_t ty;            /* 声明的类型项（0 = 未声明） */
     uint32_t height;        /* 声明的高度（良基序） */
+    uint32_t level_arity;   /* P4: universe parameter count (0 default) */
     /*  可选头的值：`info_scalar` 存标量类头（CREATOR/HANDLE/QUOTA/PROCESS/AUDIT/
      * PADDING），`info_termv` 存项类头（NAME/EXTENDED）。头是否存在仍只看
      * `info_mask` —— 一个量只表达一件事。 */
@@ -211,6 +212,12 @@ static size_t obj_idx_bytes(uint32_t cap)
     return (size_t)obj_idx_cap(cap) * 8u;
 }
 
+#define LZ2_OBJ_LEVEL_NAMES_CAP 32u
+struct lz2_obj_level_name {
+    uint32_t cid;
+    uint32_t names;
+};
+
 struct lz2_obj_pool {
     uint32_t magic;
     struct lz2_obj_ent *ents;
@@ -223,7 +230,14 @@ struct lz2_obj_pool {
      * 它的编号**不再被分配** —— 否则同一个号可以换一套字段重新注册，读回来的记录
      * 与先前那个**同号不同义**。cid 一侧采用同一纪律（墓碑，`LZ2_IDX_TOMB`）。 */
     uint32_t retired_mask;
+    /* P4 optional parameter-name table for declarations.  Kept in the control
+     * block (not in every entry) so the per-entry byte budget is unchanged;
+     * names are front-end metadata and never read by the decision layer. */
+    struct lz2_obj_level_name level_names[LZ2_OBJ_LEVEL_NAMES_CAP];
 };
+
+static lz2_err level_names_set(struct lz2_obj_pool *p, uint32_t cid,
+                               uint32_t names);
 
 /*  cid 的 home 桶由**一个函数**给出，不在每个使用点各写一次表达式。
  *
@@ -332,6 +346,13 @@ lz2_obj_pool *lz2_obj_pool_placement_new(void *buf)
     p->live = 0u;
     p->free_head = 0u;
     p->free_count = 0u;
+    {
+        uint32_t i;
+        for (i = 0u; i < (uint32_t)LZ2_OBJ_LEVEL_NAMES_CAP; i += 1u) {
+            p->level_names[i].cid = 0u;
+            p->level_names[i].names = 0u;
+        }
+    }
     /*  `retired_mask` 也必须在这里清零：脏控制块（比如恰好含本池魔数的栈内存）
      * 会让新池一开局就认为某些 kind 已退役——`memset(0xFF)` 之后
      * `register(THEOREM)` 返 75，而那个池并没有任何退役历史。 */
@@ -438,6 +459,13 @@ lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap)
         p->retired_mask = 0u;
     }
     p->live = 0u;
+    {
+        uint32_t li;
+        for (li = 0u; li < (uint32_t)LZ2_OBJ_LEVEL_NAMES_CAP; li += 1u) {
+            p->level_names[li].cid = 0u;
+            p->level_names[li].names = 0u;
+        }
+    }
 
     /*  清槽之后必须重建 free-list。
      * 若只把 `free_head`/`free_count` 置 0，复用后 `room = (cap - used) + free_count`
@@ -452,6 +480,7 @@ lz2_err lz2_obj_pool_init(lz2_obj_pool *p, void *buf, size_t len, uint32_t cap)
         p->ents[i].handle_count = 0u;
         p->ents[i].ty = 0u;
         p->ents[i].height = 0u;
+        p->ents[i].level_arity = 0u;
         p->ents[i].meta = 0u;
         p->ents[i].epoch = 0u;
         p->ents[i].arena_id = 0u;   /*  回收槽不得把上一任的 arena 带给新对象 */
@@ -572,6 +601,9 @@ lz2_err lz2_obj_pool_clone(lz2_obj_pool *dst, void *buf, size_t len,
     dst->free_head = src->free_head;
     dst->free_count = src->free_count;
     dst->retired_mask = src->retired_mask;
+    for (i = 0u; i < (uint32_t)LZ2_OBJ_LEVEL_NAMES_CAP; i += 1u) {
+        dst->level_names[i] = src->level_names[i];
+    }
     dst->ents = (struct lz2_obj_ent *)(void *)(
         (char *)buf + (size_t)3u * (size_t)idx_bytes);
 
@@ -1094,6 +1126,7 @@ static lz2_err create_impl(lz2_obj_pool *p, uint32_t type_id, uint8_t info_mask,
     p->ents[i].cid = 0u;
     p->ents[i].ty = 0u;
     p->ents[i].height = 0u;
+    p->ents[i].level_arity = 0u;
     p->ents[i].flags = 0u;
     {
         uint32_t bi;
@@ -1196,6 +1229,7 @@ static void ent_release(lz2_obj_pool *p, struct lz2_obj_ent *e, uint32_t slot)
     e->handle_count = 0u;
     e->ty = 0u;
     e->height = 0u;
+    e->level_arity = 0u;
     e->flags = 0u;
     {
         uint32_t bi;
@@ -1345,6 +1379,7 @@ lz2_err lz2_obj_bind_const(const lz2_arena *a, lz2_obj_pool *p,
     p->ents[i].payload = (uint32_t)ind;
     p->ents[i].ty = 0u;
     p->ents[i].height = 0u;
+    p->ents[i].level_arity = 0u;
     p->ents[i].meta = 0u;
     p->ents[i].epoch = 0u;
     p->ents[i].name_hash = 0u;   /*  与 `create_impl` 同一纪律 —— 新建记录不得继承槽里的旧名字哈希 */
@@ -1911,6 +1946,7 @@ lz2_err lz2_obj_declare(const lz2_arena *a, lz2_obj_pool *p,
 
     e = decl_validate(a, p, const_id, type, body, transparent);
     if (e != LZ_OK) return e;
+    (void)level_names_set(p, const_id, 0u);   /* clear stale name metadata */
 
     e = create_impl(p, LZ2_OBJ_TYPE_DECL, info_mask, 1, &h);
     if (e != LZ_OK) return e;
@@ -1986,6 +2022,99 @@ uint32_t lz2_obj_decl_height(const lz2_obj_pool *p, uint32_t const_id)
     const struct lz2_obj_ent *ent = find_cid_c(p, const_id);
 
     return ent == NULL ? 0u : ent->height;
+}
+
+lz2_err lz2_obj_set_decl_level_arity(lz2_obj_pool *p, uint32_t const_id,
+                                     uint32_t arity)
+{
+    struct lz2_obj_ent *ent;
+    if (p == NULL) return LZ_E_INTERNAL;
+    ent = find_cid((p), const_id);
+    if (ent == NULL || ent->type_id != (uint32_t)LZ2_OBJ_TYPE_DECL ||
+        ent->ty == 0u) return LZ_E_OBJ_NOT_FOUND;
+    ent->level_arity = arity;
+    return LZ_OK;
+}
+
+lz2_err lz2_obj_decl_level_arity(const lz2_obj_pool *p, uint32_t const_id,
+                                 uint32_t *out_arity)
+{
+    const struct lz2_obj_ent *ent;
+    if (out_arity == NULL) return LZ_E_INTERNAL;
+    *out_arity = 0u;
+    ent = find_cid_c(p, const_id);
+    if (ent == NULL || ent->type_id != (uint32_t)LZ2_OBJ_TYPE_DECL ||
+        ent->ty == 0u) return LZ_E_OBJ_NOT_FOUND;
+    *out_arity = ent->level_arity;
+    return LZ_OK;
+}
+
+static struct lz2_obj_level_name *level_names_find(struct lz2_obj_pool *p,
+                                                   uint32_t cid)
+{
+    uint32_t i;
+    if (p == NULL) return NULL;
+    for (i = 0u; i < (uint32_t)LZ2_OBJ_LEVEL_NAMES_CAP; i += 1u) {
+        if (p->level_names[i].cid == cid && cid != 0u) {
+            return &p->level_names[i];
+        }
+    }
+    return NULL;
+}
+
+static lz2_err level_names_set(struct lz2_obj_pool *p, uint32_t cid,
+                               uint32_t names)
+{
+    struct lz2_obj_level_name *m;
+    uint32_t i;
+    if (p == NULL) return LZ_E_INTERNAL;
+    m = level_names_find(p, cid);
+    if (names == 0u) {
+        if (m != NULL) { m->cid = 0u; m->names = 0u; }
+        return LZ_OK;
+    }
+    if (m != NULL) { m->names = names; return LZ_OK; }
+    for (i = 0u; i < (uint32_t)LZ2_OBJ_LEVEL_NAMES_CAP; i += 1u) {
+        if (p->level_names[i].cid == 0u) {
+            p->level_names[i].cid = cid;
+            p->level_names[i].names = names;
+            return LZ_OK;
+        }
+    }
+    return LZ_E_ARENA_FULL;
+}
+
+lz2_err lz2_obj_set_decl_level_names(lz2_obj_pool *p, uint32_t const_id,
+                                     lz2_term names)
+{
+    struct lz2_obj_ent *ent;
+    if (p == NULL) return LZ_E_INTERNAL;
+    ent = find_cid((p), const_id);
+    if (ent == NULL || ent->type_id != (uint32_t)LZ2_OBJ_TYPE_DECL ||
+        ent->ty == 0u) return LZ_E_OBJ_NOT_FOUND;
+    return level_names_set(p, const_id, (uint32_t)names);
+}
+
+lz2_err lz2_obj_decl_level_names(const lz2_obj_pool *p, uint32_t const_id,
+                                 lz2_term *out_names)
+{
+    const struct lz2_obj_ent *ent;
+    const struct lz2_obj_level_name *m;
+    if (out_names == NULL) return LZ_E_INTERNAL;
+    *out_names = LZ2_TERM_NONE;
+    ent = find_cid_c(p, const_id);
+    if (ent == NULL || ent->type_id != (uint32_t)LZ2_OBJ_TYPE_DECL ||
+        ent->ty == 0u) return LZ_E_OBJ_NOT_FOUND;
+    m = level_names_find((struct lz2_obj_pool *)p, const_id);
+    if (m == NULL || m->names == 0u) return LZ_E_OBJ_NOT_FOUND;
+    *out_names = (lz2_term)m->names;
+    return LZ_OK;
+}
+
+lz2_err lz2_obj_decl_level_name(const lz2_obj_pool *p, uint32_t const_id,
+                                lz2_term *out_name)
+{
+    return lz2_obj_decl_level_names(p, const_id, out_name);
 }
 
 /* ==================================================================== */
@@ -2435,7 +2564,7 @@ lz2_err lz2_obj_bind_instance(lz2_obj_pool *p, lz2_handle inst,
  * `retired_mask` 加入时必须变版本——退役集是表状态，旧流里没有它，读入后同号
  * 可以重新注册，那是一次静默的语义强化，而不是取一个缺省值就能补上的东西。
  * 旧版本的流由版本比对具名拒绝（`LZ_E_BAD_REF`），而不是被误读。 */
-#define LZ2_OBJ_IO_VERSION 4u
+#define LZ2_OBJ_IO_VERSION 5u
 
 static int io_put(const lz2_obj_io *io, uint32_t v)
 {
@@ -2500,6 +2629,7 @@ lz2_err lz2_obj_save(const lz2_obj_pool *p, const lz2_obj_io *io)
 {
     uint32_t i;
     uint32_t n_live = 0u;
+    int need_v5 = 0;
 
     if (p == NULL || p->magic != LZ2_OBJ_POOL_MAGIC) return LZ_E_INTERNAL;
     if (io == NULL || io->write == NULL || io->term_id == NULL) return LZ_E_INTERNAL;
@@ -2515,9 +2645,18 @@ lz2_err lz2_obj_save(const lz2_obj_pool *p, const lz2_obj_io *io)
             p->ents[i].cid == 0u) {
             return LZ_E_BAD_REF;
         }
+        {
+            const struct lz2_obj_level_name *lm =
+                level_names_find((struct lz2_obj_pool *)(uintptr_t)p,
+                                 p->ents[i].cid);
+            if (p->ents[i].level_arity != 0u ||
+                (lm != NULL && lm->names != 0u)) {
+                need_v5 = 1;
+            }
+        }
     }
     if (!io_put(io, LZ2_OBJ_IO_MAGIC)) return LZ_E_INTERNAL;
-    if (!io_put(io, LZ2_OBJ_IO_VERSION)) return LZ_E_INTERNAL;
+    if (!io_put(io, need_v5 ? LZ2_OBJ_IO_VERSION : 4u)) return LZ_E_INTERNAL;
     if (!io_put(io, p->cap)) return LZ_E_INTERNAL;
     if (!io_put(io, p->used)) return LZ_E_INTERNAL;
     if (!io_put(io, p->live)) return LZ_E_INTERNAL;
@@ -2566,6 +2705,19 @@ lz2_err lz2_obj_save(const lz2_obj_pool *p, const lz2_obj_io *io)
                 if (!io_put(io, tid)) return LZ_E_INTERNAL;
             }
         }
+        /* P4 metadata, appended only in the version-5 encoding. */
+        if (need_v5) {
+            const struct lz2_obj_level_name *lm =
+                level_names_find((struct lz2_obj_pool *)(uintptr_t)p, e->cid);
+            if (!io_put(io, e->level_arity)) return LZ_E_INTERNAL;
+            if (lm == NULL || lm->names == 0u) {
+                if (!io_put(io, 0u)) return LZ_E_INTERNAL;
+            } else {
+                if (io->term_id(io->ctx, (lz2_term)lm->names, &tid) != 0 ||
+                    tid == 0u) return LZ_E_BAD_REF;
+                if (!io_put(io, tid)) return LZ_E_INTERNAL;
+            }
+        }
     }
     return LZ_OK;
 }
@@ -2589,7 +2741,9 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
     if (p->live != 0u || p->used != 0u) return LZ_E_BAD_REF;
 
     if (!io_get(io, &magic) || magic != LZ2_OBJ_IO_MAGIC) return LZ_E_BAD_REF;
-    if (!io_get(io, &version) || version != LZ2_OBJ_IO_VERSION) return LZ_E_BAD_REF;
+    if (!io_get(io, &version) || (version != 4u && version != LZ2_OBJ_IO_VERSION)) {
+        return LZ_E_BAD_REF;
+    }
     if (!io_get(io, &cap) || !io_get(io, &used) || !io_get(io, &live)) return LZ_E_BAD_REF;
     if (!io_get(io, &n_entries)) return LZ_E_BAD_REF;
     if (cap != p->cap || used > p->cap || n_entries > used || live > n_entries) {
@@ -2760,6 +2914,25 @@ static lz2_err load_body(lz2_obj_pool *p, const lz2_obj_io *io)
                 e->name_hash = obj_name_hash(io->arena, t, &nh_load) ? nh_load : 0u;
                 obj_name_insert(p, e->name_hash, (uint32_t)(e - p->ents) + 1u);
             }
+        }
+        if (version >= 5u) {
+            uint32_t la = 0u, ln_id = 0u;
+            lz2_term t_ln = LZ2_TERM_NONE;
+            if (!io_get(io, &la) || !io_get(io, &ln_id)) return LZ_E_BAD_REF;
+            e->level_arity = la;
+            if (ln_id != 0u) {
+                if (io->term_of(io->ctx, ln_id, &t_ln) != 0 ||
+                    t_ln == LZ2_TERM_NONE) return LZ_E_BAD_REF;
+                if (lz2_get(io->arena, t_ln) == NULL) return LZ_E_BAD_REF;
+                if (level_names_set(p, cid, (uint32_t)t_ln) != LZ_OK) {
+                    return LZ_E_ARENA_FULL;
+                }
+            } else {
+                (void)level_names_set(p, cid, 0u);
+            }
+        } else {
+            e->level_arity = 0u;
+            (void)level_names_set(p, cid, 0u);
         }
         /*  每条记录都要进 cid 索引：否则后续 `declare` 会以为这个 cid 未被占用而
          * 重复通过。四个 cid 写者（declare / load / kind_register / bind_const）

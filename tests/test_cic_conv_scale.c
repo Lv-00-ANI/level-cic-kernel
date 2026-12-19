@@ -68,6 +68,7 @@ static lz2_verdict conv_fuel(lz2_term t, lz2_term u, uint32_t red)
     memset(&h, 0, sizeof h);
     f.red = red;
     f.depth = LZ2_MAX_STRUCT_DEPTH;
+    f.depth_cap = 0u;
     h.fuel = &f;
     return lz2_conv(&g_a, NULL, &d, &h, t, u);
 }
@@ -247,6 +248,7 @@ int main(void)
         memset(&d, 0, sizeof d);
         f.red = 64u;
         f.depth = LZ2_MAX_STRUCT_DEPTH;
+        f.depth_cap = 0u;
         ck(lz2_v_is_yes(lz2_whnf_conv(&g_a, NULL, &d, f, two, &w, &f)),
            "setup: the two-argument zeta term normalises");
         ck(lz2_struct_eq(&g_a, w, manual),
@@ -263,6 +265,7 @@ int main(void)
 
             f2.red = 64u;
             f2.depth = LZ2_MAX_STRUCT_DEPTH;
+            f2.depth_cap = 0u;
             ck(lz2_v_is_yes(lz2_whnf_conv(&g_a, NULL, &d, f2, cl, &wc, &f2)),
                "setup: the closed zeta+beta term normalises");
             ck(wc == a1, "**((let f := lam x. lam y. x in f) a1) a2 reduces to a1**");

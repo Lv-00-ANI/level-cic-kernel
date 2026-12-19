@@ -18,6 +18,7 @@
 #ifndef LZ2_LEVEL_REP_H
 #define LZ2_LEVEL_REP_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 typedef uint64_t lz2_lvl;
@@ -46,5 +47,14 @@ typedef enum {
  * Names are deliberately not part of this type; the kernel compares levels by
  * 0-based parameter index only. */
 typedef struct lz2_lscope { uint32_t n_params; } lz2_lscope;
+
+/* Scratch workspace shared by the level decision and term-instantiation
+ * entry points.  It is defined here (not in level.h) so that term.h can name
+ * it without including the decision header. */
+typedef struct lz2_lvl_ws {
+    unsigned char *mem;
+    size_t cap;
+    size_t used;
+} lz2_lvl_ws;
 
 #endif /* LZ2_LEVEL_REP_H */

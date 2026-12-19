@@ -189,6 +189,29 @@ static lz2_verdict conv_core_rec(lz2_arena     *a,
  *  接着结构比较兜底 ⇒ "加 R-PI"只可能把 NO 变 YES，**且**只在那四项都成立时。
  *  两个不同命题的居民仍然 NO；`Π(z:Prop).Prop` 与 `Π(z:Prop).Type0` 仍然 NO。
  *  这两条由 `test_regress_round2` 的 (2c) 与 (2d) 钉住方向。 */
+/* P4: handle-identity reflexivity is still YES for an ordinary term, but a
+ * Const whose environment arity does not match its level-argument count is a
+ * malformed reference: the documented answer is INC, not a reflexive YES. */
+static lz2_verdict conv_const_reflexive(const lz2_arena *a, const lz2_env *env,
+                                        lz2_term t, uint32_t rpi_depth)
+{
+    const struct lz2_tnode *n = lz2_get(a, t);
+    uint32_t arity = 0u;
+    if (n == NULL || n->tag != (uint8_t)LZ2_T_CONST) return lz2_v_yes();
+    if (env != NULL && env->get_level_arity != NULL) {
+        lz2_lookup lk = env->get_level_arity(env->ctx, n->a, &arity);
+        if (lk != LZ2_LOOKUP_OK) {
+            (void)rpi_depth;
+            return lz2_v_inc(LZ2_CUT_LEVEL, t);
+        }
+    }
+    if (lz2_const_level_count(a, t) != arity) {
+        return lz2_v_inc(LZ2_CUT_LEVEL, t);
+    }
+    (void)rpi_depth;
+    return lz2_v_yes();
+}
+
 static lz2_verdict conv_entry(lz2_arena     *a,
                               const lz2_env *env,
                               lz2_delta     *delta,
@@ -203,7 +226,9 @@ static lz2_verdict conv_entry(lz2_arena     *a,
      * （见 `lz2_conv`），**内层入口没有** —— 而 `infer` 的回调路径可以从
      * 内层进来 ⇒ "自己与自己比"还往下走，在 conv ↔ infer 互递归里反复重入
      * ⇒ 在一类不合式的 indexed `Case` 上耗尽 C 栈（**0xC00000FD**）。 */
-    if (t == u && hooks->fuel->red > 0u && lz2_get(a, t) != NULL) return lz2_v_yes();   /*  a handle must be readable to be reflexive */
+    if (t == u && hooks->fuel->red > 0u && lz2_get(a, t) != NULL) {
+        return conv_const_reflexive(a, env, t, rpi_depth);
+    }
 
     {
         lz2_verdict r = conv_rpi_impl(a, env, delta, hooks, rpi_depth, t, u, cache, lws);
@@ -263,7 +288,7 @@ static lz2_verdict conv_field_pair(lz2_arena     *a,
                                    lz2_term       tx,
                                    lz2_term       ux,
                                    lz2_whnf_cache *cache, lz2_lvl_ws *lws) {
-    if (tx == ux) return lz2_v_yes();
+    if (tx == ux) return conv_const_reflexive(a, env, tx, rpi_depth);
     return conv_entry(a, env, delta, hooks, depth, rpi_depth, sub, tx, ux, cache, lws);
 }
 
@@ -908,12 +933,45 @@ static lz2_verdict conv_core_fuel(lz2_arena     *a,
             }
             return (nt->a == nu->a) ? lz2_v_yes() : lz2_v_no();
 
-        case LZ2_T_CONST:
-            /* Conv.lean:157 -- .const c, .const d => natEqName c d */
+        case LZ2_T_CONST: {
+            /* Conv.lean:157 -- .const c, .const d => natEqName c d
+             * P4: same object, then compare the level-argument lists through
+             * the three-valued level equivalence.  The environment's arity
+             * decides how many arguments are required; a failed arity query or
+             * a wrong count is INC, never "no arguments". */
+            uint32_t arity = 0u, c1, c2, i;
+            lz2_lscope csc;
             if (nu->tag != (uint8_t)LZ2_T_CONST) {
                 return conv_default(nt->tag, nu->tag, uw);
             }
-            return (nt->a == nu->a) ? lz2_v_yes() : lz2_v_no();
+            if (nt->a != nu->a) return lz2_v_no();
+            if (env != NULL && env->get_level_arity != NULL) {
+                lz2_lookup al = env->get_level_arity(env->ctx, nt->a, &arity);
+                if (al != LZ2_LOOKUP_OK) {
+                    return lz2_v_inc(LZ2_CUT_LEVEL, tw);
+                }
+            }
+            c1 = lz2_const_level_count(a, tw);
+            c2 = lz2_const_level_count(a, uw);
+            if (c1 != arity || c2 != arity) {
+                return lz2_v_inc(LZ2_CUT_LEVEL, tw);
+            }
+            if (arity == 0u) return lz2_v_yes();
+            csc.n_params = 0xFFFFFFFFu;
+            for (i = 0u; i < arity; i += 1u) {
+                lz2_lvl l1 = 0u, l2 = 0u;
+                lz2_verdict rv;
+                lz2_err e;
+                e = lz2_const_level_get(a, tw, i, &l1);
+                if (e == LZ_OK) e = lz2_const_level_get(a, uw, i, &l2);
+                if (e != LZ_OK) return lz2_v_err(e, tw);
+                e = lz2_level_equiv_ex(a, lws, csc, l1, l2, &rv);
+                if (e != LZ_OK) return lz2_v_err(e, tw);
+                if (lz2_v_is_inc(rv)) { rv.at = tw; return rv; }
+                if (!lz2_v_is_yes(rv)) return lz2_v_no();
+            }
+            return lz2_v_yes();
+        }
 
         case LZ2_T_PI:
             /* Conv.lean:158-160 -- pi: recurse on domain and codomain.
@@ -1451,7 +1509,9 @@ static lz2_verdict conv_top_impl(lz2_arena     *a,
      *
      *  本条**不替代**它：`conv(natA, natB)`（**两个不同**的递归 `Ind`）**仍然会挂**
      *  —— 那需要真正的环防护，本条只把"同一句柄"这一情形短路掉。 */
-    if (t == u && hooks->fuel->red > 0u && lz2_get(a, t) != NULL) return lz2_v_yes();   /*  a handle must be readable to be reflexive */
+    if (t == u && hooks->fuel->red > 0u && lz2_get(a, t) != NULL) {
+        return conv_const_reflexive(a, env, t, 0u);
+    }
     r = conv_rpi_impl(a, env, delta, hooks, 0u, t, u, cache_p, ws);
     if (lz2_v_is_yes(r)) return r;
     /*  R-PI 的 `INC` **也**要退回结构比较。

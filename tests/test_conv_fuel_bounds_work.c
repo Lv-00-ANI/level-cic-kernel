@@ -69,6 +69,7 @@ static lz2_verdict run(lz2_term ind, lz2_term s0, uint32_t n, uint32_t budget, u
     f = lz2_fuel_default();
     f.red = budget;
     f.depth = 1000000u;
+    f.depth_cap = 0u;
     hk.fuel = &f;
     {
         lz2_verdict v = lz2_conv(&g_a, NULL, &g_dl, &hk, x, y);
@@ -175,6 +176,7 @@ int main(void)
         fb = lz2_fuel_default();
         fb.red = 10u;
         fb.depth = 1000000u;
+        fb.depth_cap = 0u;
         ck(bad_table_pair_free(&g_a, ta, tb, &fb) == 1,
            "**4 反向控制：不扣燃料的实现照样答 YES**（预算 10 买不到 2000 元比较）");
         ck(fb.red == 10u,

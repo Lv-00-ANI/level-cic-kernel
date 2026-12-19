@@ -87,6 +87,7 @@ static lz2_fuel fuel_of(uint32_t red)
     lz2_fuel f;
     f.red = red;
     f.depth = 0u;
+    f.depth_cap = 0u;
     return f;
 }
 
@@ -141,6 +142,7 @@ int main(void)
     env.get_body = t_body;
     env.is_transparent = t_trans;
     env.get_height = t_height;
+    env.get_level_arity = NULL;
     env.is_well_founded = NULL;
     env.ctx = &a;
 

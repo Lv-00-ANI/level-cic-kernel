@@ -78,6 +78,7 @@ static lz2_fuel FK(uint32_t red) {
     lz2_fuel f;
     f.red = red;
     f.depth = LZ2_MAX_STRUCT_DEPTH;
+    f.depth_cap = 0u;
     return f;
 }
 

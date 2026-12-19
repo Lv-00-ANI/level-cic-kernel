@@ -453,6 +453,33 @@ lz2_err lz2_lvlist_get(const lz2_arena *a, uint32_t h,
                        lz2_lvl *level, uint32_t *next);
 lz2_err lz2_var(lz2_arena *a, uint32_t idx, lz2_term *out);
 lz2_err lz2_const(lz2_arena *a, uint32_t obj, lz2_term *out);
+
+/* P4: a Const carrying a level-argument list.  `nargs == 0` still sets
+ * LZ2_F_CONST_LVLS (an explicit empty list), which is structurally distinct
+ * from the legacy no-argument Const built by `lz2_const`.  Each argument is
+ * scope-checked against `sc`. */
+lz2_err lz2_const_lvls(lz2_arena *a, lz2_lscope sc, uint32_t obj,
+                       const lz2_lvl *args, uint32_t nargs,
+                       lz2_term *out);
+lz2_err lz2_try_const_levels(const lz2_arena *a, lz2_term t,
+                             lz2_lvl *buf, uint32_t cap,
+                             uint32_t *nlevels_out);
+uint32_t lz2_const_level_count(const lz2_arena *a, lz2_term t);
+lz2_err lz2_const_level_get(const lz2_arena *a, lz2_term t,
+                            uint32_t i, lz2_lvl *out);
+/* Structural signature of the level arguments (0 for no-argument Const);
+ * used as the level-signature half of a delta entry. */
+uint32_t lz2_const_level_signature(const lz2_arena *a, lz2_term t);
+
+/* P4: simultaneous level instantiation.  Replace every `param i` nested in
+ * Sort levels and in Const level-argument lists by `args[i]`.  Term variables,
+ * binders and table structure are untouched.  If no `param` occurs the input
+ * handle is returned unchanged without allocating. */
+lz2_err lz2_term_instantiate_levels(lz2_arena *a, lz2_lvl_ws *ws,
+                                    lz2_term tmpl,
+                                    const lz2_lvl *args, uint32_t nargs,
+                                    lz2_lscope tmpl_scope,
+                                    lz2_term *out);
 lz2_err lz2_pi(lz2_arena *a, lz2_term dom, lz2_term cod, uint32_t name,
                lz2_term *out);
 lz2_err lz2_lam(lz2_arena *a, lz2_term dom, lz2_term bod, uint32_t name,

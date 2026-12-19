@@ -93,6 +93,7 @@ static lz2_verdict cv_at(lz2_term t, lz2_term u, uint32_t fuel) {
     lz2_conv_hooks h;
     f.red = fuel;
     f.depth = 0u;
+    f.depth_cap = 0u;
     h.fuel = &f;
     h.ctx = NULL;
     h.type_of = NULL;

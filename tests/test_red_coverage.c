@@ -208,6 +208,7 @@ int main(void) {
         env.get_body = fe_get_body;
         env.is_transparent = fe_trans;
         env.get_height = fe_h;
+        env.get_level_arity = NULL;
         env.is_well_founded = NULL;
         env.ctx = &fe;
 
@@ -258,6 +259,7 @@ int main(void) {
         env.get_body = fe_get_body;
         env.is_transparent = fe_trans;
         env.get_height = fe_h;
+        env.get_level_arity = NULL;
         env.is_well_founded = NULL;
         env.ctx = &fe;
 
@@ -332,6 +334,7 @@ int main(void) {
         env.get_body = fe_get_body;
         env.is_transparent = fe_trans;
         env.get_height = fe_h;
+        env.get_level_arity = NULL;
         env.is_well_founded = NULL;
         env.ctx = &fe;
 
@@ -360,6 +363,7 @@ int main(void) {
         env.get_body = fe_get_body;
         env.is_transparent = fe_trans;
         env.get_height = fe_h;
+        env.get_level_arity = NULL;
         env.is_well_founded = NULL;
         env.ctx = &fe;
 
@@ -432,6 +436,7 @@ int main(void) {
             env9.get_body = fe_get_body;
             env9.is_transparent = fe_trans;
             env9.get_height = fe_h;
+            env9.get_level_arity = NULL;
             env9.is_well_founded = NULL;
             env9.ctx = &fe9;
             lz2_delta_clear(&d);

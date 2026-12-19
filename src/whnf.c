@@ -161,12 +161,28 @@ int lz2_delta_has(const lz2_delta *d, uint32_t obj) {
     return 0;
 }
 
-lz2_err lz2_delta_add(lz2_delta *d, uint32_t obj) {
+int lz2_delta_has_sig(const lz2_delta *d, uint32_t obj, uint32_t sig) {
+    uint32_t i;
+    if (d == NULL || d->ids == NULL) return 0;
+    for (i = 0u; i < d->n; i += 1u) {
+        if (i >= (uint32_t)LZ2_DELTA_SIG_CAP) return 0;
+        if (d->ids[i] == obj && d->sigs[i] == sig) return 1;
+    }
+    return 0;
+}
+
+lz2_err lz2_delta_add_sig(lz2_delta *d, uint32_t obj, uint32_t sig) {
     if (d == NULL || d->ids == NULL) return LZ_E_INTERNAL;
     if (d->n >= d->cap) return LZ_E_ARENA_FULL;
+    if (d->n >= (uint32_t)LZ2_DELTA_SIG_CAP) return LZ_E_ARENA_FULL;
     d->ids[d->n] = obj;
+    d->sigs[d->n] = sig;
     d->n += 1u;
     return LZ_OK;
+}
+
+lz2_err lz2_delta_add(lz2_delta *d, uint32_t obj) {
+    return lz2_delta_add_sig(d, obj, 0u);
 }
 
 lz2_fuel lz2_fuel_default(void) {
@@ -224,6 +240,7 @@ typedef struct {
     lz2_lookup (*get_type)(void *ctx, uint32_t obj, lz2_term *out);
     lz2_lookup (*get_body)(void *ctx, uint32_t obj, lz2_term *out);
     int        (*is_transparent)(void *ctx, uint32_t obj);
+    lz2_lookup (*get_level_arity)(void *ctx, uint32_t obj, uint32_t *out);
 } whnf_ops;
 
 /*  引用完整性的唯一实现。
@@ -241,6 +258,27 @@ static int ref_missing(const whnf_ops *ops, void *env_ctx, const struct lz2_tnod
     lz2_term bod = LZ2_TERM_NONE;
 
     return ops->get_body(env_ctx, nd->a, &bod) == LZ2_LOOKUP_MISSING;
+}
+
+/* P4: the level-argument count of a Const must match the environment's
+ * declared arity.  A missing arity callback means arity 0 (compat); a callback
+ * failure is an error, never an implicit 0.  Missing/extra arguments are
+ * BAD_REF.  `arity` receives the declared arity on success. */
+static lz2_err const_arity_match(const lz2_arena *a, const whnf_ops *ops,
+                                 void *env_ctx, lz2_term term,
+                                 const struct lz2_tnode *nd, uint32_t *arity)
+{
+    uint32_t ar = 0u, cnt;
+    if (arity != NULL) *arity = 0u;
+    if (ops->get_level_arity != NULL) {
+        lz2_lookup lk = ops->get_level_arity(env_ctx, nd->a, &ar);
+        if (lk == LZ2_LOOKUP_MISSING) return LZ_E_BAD_REF;
+        if (lk != LZ2_LOOKUP_OK) return LZ_E_STUCK;
+    }
+    cnt = lz2_const_level_count(a, term);
+    if (cnt != ar) return LZ_E_BAD_REF;
+    if (arity != NULL) *arity = ar;
+    return LZ_OK;
 }
 
 /* 前置声明：ι 要递归归约 `scrut`，而递归的入口就是这个函数本身
@@ -342,10 +380,17 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
          * Const 至多 1 次；`App(Const c, …)` 的头部由 ① 与 ①' 各查一次，
          * ② 再查一次取体，即每个 redex 至多 3 次 O(1)，与 δ 展开本身相比可忽略。
          * ⇒ 关 δ 时新增的是 O(1) × 每个被访问的 Const，不是 O(n) 全项遍历。 */
-        if (have_env && n->tag == (uint8_t)LZ2_T_CONST && ref_missing(ops, env_ctx, n)) {
-            /* 引用不存在的常量必须报错，不能安静成功；这与 `allow_delta` 无关。 */
-            if (fuel_out) *fuel_out = fuel;
-            return lz2_v_err(LZ_E_BAD_REF, cur);
+        if (have_env && n->tag == (uint8_t)LZ2_T_CONST) {
+            lz2_err ea = const_arity_match(a, ops, env_ctx, cur, n, NULL);
+            if (ea != LZ_OK) {
+                if (fuel_out) *fuel_out = fuel;
+                return lz2_v_err(ea, cur);
+            }
+            if (ref_missing(ops, env_ctx, n)) {
+                /* 引用不存在的常量必须报错，不能安静成功；这与 `allow_delta` 无关。 */
+                if (fuel_out) *fuel_out = fuel;
+                return lz2_v_err(LZ_E_BAD_REF, cur);
+            }
         }
 
         /* 快路径：非 App 且不满足 δ 前提的裸项已是 whnf。
@@ -976,9 +1021,16 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                  *
                  *  与 ① 的分工：① 查循环当前的整个项（裸 `Const` 走这里），
                  *  ①' 查这一轮真正要用的那个头部常量（`App(Const c, …)` 走这里）。 */
-                if (have_env && hn->tag == (uint8_t)LZ2_T_CONST && ref_missing(ops, env_ctx, hn)) {
-                    if (fuel_out) *fuel_out = fuel;
-                    return lz2_v_err(LZ_E_BAD_REF, head);
+                if (have_env && hn->tag == (uint8_t)LZ2_T_CONST) {
+                    lz2_err ea = const_arity_match(a, ops, env_ctx, head, hn, NULL);
+                    if (ea != LZ_OK) {
+                        if (fuel_out) *fuel_out = fuel;
+                        return lz2_v_err(ea, head);
+                    }
+                    if (ref_missing(ops, env_ctx, hn)) {
+                        if (fuel_out) *fuel_out = fuel;
+                        return lz2_v_err(LZ_E_BAD_REF, head);
+                    }
                 }
 
                 /* 情况 1：头部是 Lambda ⇒ β（**一次剥多层**，照 Lean:504-513） */
@@ -1132,43 +1184,75 @@ static lz2_verdict whnf_impl(lz2_arena      *a,
                 if (hn->tag == (uint8_t)LZ2_T_CONST && allow_delta &&
                     ops->is_transparent != NULL &&
                     ops->get_body != NULL &&
-                    ops->is_transparent(env_ctx, hn->a) &&
-                    !lz2_delta_has(delta, hn->a)) {
-                    lz2_term bod = LZ2_TERM_NONE;
-                    lz2_lookup lk = ops->get_body(env_ctx, hn->a, &bod);
-
-                    if (lk == LZ2_LOOKUP_MISSING) {
-                        /* 不可达（上面 ① 已拦）：留着是**纵深防御**，不是冗余逻辑。
-                         * 若哪天有人把 ① 删了，这里仍然挡住最坏情况。 */
+                    ops->is_transparent(env_ctx, hn->a)) {
+                    uint32_t arity = 0u, sig;
+                    lz2_err ea = const_arity_match(a, ops, env_ctx, head, hn, &arity);
+                    if (ea != LZ_OK) {
                         if (fuel_out) *fuel_out = fuel;
-                        return lz2_v_err(LZ_E_BAD_REF, cur);
+                        return lz2_v_err(ea, cur);
                     }
-                    if (lk == LZ2_LOOKUP_OK) {
-                        lz2_err e = lz2_delta_add(delta, hn->a);   /* 记录已展开的常量：δ 在本次调用内只展开一次 */
-                        if (e != LZ_OK) {
+                    sig = lz2_const_level_signature(a, head);
+                    if (!lz2_delta_has_sig(delta, hn->a, sig)) {
+                        lz2_term bod = LZ2_TERM_NONE;
+                        lz2_lookup lk = ops->get_body(env_ctx, hn->a, &bod);
+
+                        if (lk == LZ2_LOOKUP_MISSING) {
+                            /* 不可达（上面 ① 已拦）：留着是**纵深防御**，不是冗余逻辑。 */
                             if (fuel_out) *fuel_out = fuel;
-                            return lz2_v_err(e, cur);
+                            return lz2_v_err(LZ_E_BAD_REF, cur);
                         }
-                        /* 展开后把参数贴回去 */
-                        {
-                            lz2_term rebuilt = bod;
-                            uint32_t i;
-                            lz2_err e2;
-                            for (i = 0u; i < num_args; i += 1u) {
-                                lz2_term nxt = LZ2_TERM_NONE;
-                                e2 = lz2_app(a, rebuilt, args[i], &nxt);
-                                if (e2 != LZ_OK) {
+                        if (lk == LZ2_LOOKUP_OK) {
+                            lz2_term ibod = bod;
+                            lz2_err e;
+                            if (arity != 0u ||
+                                (hn->flags & (uint8_t)LZ2_F_CONST_LVLS) != 0u) {
+                                lz2_lvl cargs[LZ2_MAX_STRUCT_DEPTH];
+                                uint32_t i;
+                                lz2_lscope sc;
+                                if (arity > (uint32_t)LZ2_MAX_STRUCT_DEPTH) {
                                     if (fuel_out) *fuel_out = fuel;
-                                    return lz2_v_err(e2, cur);
+                                    return lz2_v_inc(LZ2_CUT_RESOURCE, cur);
                                 }
-                                rebuilt = nxt;
+                                for (i = 0u; i < arity; i += 1u) {
+                                    if (lz2_const_level_get(a, head, i, &cargs[i]) != LZ_OK) {
+                                        if (fuel_out) *fuel_out = fuel;
+                                        return lz2_v_err(LZ_E_BAD_REF, cur);
+                                    }
+                                }
+                                sc.n_params = arity;
+                                e = lz2_term_instantiate_levels(a, NULL, bod,
+                                                                cargs, arity, sc, &ibod);
+                                if (e != LZ_OK) {
+                                    if (fuel_out) *fuel_out = fuel;
+                                    return lz2_v_err(e, cur);
+                                }
                             }
-                            cur = rebuilt;
+                            e = lz2_delta_add_sig(delta, hn->a, sig);
+                            if (e != LZ_OK) {
+                                if (fuel_out) *fuel_out = fuel;
+                                return lz2_v_err(e, cur);
+                            }
+                            /* 展开后把参数贴回去 */
+                            {
+                                lz2_term rebuilt = ibod;
+                                uint32_t i;
+                                lz2_err e2;
+                                for (i = 0u; i < num_args; i += 1u) {
+                                    lz2_term nxt = LZ2_TERM_NONE;
+                                    e2 = lz2_app(a, rebuilt, args[i], &nxt);
+                                    if (e2 != LZ_OK) {
+                                        if (fuel_out) *fuel_out = fuel;
+                                        return lz2_v_err(e2, cur);
+                                    }
+                                    rebuilt = nxt;
+                                }
+                                cur = rebuilt;
+                            }
+                            steps += 1u;
+                            continue;
                         }
-                        steps += 1u;
-                        continue;
+                        /* LZ2_LOOKUP_NO_BODY：有常量但无体 ⇒ 停在 whnf */
                     }
-                    /* LZ2_LOOKUP_NO_BODY：有常量但无体 ⇒ 停在 whnf */
                 }
             }
 
@@ -1291,12 +1375,14 @@ static lz2_verdict whnf_named(lz2_arena      *a,
         ops.get_type = env->get_type ? env->get_type : no_type;
         ops.get_body = env->get_body ? env->get_body : no_body;
         ops.is_transparent = env->is_transparent ? env->is_transparent : no_trans;
+        ops.get_level_arity = env->get_level_arity;
         return whnf_impl(a, &ops, env->ctx, 1, allow_delta,
                          delta, fuel_io, t, out, fuel_out, cache);
     }
     ops.get_type = no_type;
     ops.get_body = no_body;
     ops.is_transparent = no_trans;
+    ops.get_level_arity = NULL;
     return whnf_impl(a, &ops, NULL, 0, 0,
                      delta, fuel_io, t, out, fuel_out, cache);
 }

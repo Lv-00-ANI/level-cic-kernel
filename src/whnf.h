@@ -135,6 +135,12 @@ typedef struct lz2_env {
     /* The constant's body. Read by the delta rule; three-valued, see above. */
     lz2_lookup (*get_body)(void *ctx, uint32_t obj, lz2_term *out);
 
+    /* P4: level-parameter arity of the object's declaration.  NULL means the
+     * legacy environment where every object has arity 0.  A non-NULL callback
+     * must return LZ2_LOOKUP_OK with the arity (0 included); MISSING/other is
+     * a failure, never silently arity 0. */
+    lz2_lookup (*get_level_arity)(void *ctx, uint32_t obj, uint32_t *out);
+
     /* Whether the constant may be unfolded. Must be a pure function of the object:
      * two calls with the same arguments must agree, because reduction consults it
      * between steps and a changing answer would make the result order-dependent. */
@@ -179,12 +185,22 @@ typedef struct lz2_delta {
     uint32_t *ids;
     uint32_t  cap;
     uint32_t  n;
+    /* P4: per-entry level signature, parallel to ids[0..n).  The signature is
+     * 0 for a no-universe-argument constant (the arity-0 compatibility path).
+     * It lives inline so the old `lz2_delta_init(d, buf, cap)` remains the
+     * only initializer callers need. */
+    uint32_t  sigs[LZ2_DELTA_SIG_CAP];
 } lz2_delta;
 
 void      lz2_delta_init(lz2_delta *d, uint32_t *buf, uint32_t cap);
 void      lz2_delta_clear(lz2_delta *d);
 int       lz2_delta_has(const lz2_delta *d, uint32_t obj);
 lz2_err   lz2_delta_add(lz2_delta *d, uint32_t obj);
+/* Signature-aware delta entries: same object with a different level
+ * signature is a different unfolding and must not be blocked by an older
+ * entry. */
+int       lz2_delta_has_sig(const lz2_delta *d, uint32_t obj, uint32_t sig);
+lz2_err   lz2_delta_add_sig(lz2_delta *d, uint32_t obj, uint32_t sig);
 
 /* The reduction budget.
  *

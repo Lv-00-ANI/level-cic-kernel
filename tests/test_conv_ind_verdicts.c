@@ -65,6 +65,7 @@ static lz2_verdict cv(lz2_term x, lz2_term y)
     f = lz2_fuel_default();
     f.red = 4000000u;
     f.depth = 1000000u;
+    f.depth_cap = 0u;
     hk.fuel = &f;
     return lz2_conv(&g_a, NULL, &g_dl, &hk, x, y);
 }

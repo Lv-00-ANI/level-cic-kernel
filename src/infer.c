@@ -529,11 +529,51 @@ static lz2_verdict inf_var(inf_ctx *c, uint32_t i, lz2_term *out) {
     return lz2_v_yes();
 }
 
-static lz2_verdict inf_const(inf_ctx *c, uint32_t obj, lz2_term *out) {
-    /* GAP-1：常量必须能给出**类型** */
-    lz2_lookup lk = c->env->get_type(c->env->ctx, obj, out);
-    if (lk == LZ2_LOOKUP_MISSING) return lz2_v_err(LZ_E_BAD_REF, 0u);
-    if (lk != LZ2_LOOKUP_OK) return lz2_v_err(LZ_E_STUCK, 0u);
+static lz2_verdict inf_const(inf_ctx *c, lz2_term t, uint32_t obj,
+                             lz2_term *out) {
+    /* GAP-1：常量必须能给出**类型**。P4：类型是模板，按声明的 arity 与
+     * Const 的层级实参实例化后再返回；arity 查询失败、缺/多实参都不得
+     * 默认为空实参。 */
+    lz2_term tmpl = LZ2_TERM_NONE;
+    lz2_lookup lk = c->env->get_type(c->env->ctx, obj, &tmpl);
+    uint32_t arity = 0u;
+    uint32_t cnt;
+    const struct lz2_tnode *tn;
+
+    if (lk == LZ2_LOOKUP_MISSING) return lz2_v_err(LZ_E_BAD_REF, t);
+    if (lk != LZ2_LOOKUP_OK) return lz2_v_err(LZ_E_STUCK, t);
+
+    if (c->env->get_level_arity != NULL) {
+        lz2_lookup al = c->env->get_level_arity(c->env->ctx, obj, &arity);
+        if (al == LZ2_LOOKUP_MISSING) return lz2_v_err(LZ_E_BAD_REF, t);
+        if (al != LZ2_LOOKUP_OK) return lz2_v_err(LZ_E_STUCK, t);
+    }
+    cnt = lz2_const_level_count(c->a, t);
+    if (cnt != arity) return lz2_v_err(LZ_E_BAD_REF, t);
+    tn = lz2_get(c->a, t);
+    if (tn == NULL) return lz2_v_err(LZ_E_BAD_REF, t);
+
+    if (arity != 0u ||
+        (tn->flags & (uint8_t)LZ2_F_CONST_LVLS) != 0u) {
+        lz2_lvl cargs[LZ2_MAX_STRUCT_DEPTH];
+        lz2_lscope sc;
+        uint32_t i;
+        lz2_err e;
+        lz2_term inst = LZ2_TERM_NONE;
+        if (arity > (uint32_t)LZ2_MAX_STRUCT_DEPTH) {
+            return lz2_v_err(LZ_E_ARENA_FULL, t);
+        }
+        for (i = 0u; i < arity; i += 1u) {
+            e = lz2_const_level_get(c->a, t, i, &cargs[i]);
+            if (e != LZ_OK) return lz2_v_err(e, t);
+        }
+        sc.n_params = arity;
+        e = lz2_term_instantiate_levels(c->a, &c->lws, tmpl,
+                                        cargs, arity, sc, &inst);
+        if (e != LZ_OK) return lz2_v_err(e, t);
+        tmpl = inst;
+    }
+    *out = tmpl;
     return lz2_v_yes();
 }
 
@@ -3871,7 +3911,7 @@ static lz2_verdict inf(inf_ctx *c, lz2_term t, lz2_term *out) {
                 v = inf_var(c, n->a, out);
                 break;
             case LZ2_T_CONST:
-                v = inf_const(c, n->a, out);
+                v = inf_const(c, t, n->a, out);
                 break;
             case LZ2_T_PI:
                 v = inf_pi(c, n->a, n->b, out);
@@ -4471,6 +4511,9 @@ void lz2_inf_fill_env(const lz2_env *env, lz2_env *tmp) {
         tmp->is_transparent = env->is_transparent ? env->is_transparent
                                                   : no_trans;
         tmp->get_height = env->get_height ? env->get_height : no_h;
+        /* P4: arity callback stays NULL when the environment did not supply
+         * one; it is not replaced by a fabricated callback. */
+        tmp->get_level_arity = env->get_level_arity;
         /* **默认不变**：没有显式提供 WellFounded 声明时保持 NULL，`infer(Fix)`
          * 的出口仍是原来的 INC/CUT_LOOKUP。 */
         tmp->is_well_founded = env->is_well_founded;
@@ -4480,6 +4523,7 @@ void lz2_inf_fill_env(const lz2_env *env, lz2_env *tmp) {
         tmp->get_body = no_body;
         tmp->is_transparent = no_trans;
         tmp->get_height = no_h;
+        tmp->get_level_arity = NULL;
         tmp->is_well_founded = NULL;
         tmp->ctx = NULL;
     }
@@ -4548,9 +4592,11 @@ static lz2_verdict infer_with(inf_ctx       *c_out,
         }
         lz2_delta_init(&c_out->dl, c_out->delta_buf, cap);
         for (k = 0u; k < n; k += 1u) {
-            /* 抄不进去（重复 / 容量）不影响正确性：`lz2_delta_add` 对重复项
-             * 返错但不改变语义（集合语义）⇒ 忽略返回值，**不静默改判**。 */
-            (void)lz2_delta_add(&c_out->dl, delta->ids[k]);
+            /* 抄不进去（重复 / 容量）不影响正确性：对重复项返错但不改变语义
+             * （集合语义）⇒ 忽略返回值，**不静默改判**。签名随条目一起抄，
+             * 否则同一对象的不同 universe 实例会在本上下文里被错误合并。 */
+            uint32_t sg = (k < (uint32_t)LZ2_DELTA_SIG_CAP) ? delta->sigs[k] : 0u;
+            (void)lz2_delta_add_sig(&c_out->dl, delta->ids[k], sg);
         }
     }
     c_out->fuel = fuel_io;

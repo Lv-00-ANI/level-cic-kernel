@@ -578,6 +578,7 @@ int main(void) {
             lz2_verdict v;
             zero.red = 0u;
             zero.depth = LZ2_MAX_STRUCT_DEPTH;
+            zero.depth_cap = 0u;
 
             lz2_var(a, 0u, &v0);
             lz2_letin(a, s1, X, v0, &let1);

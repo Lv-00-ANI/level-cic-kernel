@@ -160,6 +160,7 @@ int main(void)
     env_g.get_body = env_body;
     env_g.is_transparent = env_tr;
     env_g.get_height = env_h;
+    env_g.get_level_arity = NULL;
     env_g.is_well_founded = NULL;
     env_g.ctx = NULL;
 

@@ -446,6 +446,25 @@ lz2_err  lz2_obj_decl_body(const lz2_obj_pool *p, uint32_t const_id, lz2_term *o
 int      lz2_obj_decl_transparent(const lz2_obj_pool *p, uint32_t const_id);
 uint32_t lz2_obj_decl_height(const lz2_obj_pool *p, uint32_t const_id);
 
+/* P4 universe metadata of a declaration.
+ *
+ * `level_arity` is the number of universe parameters of the declaration
+ * (default 0 for declarations that never set it).  `level_names` is an opaque
+ * front-end term handle (a name table/list) and is never interpreted by the
+ * kernel decision.  Setting metadata after `declare` keeps the existing
+ * declaration signature source-compatible. */
+lz2_err lz2_obj_set_decl_level_arity(lz2_obj_pool *p, uint32_t const_id,
+                                     uint32_t arity);
+lz2_err lz2_obj_decl_level_arity(const lz2_obj_pool *p, uint32_t const_id,
+                                 uint32_t *out_arity);
+lz2_err lz2_obj_set_decl_level_names(lz2_obj_pool *p, uint32_t const_id,
+                                     lz2_term names);
+lz2_err lz2_obj_decl_level_names(const lz2_obj_pool *p, uint32_t const_id,
+                                 lz2_term *out_names);
+/* Singular alias for the optional parameter-name table. */
+lz2_err lz2_obj_decl_level_name(const lz2_obj_pool *p, uint32_t const_id,
+                                lz2_term *out_name);
+
 /* ------------------------------------------------------------------ */
 /* Values of the eight optional headers                                */
 /* ------------------------------------------------------------------ */
@@ -834,9 +853,11 @@ lz2_err lz2_obj_invariant(const lz2_obj_pool *p);
  *     declaration therefore holds exactly one reference, and a caller that needs more
  *     takes them after loading.
  *
- * The stream is version 4: `ty` and `payload` travel as term IDs, which is the change
- * that makes loading into another arena safe; the retired-kind bitmap was added in
- * version 3. Any other version is rejected by the version check, never reinterpreted. */
+ * The stream is version 5 when P4 level metadata is present; version 4 uses
+ * the unchanged 28 + 64*n layout.  Version 5 appends the declaration's
+ * `level_arity` and optional `level_names` term ID to each entry.  A version-4
+ * stream is still readable and yields default (arity 0, no names) metadata.
+ * Any other version is rejected by the version check, never reinterpreted. */
 typedef struct lz2_obj_io {
     int (*write)(void *ctx, const void *buf, size_t n);   /* returns bytes written */
     int (*read)(void *ctx, void *buf, size_t n);         /* returns bytes read */

@@ -69,6 +69,7 @@ static lz2_verdict conv_fuel(lz2_term t, lz2_term u, uint32_t red)
     memset(&f, 0, sizeof f);
     f.red = red;
     f.depth = LZ2_MAX_STRUCT_DEPTH;
+    f.depth_cap = 0u;
     h.fuel = &f;
     return lz2_conv(&g_a, NULL, &d, &h, t, u);
 }
@@ -82,6 +83,7 @@ static lz2_verdict whnf_fuel(lz2_term t, uint32_t red, lz2_term *out)
     memset(&f, 0, sizeof f);
     f.red = red;
     f.depth = LZ2_MAX_STRUCT_DEPTH;
+    f.depth_cap = 0u;
     return lz2_whnf_conv(&g_a, NULL, &d, f, t, out, &f);
 }
 
