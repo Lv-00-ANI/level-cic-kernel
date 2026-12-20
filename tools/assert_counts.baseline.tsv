@@ -124,6 +124,7 @@ test_recursor_spec.c	30
 test_red_coverage.c	37
 test_reduce_iota_zeta.c	90
 test_regress_round2.c	56
+test_rewrite_construct_ind.c	13
 test_rewrite_ind_fix.c	71
 test_rewrite_ind_param_depth.c	15
 test_rewrite_recursive_ind_skip.c	21

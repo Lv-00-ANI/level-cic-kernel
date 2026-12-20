@@ -941,12 +941,15 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                  *
                  * 处理方式：就地迭代（不入栈）
                  *
-                 *   ① 逐个取 `args[i]`，各自重入引擎一次
+                 *   ① 重写 `ind`（族引用本身可含 `Const` 层级实参，或含需重写的
+                 *      子项），再逐个取 `args[i]`，各自重入引擎一次
                  *   ② 结果填成一张新表
-                 *   ③ `lz2_construct(ind, idx, 新表)`，`ind` / `idx` 原样
+                 *   ③ `lz2_construct(ind_out, idx, 新表)`，`idx` 原样
                  *
-                 * `ind` 不是子项（"属于哪个归纳类型"的引用），`idx` 更不是（一个数）
-                 * ⇒ 两者都从原节点取。
+                 * `ind` 是子项（族引用里的层级参数、嵌套 Const 等必须随重写/实例化
+                 * 一起变化）；`idx` 是一个数，不是子项。此前只重写 args、原样保留
+                 * ind，会让 `Construct(Const(ind)@param, ...)` 在
+                 * `lz2_term_instantiate_levels` 后仍带旧 param。
                  *
                  * 已知边界（栈深）：每个实参重入一次，每次新建一个 `rw_state`。嵌套
                  * `Construct` 的层数因此受重入深度闸限制，而不是受结构深度限制；超过闸
@@ -956,6 +959,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                     lz2_table args_in;
                     lz2_table args_out;
                     lz2_term ind = LZ2_TERM_NONE;
+                    lz2_term ind_out = LZ2_TERM_NONE;
                     uint32_t idx = 0u;
                     uint32_t na = 0u;
                     uint32_t k;
@@ -964,7 +968,14 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                     if (err != LZ_OK) return err;
                     err = lz2_try_construct_ind(a, fr.t, &ind);
                     if (err != LZ_OK) return err;
+                    if (ind == LZ2_TERM_NONE || ind > a->nterms)
+                        return LZ_E_BAD_REF;
                     err = lz2_try_construct_idx(a, fr.t, &idx);
+                    if (err != LZ_OK) return err;
+                    /* ind 位于当前 binder 深度（与 args 相同），按该 offset 重写；
+                     * idx 不是子项，保持原值。 */
+                    err = lz2_rewrite_d(a, ind, f, ctx, &ind_out, depth + 1u,
+                                        fr.offset);
                     if (err != LZ_OK) return err;
                     err = lz2_table_len_ex(a, args_in, &na);
                     if (err != LZ_OK) return err;
@@ -994,7 +1005,7 @@ static lz2_err lz2_rewrite_d(lz2_arena *a, lz2_term e, lz2_rewrite_fn f,
                     }
                     {
                         lz2_term built = LZ2_TERM_NONE;
-                        err = lz2_construct(a, ind, idx, args_out, &built);
+                        err = lz2_construct(a, ind_out, idx, args_out, &built);
                         if (err != LZ_OK) return err;
                         err = push_res(&st, built);
                         if (err != LZ_OK) return err;
