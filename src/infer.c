@@ -1494,7 +1494,7 @@ static lz2_verdict inf_walk_sig(inf_ctx *c, lz2_term ctor, uint32_t n_layers,
          *
          *   ① 在 y 层 Θ 下取域 `ty`
          *   ② `step` 在**同一**视角下推 `ty` 的类型（写回 `ty_ty_out`）
-         *   ③ push `ty_ty_out` ⇒ 现在 y+1 层，条目是**类型**
+         *   ③ push **域 `ty`** ⇒ 现在 y+1 层，条目是新变量的类型
          *   ④ 进入下一层
          *
          * ⇒ 分工：**视角归 walk、语义归 step**。
@@ -1519,8 +1519,12 @@ static lz2_verdict inf_walk_sig(inf_ctx *c, lz2_term ctor, uint32_t n_layers,
             return lz2_v_err(LZ_E_INTERNAL, cur);
         }
 
-        /* ③ push **类型** ⇒ y+1 层 */
-        e = lz2_theta_push_ex(c->a, c->th, ty_ty, 0u, NULL);
+        /* ③ push **域**（新绑定的类型）⇒ y+1 层。
+         * `ty_ty` 只是 dom 的 sort（`ty : ty_ty`），不是新变量的类型。
+         * 例如 `α : Sort 2`：新变量类型是 `Sort 2`，不是 `Sort 3`。
+         * 把 `ty_ty` 当类型会令下一层对 `α` 的引用多升一级：
+         * Array 的构造子字段 `List α` 因 `Sort 3 != Sort 2` 在 conv 处 STUCK。 */
+        e = lz2_theta_push_ex(c->a, c->th, ty, 0u, NULL);
         if (e != LZ_OK) {
             (void)lz2_theta_pop_to(c->th, saved);
             return lz2_v_err(e, cur);

@@ -644,6 +644,74 @@ static lz2_err rc_minor_type(const rc_build *b, uint32_t ci, uint32_t base,
     return LZ_OK;
 }
 
+/* Selective lift for an index-domain template.
+ *
+ * `b->idom[k]` was extracted from the arity at depth p+k (p parameters plus
+ * k previous indices).  When the recursor type re-wraps it, the new motive
+ * and minor binders are inserted before the indices, so parameter variables
+ * shift by delta while the k already-bound previous-index variables must keep
+ * their de Bruijn slots.  A plain `lz2_lift(..., delta)` shifts both groups and
+ * corrupts a later index whose type refers to an earlier index (for example
+ * Nat.le.below's second index type `Nat.le n a`: a Var0 `a` would become Var3
+ * and point at the recursor motive instead of the first index).
+ *
+ * Inside the term, at local binder depth d, variables < d are locally bound;
+ * variables in [d, d+k) are the k previous indices; all remaining variables
+ * are parameters/outer variables and are the only ones shifted. */
+typedef struct rc_idxlift_ctx {
+    lz2_arena *a;
+    uint32_t delta;
+    uint32_t skip;
+    int failed;
+} rc_idxlift_ctx;
+
+static lz2_rewrite_result rc_idxlift_cb(void *vctx, const lz2_arena *a,
+                                        lz2_term e, uint32_t depth)
+{
+    rc_idxlift_ctx *ctx = (rc_idxlift_ctx *)vctx;
+    lz2_rewrite_result r;
+    const struct lz2_tnode *n = lz2_get(a, e);
+
+    r.has_result = 0;
+    r.out = e;
+    if (n == NULL) { ctx->failed = 1; return r; }
+    if (n->tag != (uint8_t)LZ2_T_VAR) return r;
+    {
+        uint64_t idx = (uint64_t)n->a;
+        uint64_t boundary = (uint64_t)depth + (uint64_t)ctx->skip;
+        uint64_t ni;
+        lz2_term nv = LZ2_TERM_NONE;
+
+        if (idx < boundary) return r;   /* local binder or previous index */
+        ni = idx + (uint64_t)ctx->delta;
+        if (ni > (uint64_t)UINT32_MAX) { ctx->failed = 1; return r; }
+        if (lz2_var(ctx->a, (uint32_t)ni, &nv) != LZ_OK) {
+            ctx->failed = 1;
+            return r;
+        }
+        r.has_result = 1;
+        r.out = nv;
+        return r;
+    }
+}
+
+static lz2_err rc_lift_index_domain(lz2_arena *a, lz2_term t, uint32_t skip,
+                                    uint32_t delta, lz2_term *out)
+{
+    rc_idxlift_ctx ctx;
+    lz2_err e;
+
+    if (skip == 0u) return lz2_lift(a, t, delta, out);
+    ctx.a = a;
+    ctx.delta = delta;
+    ctx.skip = skip;
+    ctx.failed = 0;
+    e = lz2_rewrite(a, t, rc_idxlift_cb, &ctx, out);
+    if (e != LZ_OK) return e;
+    if (ctx.failed != 0) return LZ_E_ARENA_FULL;
+    return LZ_OK;
+}
+
 /* The whole recursor type at depth 0. */
 static lz2_err rc_recursor_type(const rc_build *b, lz2_term *out)
 {
@@ -683,7 +751,7 @@ static lz2_err rc_recursor_type(const rc_build *b, lz2_term *out)
     for (i = b->nindices; i > 0u; i -= 1u) {
         lz2_term dom = LZ2_TERM_NONE;
         uint32_t delta = idx_base - b->p;
-        e = lz2_lift(b->a, b->idom[i - 1u], delta, &dom);
+        e = rc_lift_index_domain(b->a, b->idom[i - 1u], i - 1u, delta, &dom);
         if (e != LZ_OK) return e;
         e = lz2_pi(b->a, dom, cur, 0u, &cur);
         if (e != LZ_OK) return e;

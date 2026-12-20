@@ -47,6 +47,7 @@ test_infer_case_bare.c	12
 test_infer_case_indexed.c	18
 test_infer_cic.c	45
 test_infer_fuel_gate.c	15
+test_infer_ind_dependent_sort.c	7
 test_infer_nullary_ind.c	17
 test_infer_pi_alloc_linear.c	16
 test_instance_isolation.c	21
@@ -115,6 +116,7 @@ test_posjudge_bad_handle.c	19
 test_posjudge_formb.c	22
 test_posjudge_self_alias.c	15
 test_posjudge_self_guard.c	14
+test_recursor_index_domains.c	7
 test_recursor_infer.c	6
 test_recursor_iota.c	16
 test_recursor_p2.c	25
