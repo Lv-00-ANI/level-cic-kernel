@@ -355,11 +355,19 @@ static lz2_err rc_classify_field(const rc_build *b, lz2_term fdom,
         *out_rec = 1;
         return LZ_OK;
     }
-    /* Another inductive is an ordinary non-recursive field.  A Const may be
-     * an alias that unfolds to this inductive; without an environment we
-     * cannot decide, so it stays unsupported (same P1 boundary). */
-    if (hn->tag == (uint8_t)LZ2_T_CONST)
-        return LZ_E_RECURSOR_UNSUPPORTED;
+    /* Another inductive/family is an ordinary non-recursive field.  In the
+     * template path such a reference is `Const(other_ind)@levels` (the raw Ind
+     * was only the self-family representation in the old concrete path), so
+     * a Const whose object is not our own ind_obj is accepted as an ordinary
+     * field type.  It is not an IH candidate.
+     *
+     * A Const naming our own ind_obj but failing rc_is_family_head() is a
+     * malformed self reference (wrong level arguments/count); do not silently
+     * demote it to an ordinary field. */
+    if (hn->tag == (uint8_t)LZ2_T_CONST) {
+        if (hn->a == b->ind_obj) return LZ_E_RECURSOR_UNSUPPORTED;
+        return LZ_OK;
+    }
     return LZ_OK;
 }
 

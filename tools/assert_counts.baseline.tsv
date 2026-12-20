@@ -123,6 +123,7 @@ test_recursor_p2.c	25
 test_recursor_p2_type.c	7
 test_recursor_reject.c	11
 test_recursor_spec.c	30
+test_recursor_template_array.c	8
 test_red_coverage.c	37
 test_reduce_iota_zeta.c	90
 test_regress_round2.c	56
